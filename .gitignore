@@ -20,3 +20,4 @@
 bin/
 obj/
 .DS_Store
+/Preview/dist/

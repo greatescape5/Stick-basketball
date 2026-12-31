@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Street Ball 2v2 prototype</title>
+<meta name="claude:search" content="A playable 3D 2v2 street basketball prototype on a fenced park court at night. Pick a build and a teammate, then play CPU opponents to 21 with a timed shot meter, dribble moves, dunks, blocks and steals. Works with a keyboard or a game controller. Also called half-court hoops or an arcade basketball game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="The court"></canvas>
+
+<div id="hud" hidden>
+  <div id="bug">
+    <span class="team home"><b id="n0">HOME</b><strong id="s0">0</strong></span>
+    <span class="mid" id="mid">TO 21</span>
+    <span class="team away"><strong id="s1">0</strong><b id="n1">AWAY</b></span>
+  </div>
+  <div id="me"><b id="myname"></b><span id="mybuild"></span><i><u id="stam"></u></i></div>
+  <div id="meter"><i id="green"></i><u id="fill"></u></div>
+  <div id="say" role="status"></div>
+  <div id="call" role="status"></div>
+  <div id="keys"></div>
+</div>
+
+<main id="menu">
+  <section class="panel">
+    <h1>Street Ball 2v2</h1>
+    <p>Half court, first to 21. Threes count 2, everything else counts 1. Take the ball back past the arc after every change of possession.</p>
+    <div class="row"><label for="you">Your build</label><select id="you"></select></div>
+    <div class="row"><label for="mate">Teammate</label><select id="mate"></select></div>
+    <div class="row"><label for="diff">CPU level</label><select id="diff"><option value="0">Rookie</option><option value="1" selected>Pro</option><option value="2">All-Star</option></select></div>
+    <button id="play" disabled>Loading</button>
+  </section>
+  <section class="panel controls">
+    <h2>Controls</h2>
+    <table>
+      <thead><tr><th>Action</th><th>Keyboard</th><th>Xbox pad</th></tr></thead>
+      <tbody id="ctl"></tbody>
+    </table>
+  </section>
+</main>
+
+<main id="over" hidden>
+  <section class="panel wide">
+    <h1 id="result"></h1>
+    <div class="scroll"><table id="box"></table></div>
+    <div class="btns"><button id="again">Rematch</button><button id="back" class="quiet">Change builds</button></div>
+  </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>

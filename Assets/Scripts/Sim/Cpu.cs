@@ -24,7 +24,7 @@ namespace DH.Sim
             for (int i = 0; i < brains.Length; i++) brains[i] = new Brain();
             Difficulty d = sim.Config.Difficulty;
             react = d == Difficulty.Rookie ? 0.38f : d == Difficulty.Pro ? 0.24f : 0.14f;   // seconds behind the play
-            timing = d == Difficulty.Rookie ? 0.115f : d == Difficulty.Pro ? 0.085f : 0.055f; // spread on shot release
+            timing = d == Difficulty.Rookie ? 0.17f : d == Difficulty.Pro ? 0.13f : 0.095f; // spread on shot release
             nerve = d == Difficulty.Rookie ? 0.7f : d == Difficulty.Pro ? 1 : 1.2f;           // how often it gambles
         }
 

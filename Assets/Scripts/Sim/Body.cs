@@ -168,7 +168,7 @@ namespace DH.Sim
             {
                 int sh = s < 0 ? J.ShL : J.ShR, el = sh + 2, ha = sh + 4;
                 float swing = MathF.Sin(p.Stride * 2.6f + (s < 0 ? MathF.PI : 0)) * M.Clamp01(speed / 4f);
-                Vector3 t = o[sh] - up * arm * (0.78f - 0.2f * M.Clamp01(speed / 5f)) + fwd * (0.16f + swing * 0.34f) + right * s * 0.1f;
+                Vector3 t = o[sh] - up * arm * (0.78f - 0.2f * M.Clamp01(speed / 5f)) + fwd * (0.16f + swing * 0.34f) + right * s * 0.05f;
                 bool strong = s == p.Hand;
 
                 if (has)
@@ -201,7 +201,7 @@ namespace DH.Sim
                 else if (p.Act == Act.Cheer) t = o[sh] + up * arm * (0.8f + 0.12f * MathF.Sin(time * 9 + s + p.Id)) + right * s * 0.3f;
                 else if (p.Stance) t = o[sh] + right * s * arm * 0.72f + fwd * 0.28f - up * arm * 0.28f;
                 o[ha] = t;
-                o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, -up * 0.7f - fwd * 0.35f + right * s * 0.5f);
+                o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, -up * 0.7f - fwd * 0.5f + right * s * 0.25f);
             }
         }
 

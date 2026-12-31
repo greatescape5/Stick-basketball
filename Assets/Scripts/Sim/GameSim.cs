@@ -452,7 +452,7 @@ namespace DH.Sim
         public float GreenWindow(Player p, float contest)
         {
             float far = M.Clamp01((Court.DistToRim(p.Pos) - 7.4f) / 3f);
-            return M.Lerp(0.014f, 0.062f, ShotRating(p) / 99f) * (1 - 0.65f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1);
+            return M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) * (1 - 0.55f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1);
         }
 
         /// <summary>Chance that a shot outside the green window still falls.</summary>

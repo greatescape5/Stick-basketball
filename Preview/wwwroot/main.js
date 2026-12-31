@@ -1,0 +1,338 @@
+import { boot } from './boot.js';
+
+const $ = id => document.getElementById(id);
+const LABELS = ['Playmaker', 'Sharpshooter', 'Slasher', 'Hi-Flyer', 'Lockdown', 'Glass Cleaner', 'Stretch Big', 'Two-Way'];
+const CONTROLS = [
+  ['Move, sprint', 'WASD, Shift', 'LS, RT'],
+  ['Shoot: hold, release in the green', 'Space', 'X'],
+  ['Pump fake', 'Tap Space', 'Tap X'],
+  ['Dribble moves', 'Arrows', 'RS'],
+  ['Layup near the rim', 'Up arrow', 'RS up'],
+  ['Dunk near the rim', 'Shift + Up', 'RT + RS up'],
+  ['Special dunk, open lane', 'Shift + Down', 'RT + RS down'],
+  ['Euro step on a drive', 'Double-tap Space', 'Double-tap X'],
+  ['Pass, bounce, lob', 'E, R, F', 'A, B, Y'],
+  ['Alley-oop', 'Double-tap F', 'Double-tap Y'],
+  ['Call for a screen', 'C', 'LB'],
+  ['Defense: stance, hands up', 'Q, Up arrow', 'LT, RS up'],
+  ['Steal, block or rebound', 'Space, F', 'X, Y'],
+  ['Take charge, switch player', 'R, E', 'B, A'],
+  ['Camera, pause', 'V, P', 'R3, Menu'],
+];
+$('ctl').innerHTML = CONTROLS.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+for (const id of ['you', 'mate']) $(id).innerHTML = LABELS.map((l, i) => `<option value="${i}">${l}</option>`).join('');
+$('you').value = 2; $('mate').value = 6;
+
+const J = { Pelvis: 0, Chest: 1, Neck: 2, Head: 3, ShL: 4, ShR: 5, ElL: 6, ElR: 7, HaL: 8, HaR: 9, HipL: 10, HipR: 11, KnL: 12, KnR: 13, FtL: 14, FtR: 15 };
+const HEAD = 11, PER = 6 + 48, TEAM = [0x3d8bff, 0xff8a1f];
+const T = window.THREE;
+
+// ------------------------------------------------------------------ scene. The game is left-handed, three.js is not, so Z is flipped here.
+const renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.outputEncoding = T.sRGBEncoding;
+const scene = new T.Scene();
+scene.background = new T.Color(0x1b2a38);
+scene.fog = new T.Fog(0x1b2a38, 26, 75);
+const cam = new T.PerspectiveCamera(46, 1, 0.1, 160);
+const mat = (c, o = {}) => new T.MeshStandardMaterial({ color: new T.Color(c).convertSRGBToLinear(), roughness: 0.92, metalness: 0, ...o });
+const put = (geo, m, x, y, z, shadow = true) => {
+  const o = new T.Mesh(geo, m); o.position.set(x, y, -z); o.castShadow = shadow; o.receiveShadow = true; scene.add(o); return o;
+};
+const box = (w, h, d) => new T.BoxGeometry(w, h, d);
+
+function court() {
+  scene.add(new T.HemisphereLight(0xa9c4e6, 0x3a3f48, 0.5));
+  const key = new T.DirectionalLight(0xffeccb, 0.95);
+  key.position.set(9, 16, -14); key.target.position.set(0, 0, -5); key.castShadow = true;
+  Object.assign(key.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 45 });
+  key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0006;
+  scene.add(key, key.target);
+  const rim = new T.DirectionalLight(0xffc98a, 0.45); rim.position.set(-10, 9, 6); scene.add(rim);
+
+  put(new T.PlaneGeometry(160, 160), mat(0x3b4a39), 0, -0.03, 0, false).rotation.x = -Math.PI / 2;
+  put(new T.PlaneGeometry(17.4, 17), mat(0x5d6163), 0, -0.01, 5.2, false).rotation.x = -Math.PI / 2;
+
+  // Painted surface and lines, drawn once to a texture.
+  const c = document.createElement('canvas'), S = 100; c.width = 15 * S; c.height = 14 * S;
+  const g = c.getContext('2d'), X = x => (x + 7.5) * S, Z = z => (12.425 - z) * S;
+  g.fillStyle = '#5c7c74'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#a35c40';
+  g.beginPath(); g.moveTo(X(-6.6), Z(-1.575)); g.lineTo(X(-6.6), Z(1.415)); g.arc(X(0), Z(0), 6.75 * S, Math.PI + 0.211, -0.211); g.lineTo(X(6.6), Z(-1.575)); g.fill();
+  g.fillStyle = '#74392c'; g.fillRect(X(-2.45), Z(4.225), 4.9 * S, 5.8 * S);
+  for (let i = 0; i < 5200; i++) { g.fillStyle = i % 2 ? '#ffffff10' : '#00000014'; g.fillRect(Math.random() * c.width, Math.random() * c.height, 3 + Math.random() * 9, 2 + Math.random() * 5); }
+  g.strokeStyle = '#f0ebdd'; g.lineWidth = 6;
+  g.strokeRect(3, 3, c.width - 6, c.height - 6);
+  g.beginPath(); g.moveTo(X(-6.6), Z(-1.575)); g.lineTo(X(-6.6), Z(1.415)); g.arc(X(0), Z(0), 6.75 * S, Math.PI + 0.211, -0.211); g.lineTo(X(6.6), Z(-1.575)); g.stroke();
+  g.strokeRect(X(-2.45), Z(4.225), 4.9 * S, 5.8 * S);
+  g.beginPath(); g.arc(X(0), Z(4.225), 1.8 * S, 0, 7); g.stroke();
+  g.beginPath(); g.arc(X(0), Z(0), 1.25 * S, Math.PI, 0); g.stroke();
+  g.beginPath(); g.arc(X(0), Z(12.425), 1.8 * S, 0, Math.PI); g.stroke();
+  const tex = new T.CanvasTexture(c); tex.encoding = T.sRGBEncoding; tex.anisotropy = 8;
+  const floor = put(new T.PlaneGeometry(15, 14), new T.MeshStandardMaterial({ map: tex, roughness: 0.95 }), 0, 0, 5.425, false);
+  floor.rotation.x = -Math.PI / 2; 
+  // seen from -Z the texture's up must point at half court
+  floor.scale.y = 1;
+
+  const steel = mat(0x2d3336), white = mat(0xe9e7e0);
+  put(new T.CylinderGeometry(0.09, 0.11, 3.6, 12), steel, 0, 1.8, -1.95);
+  const arm = put(box(0.12, 0.12, 1.55), steel, 0, 3.35, -1.2); arm.rotation.x = 0;
+  put(box(1.8, 1.05, 0.05), white, 0, 3.425, -0.405);
+  for (const [w, h, x, y] of [[0.62, 0.05, 0, 3.1], [0.62, 0.05, 0, 3.52], [0.05, 0.46, -0.29, 3.31], [0.05, 0.46, 0.29, 3.31]]) put(box(w, h, 0.01), mat(0xd8442b), x, y, -0.372, false);
+  const hoop = put(new T.TorusGeometry(0.2285, 0.014, 10, 36), mat(0xe2561f, { metalness: 0.3, roughness: 0.5 }), 0, 3.05, 0); hoop.rotation.x = Math.PI / 2;
+  put(box(0.1, 0.05, 0.16), mat(0xe2561f), 0, 3.03, -0.3);
+  const pts = [];
+  for (let i = 0; i < 12; i++) for (const d of [1, -1]) {
+    const ring = k => { const a = (i + d * k * 0.5) / 12 * 2 * Math.PI, r = 0.2285 - k * 0.022; return [Math.cos(a) * r, 3.04 - k * 0.1, Math.sin(a) * r]; };
+    for (let k = 0; k < 4; k++) pts.push(...ring(k), ...ring(k + 1));
+  }
+  const ng = new T.BufferGeometry(); ng.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
+  net = new T.LineSegments(ng, new T.LineBasicMaterial({ color: 0xdfe3e6 })); scene.add(net);
+
+  // The Cage: posts and wire. The wire is drawn thin enough to watch the game through.
+  const w = document.createElement('canvas'); w.width = w.height = 64; const q = w.getContext('2d');
+  q.strokeStyle = '#b9c2c6'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, 32); q.lineTo(32, 0); q.lineTo(64, 32); q.lineTo(32, 64); q.closePath(); q.stroke();
+  const wall = (len, x, z, rot, op) => {
+    const t = new T.CanvasTexture(w); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(len * 6, 24);
+    const m = new T.Mesh(new T.PlaneGeometry(len, 4), new T.MeshBasicMaterial({ map: t, transparent: true, opacity: op, side: T.DoubleSide, depthWrite: false }));
+    m.position.set(x, 2, -z); m.rotation.y = rot; scene.add(m);
+  };
+  wall(16.8, 0, -3, 0, 0.5); wall(16.4, -8.4, 5.2, Math.PI / 2, 0.5); wall(16.4, 8.4, 5.2, Math.PI / 2, 0.035); wall(16.8, 0, 13.4, 0, 0.035);
+  const post = new T.CylinderGeometry(0.04, 0.04, 4, 8);
+  for (let x = -8.4; x <= 8.5; x += 4.2) put(post, steel, x, 2, -3);
+  for (let z = -3; z <= 13.5; z += 4.1) put(post, steel, -8.4, 2, z);
+  put(box(16.8, 0.06, 0.06), steel, 0, 4, -3); put(box(0.06, 0.06, 16.4), steel, -8.4, 4, 5.2);
+
+  // Park and apartments
+  const rnd = (s => () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296))(11);
+  const leaf = [mat(0x4c6b3c), mat(0x5d7a41), mat(0x3f5b3a)], bark = mat(0x4a382c);
+  const tree = (x, z, s) => { put(new T.CylinderGeometry(0.16 * s, 0.22 * s, 2.4 * s, 7), bark, x, 1.2 * s, z); put(box(2.4 * s, 2 * s, 2.3 * s), leaf[rnd() * 3 | 0], x, 3.1 * s, z).rotation.y = rnd() * 3; put(box(1.5 * s, 1.3 * s, 1.5 * s), leaf[rnd() * 3 | 0], x + 0.3, 4.6 * s, z).rotation.y = rnd() * 3; };
+  for (const [x, z, s] of [[-12, -5, 1.1], [-7, -7, 0.95], [-1.5, -8, 1.15], [5, -7.2, 1], [10.5, -6, 1.2], [-13, 1.5, 1], [-12.4, 8, 1.2], [-13, 14, 1]]) tree(x, z, s);
+  const flat = (x, z, wd, h, col, rot) => {
+    const k = document.createElement('canvas'); k.width = 256; k.height = 256; const u = k.getContext('2d');
+    u.fillStyle = col; u.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 7; j++) { u.fillStyle = rnd() < 0.42 ? ['#ffd98c', '#ffe9b8', '#f6b667'][rnd() * 3 | 0] : '#232c35'; u.fillRect(14 + i * 40, 12 + j * 35, 22, 22); }
+    const t = new T.CanvasTexture(k); t.encoding = T.sRGBEncoding;
+    const m = new T.Mesh(box(wd, h, 8), new T.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 1 }));
+    m.position.set(x, h / 2, -z); m.rotation.y = rot; scene.add(m);
+  };
+  flat(-15, -19, 12, 17, '#7a4a3b', 0); flat(-1, -22, 13, 22, '#8b6a52', 0); flat(13, -20, 12, 15, '#6d4438', 0); flat(-27, 0, 13, 19, '#75503f', Math.PI / 2); flat(-28, 15, 13, 14, '#8a6350', Math.PI / 2);
+  const lamp = new T.MeshBasicMaterial({ color: 0xfff4d6 });
+  for (const [x, z] of [[-9.6, -3.8], [9.6, -3.8], [-9.6, 13]]) { put(new T.CylinderGeometry(0.09, 0.13, 8.4, 8), steel, x, 4.2, z); put(box(1.5, 0.5, 0.2), steel, x, 8.4, z); const l = new T.Mesh(box(1.35, 0.36, 0.06), lamp); l.position.set(x, 8.4, -z - 0.13); scene.add(l); }
+  for (const z of [2, 6.4]) { put(box(0.42, 0.07, 1.8), mat(0x8a6238), -7.95, 0.46, z); for (const d of [-0.7, 0.7]) put(box(0.36, 0.44, 0.07), steel, -7.95, 0.22, z + d); }
+
+  // Scoreboard on the fence
+  boardCanvas = document.createElement('canvas'); boardCanvas.width = 512; boardCanvas.height = 192;
+  boardTex = new T.CanvasTexture(boardCanvas); boardTex.encoding = T.sRGBEncoding;
+  put(box(3.3, 1.3, 0.2), steel, 4.9, 4.9, -3.05);
+  const face = new T.Mesh(new T.PlaneGeometry(3.1, 1.12), new T.MeshBasicMaterial({ map: boardTex })); face.position.set(4.9, 4.9, 2.94 ); face.rotation.y = Math.PI; scene.add(face);
+}
+let net, netKick = 0, boardCanvas, boardTex;
+
+function drawBoard(a, b) {
+  const g = boardCanvas.getContext('2d'); g.fillStyle = '#0b0d0e'; g.fillRect(0, 0, 512, 192);
+  g.font = '800 150px "Barlow Condensed", sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillStyle = '#5aa0ff'; g.fillText(a, 130, 104); g.fillStyle = '#ff9d42'; g.fillText(b, 382, 104); g.fillStyle = '#d8f23c'; g.fillRect(246, 60, 20, 20); g.fillRect(246, 116, 20, 20);
+  boardTex.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ players
+const UP = new T.Vector3(0, 1, 0), a = new T.Vector3(), b = new T.Vector3(), d = new T.Vector3(), mx = new T.Matrix4();
+const cyl = new T.CylinderGeometry(1, 1, 1, 14, 1, true), ball14 = new T.SphereGeometry(1, 16, 12);
+const torsoGeo = new T.LatheGeometry([[0, -0.03], [0.62, 0], [0.74, 0.1], [0.72, 0.3], [0.88, 0.6], [1.08, 0.8], [1.0, 0.92], [0.5, 1.02], [0, 1.05]].map(p => new T.Vector2(...p)), 18);
+const shoeGeo = (() => { const g = new T.SphereGeometry(1, 14, 10); g.scale(0.058, 0.062, 0.155); g.translate(0, -0.012, 0.07); return g; })();
+
+class Figure {
+  constructor(p) {
+    this.p = p; this.g = new T.Group(); scene.add(this.g);
+    this.line = new T.MeshBasicMaterial({ color: TEAM[p.team], side: T.BackSide });
+    const skin = mat(p.skin, { roughness: 0.8 }), top = mat(p.top), shorts = mat(p.shorts), shoe = mat(p.shoes), k = Math.pow(p.w / 92, 0.6);
+    const L = (i, j, r0, r1, m) => { const g = new T.CylinderGeometry(r1 * k, r0 * k, 1, 14, 1, true); return { i, j, m: this.add(g, m, 0.02) }; };
+    const S = (i, r, m) => ({ i, m: this.add(new T.SphereGeometry(r * k, 14, 10), m, 0.02) });
+    this.limbs = []; this.balls = [];
+    for (const s of ['L', 'R']) {
+      this.limbs.push(L(J['Sh' + s], J['El' + s], 0.062, 0.048, skin), L(J['El' + s], J['Ha' + s], 0.048, 0.034, skin),
+        L(J['Hip' + s], J['Kn' + s], 0.118, 0.105, shorts), L(J['Kn' + s], J['Ft' + s], 0.062, 0.042, skin));
+      this.balls.push(S(J['Sh' + s], 0.07, top), S(J['El' + s], 0.049, skin), S(J['Ha' + s], 0.056, skin), S(J['Kn' + s], 0.066, skin), S(J['Hip' + s], 0.118, shorts));
+    }
+    this.limbs.push(L(J.Neck, J.Head, 0.062, 0.058, skin));
+    this.head = this.add(ball14, skin, 0.02); this.head.scale.set(0.094, 0.125, 0.108);
+    this.hair = this.add(ball14, mat(0x17120f), 0); this.hair.scale.set(0.098, 0.1, 0.112);
+    if (p.band) { this.band = this.add(new T.CylinderGeometry(0.101, 0.101, 0.035, 18, 1, true), mat(TEAM[p.team], { side: T.DoubleSide }), 0); this.band.scale.set(1, 1, 1.13); }
+    this.torso = this.add(torsoGeo, top, 0.02); this.k = k;
+    this.feet = [this.add(shoeGeo, shoe, 0.015), this.add(shoeGeo, shoe, 0.015)];
+    this.ring = new T.Mesh(new T.RingGeometry(0.42, 0.5, 40), new T.MeshBasicMaterial({ color: 0xd8f23c, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.ring.rotation.x = -Math.PI / 2; this.g.add(this.ring);
+  }
+  add(geo, m, out) {
+    const o = new T.Mesh(geo, m); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; this.g.add(o);
+    if (out) {
+      // Team outline: the same shape pushed out along its normals and drawn inside out.
+      const g2 = geo.clone(), pos = g2.attributes.position, n = g2.attributes.normal; geo.computeBoundingSphere();
+      if (geo === torsoGeo) g2.scale(1.1, 1.02, 1.16);
+      else if (geo === ball14) g2.scale(1.16, 1.13, 1.16);
+      else for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + n.getX(i) * out, pos.getY(i) + n.getY(i) * out * (geo.type === 'CylinderGeometry' ? 0 : 1), pos.getZ(i) + n.getZ(i) * out);
+      const e = new T.Mesh(g2, this.line); e.frustumCulled = false; o.add(e);
+    }
+    return o;
+  }
+  update(q, k, me) {
+    const at = (i, v) => v.set(q[k + 6 + i * 3], q[k + 7 + i * 3], -q[k + 8 + i * 3]);
+    for (const l of this.limbs) {
+      at(l.i, a); at(l.j, b); d.subVectors(b, a); const n = d.length() || 1e-3;
+      l.m.position.addVectors(a, b).multiplyScalar(0.5); l.m.quaternion.setFromUnitVectors(UP, d.divideScalar(n)); l.m.scale.set(1, n, 1);
+    }
+    for (const s of this.balls) at(s.i, s.m.position);
+    const yaw = Math.PI - q[k];
+    // Torso: shoulders give the width axis, spine gives the length, so it folds with the ragdoll.
+    const x = at(J.ShR, new T.Vector3()).sub(at(J.ShL, a)), w = x.length(), pel = at(J.Pelvis, new T.Vector3()), up = at(J.Neck, new T.Vector3()).sub(pel), h = up.length();
+    x.normalize(); up.normalize(); const z = new T.Vector3().crossVectors(x, up).normalize(); x.crossVectors(up, z);
+    mx.makeBasis(x, up, z); this.torso.quaternion.setFromRotationMatrix(mx); this.torso.position.copy(pel); this.torso.scale.set(w * 0.52, h * 0.98, w * 0.33 * this.k);
+    at(J.Head, this.head.position); this.head.quaternion.setFromAxisAngle(UP, yaw); at(J.Neck, a); d.subVectors(this.head.position, a).normalize();
+    this.head.quaternion.premultiply(new T.Quaternion().setFromUnitVectors(UP, d).slerp(new T.Quaternion(), 0.5));
+    const back = new T.Vector3(0, 0.034, -0.012).applyQuaternion(this.head.quaternion);
+    this.hair.position.copy(this.head.position).add(back); this.hair.quaternion.copy(this.head.quaternion);
+    if (this.band) { this.band.position.copy(this.head.position).add(back.set(0, 0.035, 0).applyQuaternion(this.head.quaternion)); this.band.quaternion.copy(this.head.quaternion); }
+    [J.FtL, J.FtR].forEach((f, i) => { const m = this.feet[i]; at(f, m.position); at(f - 2, a); d.subVectors(a, m.position).normalize(); m.quaternion.setFromAxisAngle(UP, yaw).premultiply(new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(UP, d), 0.45)); });
+    this.ring.visible = me; at(J.Pelvis, this.ring.position); this.ring.position.y = 0.012;
+    this.line.color.setHex(q[k + 5] && Math.sin(performance.now() / 70) > 0 ? 0xfff2a8 : TEAM[this.p.team]);
+  }
+  dispose() { scene.remove(this.g); }
+}
+
+const ballMesh = (() => {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#d9742c'; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = '#231a14'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, 64); g.lineTo(256, 64); for (const x of [2, 128, 254]) { g.moveTo(x, 0); g.lineTo(x, 128); } g.stroke();
+  for (const x of [64, 192]) { g.beginPath(); g.ellipse(x, 64, 34, 62, 0, 0, 7); g.stroke(); }
+  const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; const m = new T.Mesh(new T.SphereGeometry(0.12, 24, 18), new T.MeshStandardMaterial({ map: t, roughness: 0.75 })); m.castShadow = true; scene.add(m); return m;
+})();
+
+// ------------------------------------------------------------------ sound, made from short synthesised hits
+let ac;
+function snd(freq, dur, vol, type = 'sine', noise = 0, slide = 0.5) {
+  if (!ac) return; const t = ac.currentTime, g = ac.createGain(); g.gain.setValueAtTime(Math.min(vol, 0.5), t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); g.connect(ac.destination);
+  if (freq) { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur); o.connect(g); o.start(t); o.stop(t + dur); }
+  if (noise) { const n = ac.sampleRate * dur | 0, u = ac.createBuffer(1, n, ac.sampleRate), x = u.getChannelData(0); for (let i = 0; i < n; i++) x[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(); s.buffer = u; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = noise; f.Q.value = 0.8; s.connect(f); f.connect(g); s.start(t); }
+}
+const EV = ['Bounce', 'Rim', 'Board', 'Fence', 'Net', 'Score', 'Dunk', 'Poster', 'Block', 'Steal', 'Rebound', 'Ankles', 'Knockdown', 'Hot', 'Clear', 'Release', 'Catch', 'Turnover', 'Check', 'GameOver'];
+let shake = 0;
+function onEvent(type, player, power, text) {
+  const e = EV[type];
+  if (e === 'Bounce') snd(105, 0.13, 0.05 + power * 0.045, 'sine', 700);
+  else if (e === 'Rim') { snd(540, 0.34, 0.03 + power * 0.03, 'triangle', 2300, 0.96); snd(811, 0.25, 0.02 + power * 0.015, 'triangle', 0, 0.97); }
+  else if (e === 'Board') snd(170, 0.16, 0.08 + power * 0.02, 'square', 900);
+  else if (e === 'Fence') snd(0, 0.4, 0.1, 'sine', 3800);
+  else if (e === 'Net') { snd(0, 0.28, 0.2, 'sine', 5200); netKick = power; }
+  else if (e === 'Block' || e === 'Steal') snd(230, 0.09, 0.2, 'square', 1500);
+  else if (e === 'Knockdown') { snd(70, 0.25, 0.35, 'sine', 300); shake = Math.max(shake, 0.4); }
+  else if (e === 'Dunk') { snd(85, 0.4, 0.4, 'sine', 500); shake = 1; }
+  if (text) say($('call'), text, 1300);
+}
+const say = (el, text, ms) => { el.textContent = text; el.getAnimations().forEach(x => x.cancel()); el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], ms); };
+
+// ------------------------------------------------------------------ input
+const keys = new Set();
+addEventListener('keydown', e => {
+  if (!playing) return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (!e.repeat && e.code === 'KeyV') camMode = 1 - camMode;
+  if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) pause();
+  keys.add(e.code);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+let padWas = {};
+function read() {
+  const K = c => keys.has(c) ? 1 : 0;
+  let x = K('KeyD') - K('KeyA'), y = K('KeyW') - K('KeyS'), sx = K('ArrowRight') - K('ArrowLeft'), sy = K('ArrowUp') - K('ArrowDown');
+  let bits = (K('ShiftLeft') | K('ShiftRight')) | (K('KeyQ') | K('ControlLeft')) << 1 | K('Space') << 2 | K('KeyE') << 3 | K('KeyR') << 4 | K('KeyF') << 5 | K('KeyC') << 6;
+  let pad = null; try { pad = [...navigator.getGamepads()].find(Boolean); } catch { /* the frame may not allow controllers */ }
+  if (pad) {
+    const B = i => pad.buttons[i]?.pressed ? 1 : 0, dz = v => Math.abs(v) < 0.18 ? 0 : v;
+    if (dz(pad.axes[0]) || dz(pad.axes[1])) { x = pad.axes[0]; y = -pad.axes[1]; }
+    if (dz(pad.axes[2]) || dz(pad.axes[3])) { sx = pad.axes[2]; sy = -pad.axes[3]; }
+    bits |= (pad.buttons[7]?.value > 0.3 ? 1 : 0) | (pad.buttons[6]?.value > 0.3 ? 2 : 0) | B(2) << 2 | B(0) << 3 | B(5) << 3 | B(1) << 4 | B(3) << 5 | B(4) << 6;
+    if (B(11) && !padWas.c) camMode = 1 - camMode; if (B(9) && !padWas.p) pause(); padWas = { c: B(11), p: B(9) };
+  }
+  const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; }
+  // The camera's view of up and right, back in game space.
+  cam.getWorldDirection(d); const l = Math.hypot(d.x, d.z) || 1, fx = d.x / l, fz = -d.z / l, rx = -d.z / l, rz = -d.x / l;
+  return [rx * x + fx * y, rz * x + fz * y, sx, sy, rx * sx + fx * sy, rz * sx + fz * sy, bits];
+}
+
+// ------------------------------------------------------------------ loop
+let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, last = 0, acc = 0, state = null, prevState = null, demo = true, score = '';
+const look = new T.Vector3(0, 1.2, -4.5);
+court(); drawBoard(0, 0); cam.position.set(12, 6, -13);
+
+function start(person) {
+  demo = !person;
+  const mine = person ? [+$('you').value, +$('mate').value] : [2, 6];
+  const pick = [...mine, ...[0, 1, 2, 3, 4, 5, 6, 7].filter(i => !mine.includes(i)).sort(() => Math.random() - 0.5).slice(0, 2)];
+  roster = JSON.parse(game.Start(Math.random() * 1e6 | 0, ...pick, person ? +$('diff').value : 1, 21));
+  figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p));
+  state = prevState = game.State(); acc = 0; score = ''; keys.clear();
+  $('n0').textContent = `${roster[0].name} + ${roster[1].name}`; $('n1').textContent = `${roster[2].name} + ${roster[3].name}`;
+  $('hud').hidden = demo; $('menu').hidden = person; $('over').hidden = true; playing = person; paused = false; camMode = 0;
+  document.activeElement?.blur?.();
+}
+function pause() { paused = !paused; say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
+function finish() {
+  if (!playing) return; playing = false;
+  const rows = JSON.parse(game.BoxScore()), won = state[7] > state[8];
+  $('result').textContent = `${won ? 'You win' : 'You lose'} ${state[7]}\u2013${state[8]}`;
+  const head = ['Player', 'PTS', 'FG', '2PT', 'REB', 'AST', 'STL', 'BLK', 'TO', 'DNK', '+/-'];
+  $('box').innerHTML = `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr><td>${roster[i].name}, ${roster[i].label}${i ? '' : ' (you)'}</td>${[r[0], `${r[1]}/${r[2]}`, `${r[3]}/${r[4]}`, r[5], r[6], r[7], r[8], r[9], r[10], r[11]].map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  $('hud').hidden = true; $('over').hidden = false; $('again').focus();
+}
+function step() {
+  prevState = state; game.Tick(!demo, ...read()); state = game.State();
+  const ev = game.Events(); if (ev) for (const line of ev.split('\n')) if (line) { const [t, p, w, x] = line.split('|'); if (!demo || EV[t] === 'Net') onEvent(+t, +p, +w, demo ? '' : x); }
+  if (state[4] === 3 && !overAt) overAt = performance.now(); 
+}
+let overAt = 0;
+function hud(q, w, h) {
+  const s = `${state[7]}-${state[8]}`; if (s !== score) { score = s; $('s0').textContent = state[7]; $('s1').textContent = state[8]; drawBoard(state[7], state[8]); }
+  if (demo) return;
+  const me = state[10], k = HEAD + PER * me, mine = state[5] === roster[me].team, warn = mine && state[6];
+  const mid = warn ? 'TAKE IT BACK' : state[4] === 0 ? 'CHECK BALL' : mine ? 'YOUR BALL' : 'DEFENSE'; $('mid').textContent = mid; $('mid').classList.toggle('warn', !!warn);
+  $('myname').textContent = roster[me].name; $('mybuild').textContent = `${roster[me].label}, ${roster[me].ovr}`; $('stam').style.width = state[k + 2] * 100 + '%';
+  $('keys').textContent = mine ? (state[3] === me ? 'Space shoot, E pass, arrows dribble, Shift + Up dunk' : 'E call for ball') : 'Space steal, F block, Q stance, E switch';
+  const m = state[k + 3], el = $('meter');
+  if (m > 0) {
+    a.set(q[k + 6 + 9], q[k + 7 + 9], -q[k + 8 + 9]).project(cam); el.style.display = 'block'; el.style.left = (a.x * 0.5 + 0.5) * w + 34 + 'px'; el.style.top = (-a.y * 0.5 + 0.5) * h + 'px';
+    const Y = v => v / 1.3 * 100, g = state[k + 4]; $('fill').style.height = Math.min(100, Y(m)) + '%'; $('green').style.bottom = Y(1 - g) + '%'; $('green').style.height = Y(2 * g) + '%';
+  } else el.style.display = 'none';
+  if (state[9] < 0.03) say($('say'), game.Feedback(), 1200);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const w = innerWidth, h = innerHeight, dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (renderer.w !== w || renderer.h !== h) { renderer.w = w; renderer.h = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 68 : 46; cam.updateProjectionMatrix(); }
+  if (!state) { renderer.render(scene, cam); return; }
+  if (!paused) { acc += dt; while (acc >= 1 / 60) { step(); acc -= 1 / 60; } }
+  if (overAt && now - overAt > 2600) { overAt = 0; if (demo) start(false); else finish(); }
+  const t = acc * 60, q = state.map((v, i) => i < 3 || i >= HEAD && (i - HEAD) % PER > 5 ? prevState[i] + (v - prevState[i]) * t : v);
+  figs.forEach((f, i) => f.update(q, HEAD + PER * i, !demo && i === q[10]));
+  ballMesh.position.set(q[0], q[1], -q[2]); ballMesh.rotation.x += (state[2] - prevState[2]) * 6 + 0.02; ballMesh.rotation.z -= (state[0] - prevState[0]) * 6;
+  netKick *= Math.exp(-dt * 6); net.scale.set(1 - netKick * 0.12, 1 + netKick * 0.14, 1 - netKick * 0.12); net.position.y = -netKick * 0.14 * 3.05;
+
+  const k = HEAD + PER * (demo ? 0 : q[10]), px = q[k + 6], pz = q[k + 8], bx = q[0], bz = q[2];
+  if (camMode === 0) { a.set(9.4 + bx * 0.12, 4.7, -(10.4 + bz * 0.16)); b.set(bx * 0.5 - 0.2, 1.35, -(1.5 + bz * 0.42)); }
+  else { const l = Math.hypot(px, pz) || 1, ux = px / l, uz = Math.max(0.25, pz / l); a.set(px + ux * 5.2, 3.1, -(pz + uz * 5.2)); b.set(px * 0.35, 1.7, -pz * 0.35); }
+  const s = 1 - Math.exp(-dt * (camMode ? 5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
+  cam.lookAt(look); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cam.position.y += Math.sin(now / 17) * 0.05 * shake;
+  cam.updateMatrixWorld();
+  hud(q, w, h); renderer.render(scene, cam);
+}
+requestAnimationFrame(frame);
+
+const begin = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true); };
+$('play').onclick = begin; $('again').onclick = begin; $('back').onclick = () => start(false);
+try {
+  game = await boot();
+  start(new URLSearchParams(location.search).has('play'));
+  $('play').disabled = false; $('play').textContent = 'Play';
+  window.dh = { game, get state() { return state; }, keys, step };
+} catch (e) { console.error(e); $('play').textContent = 'Could not load the game'; }

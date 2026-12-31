@@ -76,6 +76,28 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
     Check("a tap is a pump fake", tap.Item2 == Act.PumpFake);
 }
 
+// --- a person mashing every button: nothing may break or stall
+{
+    bool ok = true; string why = "";
+    for (int s = 0; s < 12 && ok; s++)
+    {
+        var g = new GameSim(Cfg(100 + s)); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
+        for (int i = 0; i < 60 * 60 * 15 && g.Phase != Phase.Over; i++)
+        {
+            if (i % 9 == 0)
+            {
+                var m = new Vector2(r.Range(-1, 1), r.Range(-1.3f, 0.9f)); var st = r.Chance(0.3f) ? new Vector2(r.Range(-1, 1), r.Range(-1, 1)) : Vector2.Zero;
+                inp = new PlayerInput { Move = m, Stick = st, StickWorld = st, Sprint = r.Chance(0.5f), Stance = r.Chance(0.1f), Shoot = r.Chance(0.3f), Pass = r.Chance(0.12f), Bounce = r.Chance(0.06f), Lob = r.Chance(0.12f), Screen = r.Chance(0.05f) };
+            }
+            seat.Apply(g, inp); g.Tick();
+            foreach (var e in g.Events) if (e.Type == Ev.Score) last = g.Time;
+            foreach (var p in g.Players) if (float.IsNaN(p.Pos.X) || p.Pos.Y > 2.5f || p.Pos.Y < -0.01f) { ok = false; why = $"seed {s} {p.Act} {p.Pos}"; }
+            if (g.Time - last > 200) { ok = false; why = $"stalled seed {s} {g.Phase} {g.Ball.State}"; break; }
+        }
+    }
+    Check("random button mashing never breaks a game", ok, why);
+}
+
 // --- whole games between CPU teams
 int games = args.Length > 0 ? int.Parse(args[0]) : 60;
 var tot = new Stats[8];

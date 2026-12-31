@@ -441,6 +441,7 @@ namespace DH.Sim
             p.Pos = along + new Vector3(0, 4 * p.JumpH * a * (1 - a), 0);
             p.Vel = M.Flat(p.Pos - was) / Dt;
             p.Facing = M.TurnTo(p.Facing, M.Yaw(-p.Pos), 12 * Dt);
+            if (!p.Released && (Ball.State != BallState.Held || Ball.Holder != p.Id)) p.Released = true;   // stripped on the way up
             if (!p.Released && s >= 0.84f)
             {
                 float contest = Contest(p);
