@@ -16,12 +16,12 @@ public static partial class Bridge
     public static void Main() { }
 
     [JSExport]
-    internal static string Start(int seed, int you, int mate, int foe1, int foe2, int difficulty, int target)
+    internal static string Start(int seed, string you, int mate, int foe1, int foe2, int difficulty, int target)
     {
         g = new GameSim(new GameConfig
         {
             Seed = seed, TargetScore = target, Difficulty = (Difficulty)difficulty,
-            Home = new[] { Build.Create((Archetype)you), Build.Create((Archetype)mate) },
+            Home = new[] { (PlayerSpec.Decode(you) ?? PlayerSpec.New(Archetype.Slasher)).ToBuild(), Build.Create((Archetype)mate) },
             Away = new[] { Build.Create((Archetype)foe1), Build.Create((Archetype)foe2) }
         });
         seat = new Seat(0);
@@ -31,21 +31,56 @@ public static partial class Bridge
         var s = new StringBuilder("[");
         foreach (Player p in g.Players)
         {
-            Build b = p.Build;
-            s.Append(p.Id > 0 ? "," : "").Append(CultureInfo.InvariantCulture,
-                $"{{\"name\":\"{b.Name}\",\"label\":\"{b.Label}\",\"team\":{p.Team},\"h\":{b.Height},\"w\":{b.Weight},\"ovr\":{(int)b.R.Overall},\"skin\":{b.Skin},\"top\":{b.Top},\"shorts\":{b.Shorts},\"shoes\":{b.Shoes},\"band\":{(b.Headband ? 1 : 0)}}}");
+            if (p.Id > 0) s.Append(',');
+            Look(s, p.Build, p.Team);
         }
         return s.Append(']').ToString();
     }
 
-    /// <summary>Buttons: 1 sprint, 2 stance, 4 shoot, 8 pass, 16 bounce, 32 lob, 64 screen.</summary>
+    static void Look(StringBuilder s, Build b, int team) => s.Append(CultureInfo.InvariantCulture,
+        $"{{\"name\":\"{b.Name}\",\"label\":\"{b.Label}\",\"team\":{team},\"h\":{b.Height},\"w\":{b.Weight},\"ovr\":{(int)b.R.Overall},\"skin\":{b.Skin},\"top\":{b.Top},\"shorts\":{b.Shorts},\"shoes\":{b.Shoes},\"band\":{(b.Headband ? 1 : 0)}}}");
+
+    // ---- Locker
+
+    [JSExport] internal static string LoadRoster(string text) => Roster.Decode(text).Encode();
+    [JSExport] internal static string NewPlayer(int archetype, int body) => PlayerSpec.New((Archetype)archetype, (BodyType)body).Encode();
+    [JSExport] internal static string Fix(string spec) => PlayerSpec.Decode(spec)?.Encode() ?? "";
+    [JSExport] internal static string Spend(string spec, int attribute, int by) { PlayerSpec s = PlayerSpec.Decode(spec)!; s.Spend(attribute, by); return s.Encode(); }
+    [JSExport] internal static string AutoSpend(string spec) { PlayerSpec s = PlayerSpec.Decode(spec)!; s.AutoSpend(); return s.Encode(); }
+    [JSExport] internal static string Lists() => $"{{\"names\":[\"{string.Join("\",\"", PlayerSpec.Names)}\"],\"skins\":[{string.Join(",", PlayerSpec.Skins)}],\"cloth\":[{string.Join(",", PlayerSpec.Cloth)}]}}";
+
+    [JSExport]
+    internal static string Describe(string spec)
+    {
+        PlayerSpec p = PlayerSpec.Decode(spec)!;
+        var s = new StringBuilder("{\"look\":");
+        Look(s, p.ToBuild(), 0);
+        s.Append($",\"left\":{p.Left},\"overall\":{p.Overall},\"height\":[{p.MinHeight},{p.MaxHeight}],\"weight\":[{PlayerSpec.MinWeight},{PlayerSpec.MaxWeight}],\"wingspan\":[{p.MinWingspan},{p.MaxWingspan}],\"attributes\":[");
+        for (int i = 0; i < PlayerSpec.Attributes; i++) s.Append(i > 0 ? "," : "").Append($"[{p.Start(i)},{p.Rating(i)},{p.Cap(i)}]");
+        return s.Append("]}").ToString();
+    }
+
+    /// <summary>A standing pose for the Locker, in the same layout as one player in State.</summary>
+    [JSExport]
+    internal static double[] Pose(string spec, double x, double z, double facing, double time)
+    {
+        var p = new Player { Build = PlayerSpec.Decode(spec)!.ToBuild(), Pos = new Vector3((float)x, 0, (float)z), Facing = (float)facing };
+        var j = new Vector3[J.Count];
+        Body.Solve(p, new Ball { State = BallState.Loose }, (float)time, j);
+        var o = new double[6 + J.Count * 3];
+        o[0] = facing;
+        for (int i = 0; i < J.Count; i++) { o[6 + i * 3] = j[i].X; o[7 + i * 3] = j[i].Y; o[8 + i * 3] = j[i].Z; }
+        return o;
+    }
+
+    /// <summary>Buttons: 1 sprint, 2 stance, 4 shoot, 8 pass, 16 bounce, 32 lob, 64 screen, 128 icon pass.</summary>
     [JSExport]
     internal static void Tick(bool person, double mx, double mz, double sx, double sy, double wx, double wz, int b)
     {
         if (person) seat.Apply(g, new PlayerInput
         {
             Move = new Vector2((float)mx, (float)mz), Stick = new Vector2((float)sx, (float)sy), StickWorld = new Vector2((float)wx, (float)wz),
-            Sprint = (b & 1) != 0, Stance = (b & 2) != 0, Shoot = (b & 4) != 0, Pass = (b & 8) != 0, Bounce = (b & 16) != 0, Lob = (b & 32) != 0, Screen = (b & 64) != 0
+            Sprint = (b & 1) != 0, Stance = (b & 2) != 0, Shoot = (b & 4) != 0, Pass = (b & 8) != 0, Bounce = (b & 16) != 0, Lob = (b & 32) != 0, Screen = (b & 64) != 0, Icon = (b & 128) != 0
         });
         g.Tick();
         for (int i = 0; i < dolls.Length; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt);

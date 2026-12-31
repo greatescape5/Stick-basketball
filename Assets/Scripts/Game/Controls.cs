@@ -1,67 +1,233 @@
+using System;
 using DH.Sim;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.DualShock;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace DH.Game
 {
-    /// <summary>Default controls from the build doc. Xbox and PlayStation pads both arrive as Gamepad.</summary>
+    enum Do { Up, Left, Down, Right, StickUp, StickLeft, StickDown, StickRight, Sprint, Stance, Shoot, Pass, Bounce, Lob, Screen, Icon, Box, Camera, Pause }
+
+    /// <summary>
+    /// Reads the keyboard and any Xbox or PlayStation pad through a remappable table. Defaults are the build doc's.
+    /// The two sticks always move and dribble; every other control can be changed, and the choice is kept between runs.
+    /// </summary>
     static class Controls
     {
+        public const int Count = 19, FirstOnPad = (int)Do.Sprint;
+        const GamepadButton None = (GamepadButton)(-1);
+
+        public static readonly string[] Names =
+        {
+            "Move up", "Move left", "Move down", "Move right", "Stick up: layup, hands up", "Stick left", "Stick down: step back, shoot", "Stick right",
+            "Sprint", "Post up, stance", "Shoot, steal", "Pass, switch player", "Bounce pass, take charge", "Lob, block",
+            "Call for a screen", "Icon pass (hold)", "Box score (hold)", "Change camera", "Pause"
+        };
+        static readonly Key[] DefaultKeys =
+        {
+            Key.W, Key.A, Key.S, Key.D, Key.UpArrow, Key.LeftArrow, Key.DownArrow, Key.RightArrow,
+            Key.LeftShift, Key.Q, Key.Space, Key.E, Key.R, Key.F, Key.C, Key.Tab, Key.Backspace, Key.V, Key.P
+        };
+        static readonly GamepadButton[] DefaultPad =
+        {
+            None, None, None, None, None, None, None, None,
+            GamepadButton.RightTrigger, GamepadButton.LeftTrigger, GamepadButton.West, GamepadButton.South, GamepadButton.East, GamepadButton.North,
+            GamepadButton.LeftShoulder, GamepadButton.RightShoulder, GamepadButton.Select, GamepadButton.RightStick, GamepadButton.Start
+        };
+        static Key[] keys = (Key[])DefaultKeys.Clone();
+        static GamepadButton[] pad = (GamepadButton[])DefaultPad.Clone();
+
         public static bool UsingPad { get; private set; }
+
+        // ------------------------------------------------------------ playing
 
         public static PlayerInput Read(Camera cam)
         {
-            Vector2 move = Vector2.zero, stick = Vector2.zero;
-            PlayerInput i = default;
-            Keyboard k = Keyboard.current;
-            if (k != null)
-            {
-                move = new Vector2(On(k.dKey) - On(k.aKey), On(k.wKey) - On(k.sKey));
-                stick = new Vector2(On(k.rightArrowKey) - On(k.leftArrowKey), On(k.upArrowKey) - On(k.downArrowKey));
-                i.Sprint = k.leftShiftKey.isPressed;
-                i.Stance = k.leftCtrlKey.isPressed || k.qKey.isPressed;
-                i.Shoot = k.spaceKey.isPressed;
-                i.Pass = k.eKey.isPressed;
-                i.Bounce = k.rKey.isPressed;
-                i.Lob = k.fKey.isPressed;
-                i.Screen = k.cKey.isPressed;
-                if (k.anyKey.isPressed) UsingPad = false;
-            }
+            Vector2 move = new Vector2(Key01(Do.Right) - Key01(Do.Left), Key01(Do.Up) - Key01(Do.Down));
+            Vector2 stick = new Vector2(Key01(Do.StickRight) - Key01(Do.StickLeft), Key01(Do.StickUp) - Key01(Do.StickDown));
             Gamepad g = Gamepad.current;
             if (g != null)
             {
                 Vector2 ls = g.leftStick.ReadValue(), rs = g.rightStick.ReadValue();
-                if (ls.magnitude > 0.15f) { move = ls; UsingPad = true; }
-                if (rs.magnitude > 0.15f) { stick = rs; UsingPad = true; }
-                i.Sprint |= g.rightTrigger.ReadValue() > 0.3f;
-                i.Stance |= g.leftTrigger.ReadValue() > 0.3f;
-                i.Shoot |= g.buttonWest.isPressed;
-                i.Pass |= g.buttonSouth.isPressed || g.rightShoulder.isPressed;   // one teammate in 2v2, so the icon pass is a pass
-                i.Bounce |= g.buttonEast.isPressed;
-                i.Lob |= g.buttonNorth.isPressed;
-                i.Screen |= g.leftShoulder.isPressed;
-                if (g.buttonWest.isPressed || g.buttonSouth.isPressed) UsingPad = true;
+                if (ls.magnitude > 0.15f) move = ls;
+                if (rs.magnitude > 0.15f) stick = rs;
             }
             move = Vector2.ClampMagnitude(move, 1);
             Vector3 f = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized, r = Vector3.Cross(Vector3.up, f);
             Vector3 m = r * move.x + f * move.y, s = r * stick.x + f * stick.y;
-            i.Move = new System.Numerics.Vector2(m.x, m.z);
-            i.Stick = new System.Numerics.Vector2(stick.x, stick.y);
-            i.StickWorld = new System.Numerics.Vector2(s.x, s.z);
-            return i;
+            return new PlayerInput
+            {
+                Move = new System.Numerics.Vector2(m.x, m.z),
+                Stick = new System.Numerics.Vector2(stick.x, stick.y),
+                StickWorld = new System.Numerics.Vector2(s.x, s.z),
+                Sprint = Held(Do.Sprint), Stance = Held(Do.Stance), Shoot = Held(Do.Shoot), Pass = Held(Do.Pass),
+                Bounce = Held(Do.Bounce), Lob = Held(Do.Lob), Screen = Held(Do.Screen), Icon = Held(Do.Icon)
+            };
         }
 
-        public static bool PausePressed => Hit(Keyboard.current?.escapeKey) || Hit(Gamepad.current?.startButton);
-        public static bool CameraPressed => Hit(Keyboard.current?.vKey) || Hit(Gamepad.current?.rightStickButton);
-        public static bool Confirm => Hit(Keyboard.current?.enterKey) || Hit(Gamepad.current?.buttonSouth);
-        public static int MenuY => Step(Keyboard.current?.downArrowKey, Gamepad.current?.dpad.down) - Step(Keyboard.current?.upArrowKey, Gamepad.current?.dpad.up);
-        public static int MenuX => Step(Keyboard.current?.rightArrowKey, Gamepad.current?.dpad.right) - Step(Keyboard.current?.leftArrowKey, Gamepad.current?.dpad.left);
+        /// <summary>Call once a frame, so on-screen button names follow whatever the person last touched.</summary>
+        public static void Watch()
+        {
+            if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) UsingPad = false;
+            Gamepad g = Gamepad.current;
+            if (g == null) { UsingPad = false; return; }
+            if (g.leftStick.ReadValue().magnitude > 0.3f || g.rightStick.ReadValue().magnitude > 0.3f || AnyPad() != None) UsingPad = true;
+        }
 
+        public static bool Held(Do a)
+        {
+            ButtonControl b = PadOf(a);
+            return Key01(a) > 0 || b != null && b.ReadValue() > 0.3f;
+        }
+
+        static float Key01(Do a) => Keyboard.current != null && Keyboard.current[keys[(int)a]].isPressed ? 1 : 0;
+        static ButtonControl PadOf(Do a) => Gamepad.current == null || pad[(int)a] == None ? null : Gamepad.current[pad[(int)a]];
+        static bool Hit(ButtonControl b) => b != null && b.wasPressedThisFrame;
+        static bool Hit(Do a) => Hit(Keyboard.current?[keys[(int)a]]) || Hit(PadOf(a));
+
+        /// <summary>Escape always works, so nobody can remap themselves out of the menu.</summary>
+        public static bool PausePressed => Hit(Do.Pause) || Hit(Keyboard.current?.escapeKey);
+        public static bool CameraPressed => Hit(Do.Camera);
         public static void Rumble(float low, float high) => Gamepad.current?.SetMotorSpeeds(low, high);
 
+        // ------------------------------------------------------------ menus, which are not remappable
+
+        static Vector2Int navWas;
+        static float navNext;
+
+        public static bool Confirm => Hit(Keyboard.current?.enterKey) || Hit(Gamepad.current?.buttonSouth);
+        public static bool Back => Hit(Keyboard.current?.escapeKey) || Hit(Gamepad.current?.buttonEast);
+        public static int TabStep => (Hit(Gamepad.current?.rightShoulder) ? 1 : 0) - (Hit(Gamepad.current?.leftShoulder) ? 1 : 0);
+
+        /// <summary>One step in a direction, repeating while it is held. Down is positive.</summary>
+        public static Vector2Int Nav()
+        {
+            Vector2 v = Vector2.zero;
+            Keyboard k = Keyboard.current;
+            if (k != null) v = new Vector2(On(k.rightArrowKey) - On(k.leftArrowKey), On(k.downArrowKey) - On(k.upArrowKey));
+            Gamepad g = Gamepad.current;
+            if (g != null)
+            {
+                Vector2 ls = g.leftStick.ReadValue();
+                v += new Vector2(On(g.dpad.right) - On(g.dpad.left), On(g.dpad.down) - On(g.dpad.up));
+                if (ls.magnitude > 0.6f) v += new Vector2(ls.x, -ls.y);
+            }
+            Vector2Int n = Vector2Int.zero;
+            if (v.magnitude > 0.5f) n = Mathf.Abs(v.x) > Mathf.Abs(v.y) ? new Vector2Int(v.x > 0 ? 1 : -1, 0) : new Vector2Int(0, v.y > 0 ? 1 : -1);
+            bool fresh = n != navWas;
+            navWas = n;
+            if (n == Vector2Int.zero || !fresh && Time.unscaledTime < navNext) return Vector2Int.zero;
+            navNext = Time.unscaledTime + (fresh ? 0.35f : 0.06f);
+            return n;
+        }
+
         static float On(ButtonControl b) => b.isPressed ? 1 : 0;
-        static bool Hit(ButtonControl b) => b != null && b.wasPressedThisFrame;
-        static int Step(ButtonControl a, ButtonControl b) => Hit(a) || Hit(b) ? 1 : 0;
+
+        // ------------------------------------------------------------ remapping
+
+        /// <summary>Takes the next key or button pressed. A control already using it swaps over, so nothing is ever left unbound.</summary>
+        public static bool Listen(Do a, bool onPad)
+        {
+            if (onPad)
+            {
+                GamepadButton b = AnyPad();
+                if (b == None) return false;
+                Swap(pad, a, b);
+            }
+            else
+            {
+                if (Keyboard.current == null) return false;
+                Key key = Key.None;
+                foreach (KeyControl c in Keyboard.current.allKeys) if (c != null && c.wasPressedThisFrame) { key = c.keyCode; break; }
+                if (key == Key.None) return false;
+                Swap(keys, a, key);
+            }
+            Save();
+            return true;
+        }
+
+        static void Swap<T>(T[] map, Do a, T value)
+        {
+            int other = Array.IndexOf(map, value);
+            if (other >= 0) map[other] = map[(int)a];
+            map[(int)a] = value;
+        }
+
+        static GamepadButton AnyPad()
+        {
+            if (Gamepad.current != null)
+                foreach (GamepadButton b in Buttons) if (Gamepad.current[b].wasPressedThisFrame) return b;
+            return None;
+        }
+
+        static readonly GamepadButton[] Buttons =
+        {
+            GamepadButton.South, GamepadButton.East, GamepadButton.West, GamepadButton.North, GamepadButton.LeftShoulder, GamepadButton.RightShoulder,
+            GamepadButton.LeftTrigger, GamepadButton.RightTrigger, GamepadButton.Select, GamepadButton.Start, GamepadButton.LeftStick, GamepadButton.RightStick,
+            GamepadButton.DpadUp, GamepadButton.DpadDown, GamepadButton.DpadLeft, GamepadButton.DpadRight
+        };
+        static readonly string[] Xbox = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "L3", "R3", "Up", "Down", "Left", "Right" };
+        static readonly string[] Sony = { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Create", "Options", "L3", "R3", "Up", "Down", "Left", "Right" };
+
+        public static bool IsSony => Gamepad.current is DualShockGamepad;
+        public static string PadName(Do a) => pad[(int)a] == None ? "" : (IsSony ? Sony : Xbox)[Array.IndexOf(Buttons, pad[(int)a])];
+        /// <summary>What to call a control on the device in the person's hands.</summary>
+        public static string Label(Do a) => UsingPad && pad[(int)a] != None ? PadName(a) : KeyName(a);
+
+        public static string KeyName(Do a)
+        {
+            Key k = keys[(int)a];
+            switch (k)
+            {
+                case Key.UpArrow: return "Up"; case Key.DownArrow: return "Down"; case Key.LeftArrow: return "Left"; case Key.RightArrow: return "Right";
+                case Key.LeftShift: return "Shift"; case Key.Backspace: return "Bksp"; case Key.Space: return "Space"; case Key.Tab: return "Tab";
+            }
+            string shown = Keyboard.current?[k].displayName;   // follows the person's keyboard layout
+            return string.IsNullOrEmpty(shown) ? k.ToString() : shown;
+        }
+
+        public static void Reset()
+        {
+            keys = (Key[])DefaultKeys.Clone();
+            pad = (GamepadButton[])DefaultPad.Clone();
+            Save();
+        }
+
+        static void Save()
+        {
+            PlayerPrefs.SetString("keys", string.Join(",", Array.ConvertAll(keys, k => (int)k)));
+            PlayerPrefs.SetString("pad", string.Join(",", Array.ConvertAll(pad, b => (int)b)));
+            PlayerPrefs.Save();
+        }
+
+        public static void Load()
+        {
+            int[] k = Saved("keys"), p = Saved("pad");
+            // Take a saved table only when it is whole: every entry known, and nothing used twice.
+            if (k != null && Array.TrueForAll(k, x => x > 0 && Enum.IsDefined(typeof(Key), x)) && Unique(k, 0)) keys = Array.ConvertAll(k, x => (Key)x);
+            if (p != null && Unique(p, FirstOnPad))
+            {
+                bool ok = true;
+                for (int i = 0; i < Count; i++) ok &= i < FirstOnPad ? p[i] == -1 : Array.IndexOf(Buttons, (GamepadButton)p[i]) >= 0;
+                if (ok) pad = Array.ConvertAll(p, x => (GamepadButton)x);
+            }
+        }
+
+        static int[] Saved(string name)
+        {
+            string[] s = PlayerPrefs.GetString(name, "").Split(',');
+            int[] o = new int[Count];
+            if (s.Length != Count) return null;
+            for (int i = 0; i < Count; i++) if (!int.TryParse(s[i], out o[i])) return null;
+            return o;
+        }
+
+        static bool Unique(int[] v, int from)
+        {
+            for (int i = from; i < v.Length; i++) if (Array.IndexOf(v, v[i], i + 1) >= 0) return false;
+            return true;
+        }
     }
 }

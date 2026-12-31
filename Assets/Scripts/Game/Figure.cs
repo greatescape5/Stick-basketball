@@ -18,6 +18,7 @@ namespace DH.Game
         readonly Player player;
         readonly Ragdoll doll = new Ragdoll();
         readonly Vector3[] was = new Vector3[J.Count], now = new Vector3[J.Count], at = new Vector3[J.Count];
+        readonly System.Numerics.Vector3[] idle = new System.Numerics.Vector3[J.Count];
         readonly List<Limb> limbs = new List<Limb>();
         readonly List<Knob> knobs = new List<Knob>();
         readonly Transform root, torso, head, hair, band, ring;
@@ -88,6 +89,22 @@ namespace DH.Game
             yawWas = yaw;
             yaw = (player.Facing + player.Spin) * Mathf.Rad2Deg;
             if (first) yawWas = yaw;
+        }
+
+        /// <summary>Stand on the spot, for the Locker. Use instead of Step.</summary>
+        public void Pose(float time)
+        {
+            Body.Solve(player, new Ball { State = BallState.Loose }, time, idle);
+            for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(idle[i]);
+            yaw = yawWas = player.Facing * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Unity does not free meshes and materials made in code along with their object.</summary>
+        public void Dispose()
+        {
+            foreach (MeshFilter f in root.GetComponentsInChildren<MeshFilter>(true)) Object.Destroy(f.sharedMesh);
+            foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>(true)) Object.Destroy(r.sharedMaterial);
+            Object.Destroy(root.gameObject);
         }
 
         /// <summary>Call once per rendered frame. t runs 0 to 1 between the last two ticks.</summary>

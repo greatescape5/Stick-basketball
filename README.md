@@ -1,6 +1,6 @@
 # Street Ball (working title)
 
-Arcade street basketball for Steam by Dirty Harry Studios. This is phase 1 of the build doc: one court, physics-driven players, dribbling, the shot meter, and 2v2 against the CPU.
+Arcade street basketball for Steam by Dirty Harry Studios. It has one court, physics-driven players, dribbling, the shot meter, 2v2 against the CPU, remappable controls, and a Locker with five player slots.
 
 ## Play it in Unity
 
@@ -20,7 +20,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Folder | What it is |
 | --- | --- |
 | `Assets/Scripts/Sim` | The whole game with no Unity code: rules, ball physics, contact, CPU players, poses and ragdoll. Fixed 60 Hz tick, and the same seed and inputs always give the same game, so a server can own it in phase 3 |
-| `Assets/Scripts/Game` | The Unity side: input, camera, court, player figures, sound, HUD |
+| `Assets/Scripts/Game` | The Unity side: input and remapping (`Controls.cs`), menus and Locker (`Screens.cs`, `Ui.cs`), camera, court, player figures, sound, HUD |
 | `Assets/Scripts/Editor` | The Windows build menu |
 | `Preview` | The browser version |
 | `Tests` | Checks and simulated CPU games |
@@ -34,7 +34,8 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Run speed and acceleration | `Run` in `GameSim.Actions.cs` |
 | Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
-| Builds and ratings | `Builds.cs` |
+| CPU builds and ratings | `Builds.cs` |
+| Body tradeoffs, attribute points and caps for made players | `Roster.cs` |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 
 After a change, run the checks. They play 60 CPU games and print a box score per build:
@@ -44,6 +45,10 @@ dotnet run -c Release --project Tests
 dotnet build Tests/UnityCheck
 ```
 
-## Not in phase 1 yet
+## What is saved
 
-URP and imported art, icon passes, shooting on the right stick, remapping, difficulty beyond three CPU levels, fouls, 3v3 and 5v5, the Locker, and anything online.
+Controls and camera settings are in Unity's PlayerPrefs. The roster is one text file, `roster.txt`, in Unity's persistent data folder. Loading corrects any value outside the allowed range.
+
+## Not built yet
+
+URP and imported art, hair and clothing items, levels and earning points, fouls, 3v3 and 5v5, and anything online.

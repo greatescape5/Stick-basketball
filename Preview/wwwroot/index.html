@@ -22,23 +22,44 @@
   <div id="say" role="status"></div>
   <div id="call" role="status"></div>
   <div id="keys"></div>
+  <div id="icons"></div>
+  <div id="live" class="panel wide" hidden><table></table></div>
 </div>
 
 <main id="menu">
   <section class="panel">
     <h1>Street Ball 2v2</h1>
     <p>Half court, first to 21. Threes count 2, everything else counts 1. Take the ball back past the arc after every change of possession.</p>
-    <div class="row"><label for="you">Your build</label><select id="you"></select></div>
+    <div class="row"><span>Playing as</span><b id="who"></b></div>
     <div class="row"><label for="mate">Teammate</label><select id="mate"></select></div>
     <div class="row"><label for="diff">CPU level</label><select id="diff"><option value="0">Rookie</option><option value="1" selected>Pro</option><option value="2">All-Star</option></select></div>
     <button id="play" disabled>Loading</button>
+    <div class="btns"><button id="tolocker" class="quiet" disabled>Locker</button><button id="toset" class="quiet">Settings</button></div>
   </section>
   <section class="panel controls">
     <h2>Controls</h2>
     <table>
-      <thead><tr><th>Action</th><th>Keyboard</th><th>Xbox pad</th></tr></thead>
+      <thead><tr><th>Action</th><th>Keyboard</th><th id="padname">Xbox pad</th></tr></thead>
       <tbody id="ctl"></tbody>
     </table>
+  </section>
+</main>
+
+<div id="locker" hidden>
+  <nav><button id="t0">Roster</button><button id="t1">Build</button><button id="t2">Look</button><button id="lockdone" class="done">Done</button></nav>
+  <section class="panel side" id="slots"></section>
+  <section class="panel side right" id="opts"></section>
+  <div class="viewbar"><button id="close">Close up</button><button id="full">Full body</button><button id="rot">Rotate</button></div>
+</div>
+
+<main id="settings" hidden>
+  <section class="panel wide">
+    <h1>Settings</h1>
+    <p>Click a control, then press the key or controller button you want. A control already using it swaps over.</p>
+    <div id="binds"></div>
+    <div class="row slide"><label for="zoom">Camera zoom</label><input id="zoom" type="range" min="0.7" max="1.4" step="0.05"></div>
+    <div class="row slide"><label for="high">Camera height</label><input id="high" type="range" min="0.6" max="1.6" step="0.05"></div>
+    <div class="btns"><button id="setdone">Done</button><button id="setreset" class="quiet">Reset to defaults</button></div>
   </section>
 </main>
 
