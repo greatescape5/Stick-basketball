@@ -73,3 +73,4 @@ input[type=text] { font: inherit; color: inherit; height: 46px; width: 100%; bor
 #tape .panel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: 820px; max-width: calc(100% - 28px); padding: 12px 18px; cursor: default; } #tape.bare .panel { display: none; } #tape.bare { cursor: none; }
 #tape .btns { margin-top: 6px; gap: 8px; } #tape .btns > * { margin: 0; height: 42px; font-size: 18px; } #tapename { font-size: 22px; font-weight: 800; } #ttip { margin: 8px 0 0; font-size: 16px; }
 #clips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; } #clips button { width: auto; height: 36px; margin: 0; font-size: 17px; }
+body:has(#locker:not([hidden])) #view { cursor: grab; touch-action: none; }

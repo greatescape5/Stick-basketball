@@ -530,7 +530,7 @@ requestAnimationFrame(frame);
 
 // ------------------------------------------------------------------ Locker
 roster5 = { main: 0, slots: [] };
-let lockOn = false, tab = 0, sel = 0, doll = null, dollSpec = '', zoomIn = false, turning = false, turn = 0, lists;
+let lockOn = false, tab = 0, sel = 0, doll = null, dollSpec = '', near = 0, aimY = 1.02, spin = null, turning = false, turn = 0, lists;
 const F = { name: 1, arch: 2, body: 3, h: 4, w: 5, ws: 6, sh: 7, skin: 8, top: 9, shorts: 10, shoes: 11, band: 12 };
 function loadRoster(text) { const l = game.LoadRoster(text).split('\n'); roster5 = { main: +l[0], slots: l.slice(1).map(x => x === '-' ? null : x) }; }
 function saveRoster() { loadRoster([roster5.main, ...roster5.slots.map(x => x ?? '-')].join('\n')); store.set('sb-roster', [roster5.main, ...roster5.slots.map(x => x ?? '-')].join('\n')); who(); }
@@ -574,15 +574,26 @@ $('opts').onchange = e => {
   drawLocker();
 };
 [0, 1, 2, 3].forEach(i => $('t' + i).onclick = () => { tab = i; drawLocker(); });
-$('close').onclick = () => { zoomIn = true; }; $('full').onclick = () => { zoomIn = false; }; $('rot').onclick = () => { turning = !turning; };
+$('close').onclick = () => { near = 0.8; aimY = tallness() * 0.9; }; $('full').onclick = () => { near = 0; aimY = 1.02; };
+const tallness = () => +roster5.slots[sel].split(';')[4] / 100, farness = () => 4.2 - 3.3 * near;
+// Drag to spin the player. Scroll to zoom on the spot under the mouse, so it stays there: face, hands or shoes.
+$('view').addEventListener('pointerdown', e => { if (!lockOn) return; spin = e.clientX; turning = false; $('view').setPointerCapture(e.pointerId); });
+$('view').addEventListener('pointermove', e => { if (spin === null) return; turn -= (e.clientX - spin) * 0.01; spin = e.clientX; });
+for (const x of ['pointerup', 'pointercancel']) $('view').addEventListener(x, () => { spin = null; });
+$('view').addEventListener('wheel', e => {
+  if (!lockOn) return; e.preventDefault();
+  const up = (1 - e.clientY / innerHeight * 2) * Math.tan(cam.fov * Math.PI / 360), was = farness();
+  near = Math.max(0, Math.min(1, near - Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY)) * 0.0012));
+  aimY = Math.max(1.02 - 0.94 * near, Math.min(1.02 + (tallness() * 0.93 - 1.02) * near, aimY + up * (was - farness())));
+}, { passive: false }); $('rot').onclick = () => { turning = !turning; };
 $('tolocker').onclick = () => openLocker();
-function openLocker() { lockOn = true; tab = 0; sel = roster5.main; $('menu').hidden = true; $('locker').hidden = false; figs.forEach(f => f.g.visible = false); ballMesh.visible = false; drawLocker(); }
+function openLocker() { lockOn = true; tab = 0; near = 0; aimY = 1.02; sel = roster5.main; $('menu').hidden = true; $('locker').hidden = false; figs.forEach(f => f.g.visible = false); ballMesh.visible = false; drawLocker(); }
 $('lockdone').onclick = () => { lockOn = fresh = false; $('locker').hidden = true; doll?.dispose(); doll = null; dollSpec = ''; ballMesh.visible = true; start(false); };
 function lockCam(now, dt) {
   const s = roster5.slots[sel]; if (s !== dollSpec) { dollSpec = s; doll?.dispose(); doll = new Figure(JSON.parse(game.Describe(s)).look); }
   if (turning) turn += dt * 1.4;
-  const x = 0, z = 6, tall = +s.split(';')[4] / 100, sideways = innerWidth > 1000 ? 0.12 : 0.02; doll.update(game.Pose(s, x, z, 0.35 + turn, now / 1000), 0, false);
-  if (zoomIn) { a.set(x, tall * 0.95, -(z + 1.5)); b.set(x + sideways * 0.35, tall * 0.88, -z); } else { a.set(x, 1.45, -(z + 4.2)); b.set(x + sideways, 1.02, -z); }
+  const x = 0, z = 6, sideways = innerWidth > 1000 ? 0.12 : 0.02; doll.update(game.Pose(s, x, z, 0.35 + turn, now / 1000), 0, false);
+  a.set(x, aimY + 0.43 - 0.37 * near, -(z + farness())); b.set(x + sideways * (1 - 0.8 * near), aimY, -z);
 }
 
 const begin = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true); };
