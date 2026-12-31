@@ -49,7 +49,7 @@ namespace DH.Sim
         // Shooting and finishing
         public float MeterDur = 0.6f, GreenHalf = 0.05f;
         public DunkStyle Dunk;
-        public bool Euro, Oop, HandsUp, Stance, Sprinting, Post;
+        public bool Euro, Oop, HandsUp, Stance, Sprinting, Post, BoxOut;
         public float FollowThrough;
         public Vector3 From, To;
         public float JumpH, Spin;
@@ -60,7 +60,7 @@ namespace DH.Sim
 
         internal bool Released;
         internal float LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
-        internal bool WaitShootUp, StickShot;
+        internal bool WaitShootUp, WaitPostUp, StickShot;
         internal float StickDownAt = -9;
 
         /// <summary>Slot of the opponent this player guards. Swapped when a person switches matchups.</summary>

@@ -22,8 +22,8 @@ namespace DH.Game
 
         public static readonly string[] Names =
         {
-            "Move up", "Move left", "Move down", "Move right", "Stick up: layup, hands up", "Stick left", "Stick down: step back, shoot", "Stick right",
-            "Sprint", "Post up, stance", "Shoot, steal", "Pass, switch player", "Bounce pass, take charge", "Lob, block",
+            "Move up", "Move left", "Move down", "Move right", "Up: layup, rebound, hands up", "Stick left", "Down: step back, stay low, box out", "Stick right",
+            "Sprint", "Post up, stay low, box out", "Shoot, steal", "Pass, switch player", "Bounce pass, take charge", "Lob, block",
             "Call for a screen", "Icon pass (hold)", "Box score (hold)", "Change camera", "Pause"
         };
         static readonly Key[] DefaultKeys =
@@ -54,6 +54,8 @@ namespace DH.Game
                 Vector2 ls = g.leftStick.ReadValue(), rs = g.rightStick.ReadValue();
                 if (ls.magnitude > 0.15f) move = ls;
                 if (rs.magnitude > 0.15f) stick = rs;
+                else if (Free(GamepadButton.DpadUp) && g.dpad.up.isPressed) stick = Vector2.up;
+                else if (Free(GamepadButton.DpadDown) && g.dpad.down.isPressed) stick = Vector2.down;
             }
             move = Vector2.ClampMagnitude(move, 1);
             Vector3 f = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized, r = Vector3.Cross(Vector3.up, f);
@@ -67,6 +69,9 @@ namespace DH.Game
                 Bounce = Held(Do.Bounce), Lob = Held(Do.Lob), Screen = Held(Do.Screen), Icon = Held(Do.Icon)
             };
         }
+
+        /// <summary>The D-pad doubles as the right stick, unless the person gave that button another job.</summary>
+        static bool Free(GamepadButton b) => Array.IndexOf(pad, b) < 0;
 
         /// <summary>Call once a frame, so on-screen button names follow whatever the person last touched.</summary>
         public static void Watch()
@@ -207,11 +212,15 @@ namespace DH.Game
         /// <summary>What to call a control on the device in the person's hands.</summary>
         public static string Label(Do a) => UsingPad && pad[(int)a] != None ? PadName(a) : KeyName(a);
 
+        public static string JumpLabel => UsingPad ? Free(GamepadButton.DpadUp) ? "D-pad up" : "RS up" : KeyName(Do.StickUp);
+        public static string LowLabel => UsingPad ? PadName(Do.Stance) : KeyName(Do.StickDown);
+
         /// <summary>Swap the words in braces for the keys or buttons on the controller in use.</summary>
         public static string Fill(string text)
         {
             text = text.Replace("{move}", UsingPad ? "LS" : KeyName(Do.Up) + KeyName(Do.Left) + KeyName(Do.Down) + KeyName(Do.Right))
                 .Replace("{moves}", UsingPad ? "RS" : KeyName(Do.StickLeft) + ", " + KeyName(Do.StickDown) + " and " + KeyName(Do.StickRight))
+                .Replace("{jump}", JumpLabel).Replace("{low}", LowLabel)
                 .Replace("{up}", UsingPad ? "RS up" : KeyName(Do.StickUp));
             foreach (Do a in new[] { Do.Sprint, Do.Stance, Do.Shoot, Do.Pass, Do.Bounce, Do.Lob }) text = text.Replace("{" + a.ToString().ToLowerInvariant() + "}", Label(a));
             return text;

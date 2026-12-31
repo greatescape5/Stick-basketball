@@ -199,15 +199,16 @@ namespace DH.Game
                 { "Pass, bounce, lob", K(Do.Pass) + ", " + K(Do.Bounce) + ", " + K(Do.Lob), P(Do.Pass) + ", " + P(Do.Bounce) + ", " + P(Do.Lob) },
                 { "Alley-oop", "Double " + K(Do.Lob), "Double " + P(Do.Lob) },
                 { "Icon pass, screen", K(Do.Icon) + ", " + K(Do.Screen), P(Do.Icon) + ", " + P(Do.Screen) },
-                { "Stance, hands up", K(Do.Stance) + ", " + K(Do.StickUp), P(Do.Stance) + ", RS up" },
-                { "Steal, block or rebound", K(Do.Shoot) + ", " + K(Do.Lob), P(Do.Shoot) + ", " + P(Do.Lob) },
+                { "Stay low, hands up", K(Do.StickDown) + ", " + K(Do.StickUp), P(Do.Stance) + ", RS up" },
+                { "Rebound, box out (shot in the air)", K(Do.StickUp) + ", hold " + K(Do.StickDown), "D-pad up, hold " + P(Do.Stance) },
+                { "Steal, block", K(Do.Shoot) + ", " + K(Do.Lob), P(Do.Shoot) + ", " + P(Do.Lob) },
                 { "Charge, switch (hold: matchup)", K(Do.Bounce) + ", " + K(Do.Pass), P(Do.Bounce) + ", " + P(Do.Pass) },
                 { "Box score, camera, pause", K(Do.Box) + ", " + K(Do.Camera) + ", " + K(Do.Pause), P(Do.Box) + ", " + P(Do.Camera) + ", " + P(Do.Pause) }
             };
             ui.Fill(new Rect(x, y, 860, 650), Ui.Panel);
             for (int i = 0; i < help.GetLength(0); i++)
                 for (int j = 0; j < 3; j++)
-                    ui.Text(new Rect(x + (j == 0 ? 30 : j == 1 ? 390 : 620), y + 14 + i * 38.8f, j == 0 ? 350 : 215, 38), help[i, j], 24, i == 0 || j == 0 ? Ui.Dim : Color.white);
+                    ui.Text(new Rect(x + (j == 0 ? 30 : j == 1 ? 390 : 620), y + 12 + i * 36.8f, j == 0 ? 350 : 215, 38), help[i, j], 24, i == 0 || j == 0 ? Ui.Dim : Color.white);
         }
 
         /// <summary>Pay out what was just played. Leaving a game early skips this and earns nothing.</summary>

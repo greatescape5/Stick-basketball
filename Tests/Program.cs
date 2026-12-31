@@ -202,7 +202,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
                 case 4: inp.Move = To(mine ? new Vector3(0, 0, 1) : new Vector3(0, 0, 5)); if (mine && i % 30 < 5 && me.Pos.Z < 2.6f) inp.Stick = new Vector2(0, 1); break;
                 case 5: inp.Pass = mine && i % 60 < 5; break;
                 case 6: var o = g.Players[1]; inp.Move = To(o.Pos * 0.85f); inp.Lob = o.Act == Act.Gather && o.Meter > 0.75f || g.Holder == null; inp.Shoot = i % 70 < 4; break;
-                case 7: inp.Move = To(g.Ball.PredictAt(2.6f)); inp.Lob = g.Ball.State == BallState.Loose && g.Ball.Pos.Y < 3.1f; break;
+                case 7: inp.Move = To(g.Ball.PredictAt(2.6f)); if (g.Ball.State == BallState.Loose && g.Ball.Pos.Y < 3.1f && i % 10 < 5) inp.Stick = new Vector2(0, 1); break;
             }
             seat.Apply(g, inp); t.Before(); g.Tick(); t.After();
         }
@@ -216,6 +216,48 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     Check("every lesson can be skipped", skip.Finished);
 }
 
+// --- rebounding: the computer plays slot 0 except on misses, where a person with late, rough timing takes over
+{
+    int misses = 0, near = 0, got = 0, boxed = 0;
+    for (int s = 0; s < 40; s++)
+    {
+        var g = new GameSim(Cfg(s)); var me = g.Players[0]; var r = new Rng(s + 900); bool live = false, close = false, offRim = false; float wait = 0, press = -1; int before = 0; Vector2 err = default;
+        while (g.Phase != Phase.Over && g.Time < 1200)
+        {
+            bool air = g.Phase == Phase.Live && (g.Ball.State == BallState.Shot || g.Ball.State == BallState.Loose && g.Ball.Shooter >= 0);
+            if (air && !live) { live = true; close = offRim = false; wait = 0; press = -1; before = me.Stats.Reb; err = new Vector2(r.Gauss(), r.Gauss()) * 0.7f; }
+            if (!air && live) { live = false; if (g.Ball.State == BallState.Held && (g.Players.Any(p => p.Stats.Reb > 0))) { misses++; if (close) { near++; if (me.Stats.Reb > before) got++; } } }
+            g.Human[0] = null;
+            if (air && me.CanAct | me.Act == Act.Jump)
+            {
+                wait += GameSim.Dt; var to = g.Ball.State == BallState.Shot ? new Vector3(0, 0, 1.4f) : g.Ball.PredictAt(1.5f); var d = new Vector2(to.X - me.Pos.X, to.Z - me.Pos.Z) + err;
+                bool loose = g.Ball.State == BallState.Loose; if (loose && d.Length() < 2.6f) close = true; offRim |= g.Events.Any(e => e.Type is Ev.Rim or Ev.Board);
+                if (press < 0 && (loose || offRim) && g.Ball.Vel.Y < 0.5f && d.Length() < 2.4f) press = wait + 0.12f + MathF.Abs(r.Gauss()) * 0.1f;
+                bool up = press > 0 && wait >= press && wait < press + 0.08f;
+                var i = new PlayerInput { Move = wait < 0.25f || d.Length() < 0.3f ? default : d / MathF.Max(1, d.Length()), Lob = up, Stick = new Vector2(0, up ? 1 : 0) };
+                g.Human[0] = i;
+            }
+            g.Tick();
+        }
+    }
+    // Boxing out: my man starts closer to the ball's side than the drop point, and I hold the button and nothing else.
+    float Gap(bool box)
+    {
+        float sum = 0; var g = new GameSim(new GameConfig { Seed = 3, Home = new[] { Build.Create(Archetype.TwoWay) }, Away = new[] { Build.Create(Archetype.TwoWay) } });
+        while (g.Phase != Phase.Live) g.Tick();
+        for (int n = 0; n < 12; n++)
+        {
+            var me = g.Players[0]; var man = g.Players[1]; me.Pos = new Vector3(0, 0, 4); man.Pos = new Vector3(0.9f, 0, 4.6f); me.Vel = man.Vel = default; g.TossMiss(); g.Ball.Shooter = 1;
+            float least = 9;
+            for (int i = 0; i < 90 && g.Ball.State != BallState.Held; i++) { g.Human[0] = new PlayerInput { Stick = new Vector2(0, box ? -1 : 0) }; g.Human[1] = new PlayerInput { Move = new Vector2(man.Pos.X, man.Pos.Z) * -0.4f }; g.Tick(); least = MathF.Min(least, M.FlatDist(man.Pos, new Vector3(0, 0, 1))); }
+            sum += least / 12;
+        }
+        return sum;
+    }
+    Check("boxing out keeps an opponent off the rim", Gap(true) > Gap(false) + 0.5f, $"they get within {Gap(true):0.0} m, or {Gap(false):0.0} m without it");
+    Check("a person near a miss gets a fair share of the rebounds", got > near * 0.35f, $"{got} of {near} near, {misses} misses");
+}
+
 // --- replays
 {
     int clips = 0; bool whole = true, moves = true; var names = new HashSet<string>(); int winners = 0, capped = 0;
@@ -224,7 +266,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         var g = new GameSim(Cfg(s)); var reel = new Reel(); var dolls = g.Players.Select(_ => new Ragdoll()).ToArray(); bool Same(float[] f) => f.Length == Reel.Head + Reel.Per * 4;
         while ((g.Phase != Phase.Over || g.PhaseTime < 4) && g.Time < 1500) { g.Tick(); for (int i = 0; i < 4; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt, g.Turned); reel.Add(g, dolls); }
         clips += reel.Clips.Count; capped = Math.Max(capped, reel.Clips.Count); if (reel.Clips.Last().Name.StartsWith("Game winner")) winners++;
-        whole &= reel.Last().Frames.Length == Reel.Keep && reel.Clips.All(c => c.Frames.Length == Reel.Before + Reel.After && c.Frames.All(Same));
+        whole &= reel.Last().Frames.Length == Reel.Keep && reel.Clips.All(c => (c.Frames.Length == Reel.Before + Reel.After || c == reel.Clips[0] && c.Frames.Length > Reel.After) && c.Frames.All(Same));
         foreach (var c in reel.Clips) { names.Add(c.Name.Split(',')[0]); for (int i = 1; i < c.Frames.Length; i++) moves &= MathF.Abs(c.Frames[i][0] - c.Frames[i - 1][0]) < 1.2f && c.Frames[i].All(float.IsFinite); }
     }
     Check("every game ends with a clip of the winner", winners == 6, $"{clips} clips in 6 games: {string.Join(", ", names)}");

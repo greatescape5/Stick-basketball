@@ -199,6 +199,7 @@ namespace DH.Sim
                 else if (p.Act == Act.Steal) t = strong ? Vector3.Lerp(t, ball.Pos, MathF.Sin(M.Clamp01(p.T / p.Dur) * MathF.PI)) : t;
                 else if (p.Act == Act.Charge) t = o[J.Chest] + right * s * 0.08f + fwd * 0.2f;
                 else if (p.Act == Act.Cheer) t = o[sh] + up * arm * (0.8f + 0.12f * MathF.Sin(time * 9 + s + p.Id)) + right * s * 0.3f;
+                else if (p.BoxOut) t = o[sh] + right * s * arm * 0.62f - fwd * 0.3f - up * arm * 0.3f;
                 else if (p.Stance) t = o[sh] + right * s * arm * 0.72f + fwd * 0.28f - up * arm * 0.28f;
                 o[ha] = t;
                 o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, -up * 0.7f - fwd * 0.5f + right * s * 0.25f);

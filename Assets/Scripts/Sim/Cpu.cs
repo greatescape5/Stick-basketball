@@ -8,7 +8,7 @@ namespace DH.Sim
     {
         sealed class Brain
         {
-            public float NextThink, ReleaseAt, SpotUntil, CutUntil, JumpAt = -1, DriveUntil, ProbeSide = 1, NextSteal;
+            public float NextThink, ReleaseAt, SpotUntil, CutUntil, JumpAt = -1, GoUpAt = -1, DriveUntil, ProbeSide = 1, NextSteal;
             public Vector3 SpotAt, Seen;
             public int JumpFor = -1;
         }
@@ -337,8 +337,11 @@ namespace DH.Sim
             foreach (Player o in g.Players) if (o.Team == p.Team && o != p && mine > M.FlatDist(o.Pos, to) + 0.5f) chase = false;
             chase |= mine < (g.Players.Length > 4 ? 2.4f : 3.5f);
             if (chase) Go(p, to, ref i, 1.2f); else Go(p, to + M.Norm(M.Flat(p.Pos - to), Vector3.UnitZ) * 3.5f, ref i);
-            if (ball.State == BallState.Loose && p.CanAct && M.FlatDist(p.Pos, ball.Pos) < 1.0f && ball.Pos.Y > p.StandReach
-                && ball.Pos.Y < p.StandReach + p.Leap + 0.5f && ball.Vel.Y < 1.5f) i.Lob = !p.Prev.Lob;
+            // Reads the bounce like a person would, instead of leaving the floor the instant it is catchable.
+            if (ball.State != BallState.Loose) b.GoUpAt = -1;
+            else if (b.GoUpAt < 0) b.GoUpAt = g.Time + react * g.Rng.Range(0.3f, 1.3f);
+            if (ball.State == BallState.Loose && g.Time >= b.GoUpAt && p.CanAct && M.FlatDist(p.Pos, ball.Pos) < 1.0f && ball.Pos.Y > p.StandReach
+                && ball.Pos.Y < p.StandReach + p.Leap + 0.5f && ball.Vel.Y < 1.5f && p.Prev.Stick.Y < 0.5f) i.Stick = new Vector2(0, 1);
         }
 
         // ---------------------------------------------------------------- defense

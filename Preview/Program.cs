@@ -164,15 +164,15 @@ public static partial class Bridge
     [JSExport]
     internal static string Events() { string s = log.ToString(); log.Clear(); return s; }
 
-    /// <summary>[ball xyz, holder, phase, possession, needsClear, score0, score1, feedbackAge, controlled, turned, quarter, clock, shot clock, fouls0, fouls1] then per player [facing, act, stamina, meter, green, hot, 16 joints].</summary>
+    /// <summary>[ball xyz, holder, phase, possession, needsClear, score0, score1, feedbackAge, controlled, turned, quarter, clock, shot clock, fouls0, fouls1, shot in the air] then per player [facing, act, stamina, meter, green, hot, 16 joints].</summary>
     [JSExport]
     internal static double[] State()
     {
-        const int head = 17, per = 6 + J.Count * 3;
+        const int head = 18, per = 6 + J.Count * 3;
         var o = new double[head + per * g.Players.Length];
         Vector3 ball = g.World(g.Ball.Pos);
         o[0] = ball.X; o[1] = ball.Y; o[2] = ball.Z;
-        o[11] = g.Turned ? 1 : 0; o[12] = g.Quarter; o[13] = g.GameClock; o[14] = g.ShotClock; o[15] = g.TeamFouls[0]; o[16] = g.TeamFouls[1];
+        o[11] = g.Turned ? 1 : 0; o[12] = g.Quarter; o[13] = g.GameClock; o[14] = g.ShotClock; o[15] = g.TeamFouls[0]; o[16] = g.TeamFouls[1]; o[17] = g.Ball.Shooter >= 0 && g.Ball.State is (BallState.Shot or BallState.Loose) ? 1 : 0;
         o[3] = g.Holder?.Id ?? -1; o[4] = (int)g.Phase; o[5] = g.Possession; o[6] = g.NeedsClear ? 1 : 0;
         o[7] = g.Score[0]; o[8] = g.Score[1]; o[9] = g.Time - g.ShotFeedbackAt; o[10] = seat.Current;
         foreach (Player p in g.Players)

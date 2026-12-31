@@ -308,6 +308,7 @@ namespace DH.Sim
             p.HandsUp = false;
             p.LobAt = p.BounceAt = -9;
             p.WaitShootUp = p.In.Shoot;
+            p.WaitPostUp = p.In.Stance;   // still held from boxing out
         }
 
         /// <summary>A live catch: rebound, steal, loose ball or pass. Works out who the ball belongs to now.</summary>
@@ -481,10 +482,10 @@ namespace DH.Sim
             {
                 if (!p.OnFeet || Time < p.NoCatchUntil || p.Act == Act.Layup || p.Act == Act.Dunk || p.Act == Act.Hang || p.Act == Act.Gather) continue;
                 float d = M.FlatDist(p.Pos, Ball.Pos);
-                float range = p.Act == Act.Jump ? 0.85f : 0.7f;
+                float range = p.Act == Act.Jump ? 0.95f : 0.7f;
                 if (d > range || Ball.Pos.Y > p.Reach) continue;
                 float reb = p.Team == Possession ? p.Build.R.OffReb : p.Build.R.DefReb;
-                float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0);
+                float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0) - (Human[p.Id].HasValue && p.Act == Act.Jump ? 0.2f : 0);
                 if (s < score) { score = s; best = p; }
             }
             if (best == null) return;

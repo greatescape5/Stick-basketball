@@ -16,9 +16,10 @@ namespace DH.Sim
             PlayerInput i = p.In, w = p.Prev;
             bool stickHit = i.Stick.Length() > 0.6f && w.Stick.Length() <= 0.6f;
             if (!i.Shoot) p.WaitShootUp = false;
+            if (!i.Stance) p.WaitPostUp = false;
             p.HandsUp = false;
             p.Stance = false;
-            p.Post = false;
+            p.Post = p.BoxOut = false;
 
             if (Ball.State == BallState.Held && Ball.Holder == p.Id) { OnBall(p, i, w, stickHit); return; }
 
@@ -30,9 +31,18 @@ namespace DH.Sim
             }
 
             if (!p.CanAct) return;
+            // Low on defense, or a box out while a shot is up: the same button, and stick down does it too.
+            bool low = i.Stance || i.Stick.Y < -0.6f;
+            if (Ball.State != BallState.Held)
+            {
+                // Up goes for the rebound. The lob button only swats at their shot, so it cannot throw away the ball just caught.
+                bool swat = Ball.State == BallState.Shot && !OffRim && Ball.Shooter >= 0 && Players[Ball.Shooter].Team != p.Team;
+                if (i.Stick.Y > 0.6f && w.Stick.Y <= 0.6f || swat && Down(i.Lob, w.Lob)) { Jump(p); return; }
+                p.BoxOut = p.Stance = low && Ball.Shooter >= 0;
+                return;
+            }
             if (Down(i.Lob, w.Lob)) { Jump(p); return; }
-            if (Ball.State != BallState.Held) return;
-            p.Stance = i.Stance;
+            p.Stance = low;
             p.HandsUp = i.Stick.Y > 0.6f;
             if (Down(i.Shoot, w.Shoot) && !p.WaitShootUp && p.StealCooldown <= 0) { p.Set(Act.Steal, 0.36f); p.Released = false; p.StealCooldown = 0.75f; }
             else if (Down(i.Bounce, w.Bounce)) p.Set(Act.Charge, 0.8f);
@@ -42,7 +52,7 @@ namespace DH.Sim
         {
             if (Down(i.Screen, w.Screen)) { ScreenFor = p.Id; ScreenUntil = Time + 3.5f; }
             if (!p.CanAct) return;
-            p.Post = i.Stance;
+            p.Post = i.Stance && !p.WaitPostUp;
 
             if (i.Icon)
             {
@@ -138,6 +148,61 @@ namespace DH.Sim
             p.Set(Act.Jump, 9);
             p.Released = false;
             p.JumpH = p.Leap;
+        }
+
+        // ---------------------------------------------------------------- rebounding
+
+        /// <summary>The shot has hit the rim or board, so everyone can see where it is going.</summary>
+        bool OffRim => (Ball.Rolled & (1 << 30)) != 0;
+
+        /// <summary>Where a miss will come down to jumping height. Before it hits the rim that is only a guess.</summary>
+        internal Vector3 Landing() => Ball.State == BallState.Shot && !OffRim
+            ? M.Norm(M.Flat(-Ball.Vel), Vector3.UnitZ) * -0.9f + new Vector3(0, 0, 1)
+            : M.Flat(Ball.PredictAt(2.4f));
+
+        /// <summary>A jumper drifts under the ball, to where their hands will meet it. A person gets more help than the computer, which never mistimes it.</summary>
+        void Reach(Player p)
+        {
+            if (Phase != Phase.Live || p.Released || Ball.Shooter < 0 || Ball.State != BallState.Loose && !(Ball.State == BallState.Shot && OffRim)) return;
+            float v = MathF.Sqrt(2 * M.G * p.JumpH), t0 = p.T - 0.07f, best = 99;
+            Vector3 go = default;
+            for (float t = 0.05f; t < 0.7f; t += 0.05f)
+            {
+                float up = MathF.Max(0, v * (t0 + t) - 0.5f * M.G * (t0 + t) * (t0 + t)), y = Ball.Pos.Y + Ball.Vel.Y * t - 0.5f * M.G * t * t;
+                if (y > up + p.StandReach || y < 0.8f) continue;
+                Vector3 d = M.Flat(Ball.Pos + Ball.Vel * t - p.Pos) / t;
+                if (d.Length() < best) { best = d.Length(); go = d; }
+            }
+            bool person = Human[p.Id].HasValue;
+            if (best > (person ? 7 : 3)) return;
+            float cap = person ? 4.6f : 1.6f;
+            if (best > cap) go *= cap / best;
+            Vector3 dv = go - M.Flat(p.Vel);
+            float most = (person ? 34 : 10) * Dt, l = dv.Length();
+            p.Vel = M.Flat(p.Vel) + (l > most ? dv / l * most : dv);
+        }
+
+        /// <summary>Feet: a person near a miss leans toward where it will land, and one boxing out gets between their opponent and that spot.</summary>
+        Vector3 Crash(Player p, Vector3 want)
+        {
+            if (Phase != Phase.Live || !Human[p.Id].HasValue || Ball.Shooter < 0 || Ball.State != BallState.Loose && Ball.State != BallState.Shot) return want;
+            Vector3 land = Landing();
+            if (p.BoxOut)
+            {
+                Player man = null;
+                foreach (Player o in Opponents(p)) if (o.OnFeet && (man == null || M.FlatDist(o.Pos, p.Pos) < M.FlatDist(man.Pos, p.Pos))) man = o;
+                if (man == null || M.FlatDist(man.Pos, p.Pos) > 3 || want.Length() > 0.5f) return want;
+                Vector3 at = man.Pos + M.Norm(M.Flat(land - man.Pos), Vector3.UnitZ) * 0.72f;
+                Vector3 d = M.Flat(at - p.Pos) * 2.5f;
+                return d.Length() > 1 ? Vector3.Normalize(d) : d;
+            }
+            if (Ball.State == BallState.Shot && !OffRim) return want;
+            Vector3 to = land - M.Flat(p.Pos);
+            float far = to.Length();
+            // Never against the way they are pushing.
+            if (far < 0.15f || far > 3.2f || Vector3.Dot(want, to) < 0) return want;
+            want += to / far * MathF.Min(0.65f, far);
+            return want.Length() > 1 ? Vector3.Normalize(want) : want;
         }
 
         void Dribble(Player p, float fwd, float side, bool sprint)
@@ -401,6 +466,7 @@ namespace DH.Sim
             Ratings r = p.Build.R;
             Vector3 want = new Vector3(p.In.Move.X, 0, p.In.Move.Y);
             if (want.LengthSquared() > 1) want = Vector3.Normalize(want);
+            want = Crash(p, want);
             p.Sprinting = p.In.Sprint && p.Stamina > 0.04f && want.Length() > 0.3f;
             float max = p.Sprinting ? M.Lerp(5.3f, 7.3f, r.Speed / 99f) : M.Lerp(3.7f, 4.4f, r.Speed / 99f);
             if (p.Stance || p.Post) max = M.Lerp(3.3f, 4.6f, (r.Speed + r.Perimeter) / 198f) * (p.Sprinting ? 1.25f : 1) * (p.Post ? 0.55f : 1);
@@ -565,6 +631,7 @@ namespace DH.Sim
         {
             // Released marks a fall from a height (after a dunk); otherwise this is a normal two-foot jump.
             Slow(p, 1.5f);
+            Reach(p);
             if (p.Released) p.Pos.Y = MathF.Max(0, p.Pos.Y - M.G * p.T * Dt);
             else
             {
@@ -656,6 +723,6 @@ namespace DH.Sim
 
         static bool Scripted(Player p) => p.Act == Act.Layup || p.Act == Act.Dunk || p.Act == Act.Hang;
         static float Hold(Player p) =>
-            Scripted(p) ? p.Mass * 6 : p.Mass * (1 + p.Build.R.Strength / 150f) * (p.Stance || p.Post || p.Act == Act.Charge ? 1.6f : 1);
+            Scripted(p) ? p.Mass * 6 : p.Mass * (1 + p.Build.R.Strength / 150f) * (p.BoxOut ? 2.6f : p.Stance || p.Post || p.Act == Act.Charge ? 1.6f : 1);
     }
 }

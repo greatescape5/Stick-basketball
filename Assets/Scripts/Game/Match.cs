@@ -281,6 +281,9 @@ namespace DH.Game
             if (age < 1.2f) ui.Text(new Rect(0, tutorial != null ? 200 : 112, w, 50), g.ShotFeedback, 34, new Color(1, 1, 1, Mathf.Clamp01((1.2f - age) * 3)), TextAnchor.MiddleCenter);
             float since = Time.time - callAt;
             if (since < 1.3f) ui.Text(new Rect(0, 230, w, 130), call, 110, new Color(1, 1, 1, Mathf.Clamp01((1.3f - since) * 3)), TextAnchor.MiddleCenter);
+            bool shotUp = g.Phase == Phase.Live && g.Ball.Shooter >= 0 && (g.Ball.State == BallState.Shot || g.Ball.State == BallState.Loose);
+            if (shotUp && tutorial == null && !g.Config.Practice)
+                ui.Text(new Rect(0, 990, w - 40, 50), Controls.JumpLabel + ": rebound    Hold " + Controls.LowLabel + ": box out", 28, Color.white, TextAnchor.MiddleRight);
             if (me.Meter > 0) DrawMeter(me);
             DrawIcons(me);
             if (Controls.Held(Do.Box)) DrawTable(c - 620, 130);
