@@ -18,6 +18,7 @@ namespace DH.Game
         readonly Player player;
         readonly Ragdoll doll = new Ragdoll();
         readonly Vector3[] was = new Vector3[J.Count], now = new Vector3[J.Count], at = new Vector3[J.Count];
+        readonly System.Numerics.Vector3[] idle = new System.Numerics.Vector3[J.Count];
         readonly List<Limb> limbs = new List<Limb>();
         readonly List<Knob> knobs = new List<Knob>();
         readonly Transform root, torso, head, hair, band, ring;
@@ -26,6 +27,7 @@ namespace DH.Game
         readonly float k;
         float yaw, yawWas;
 
+        public Ragdoll Doll => doll;
         public Vector3 HeadAt => at[J.Head];
         public Vector3 HipsAt => at[J.Pelvis];
 
@@ -62,7 +64,7 @@ namespace DH.Game
             torso = Part("Shirt", Kit.Lathe(shirt, 18, Vector3.one), Kit.Lathe(shirt, 18, new Vector3(1.1f, 1.02f, 1.16f), 0, true), top);
 
             Material me = Kit.Flat(new Color(0.85f, 0.95f, 0.24f, 0.9f));
-            ring = Kit.Make("You", Kit.Lathe(new[] { new Vector2(0.42f, 0), new Vector2(0.5f, 0.0001f) }, 40, Vector3.one), me, root, default, false).transform;
+            ring = Kit.Make("You", Kit.Lathe(new[] { new Vector2(0.5f, 0), new Vector2(0.42f, 0.0001f) }, 40, Vector3.one), me, root, default, false).transform;
             me.SetFloat("_Cull", 0);
         }
 
@@ -83,11 +85,44 @@ namespace DH.Game
         public void Step(GameSim g)
         {
             bool first = now[J.Pelvis] == Vector3.zero;
-            doll.Step(player, g.Ball, g.Time, GameSim.Dt);
-            for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(doll.Pos[i]); if (first) was[i] = now[i]; }
+            doll.Step(player, g.Ball, g.Time, GameSim.Dt, g.Turned);
+            for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(g.World(doll.Pos[i])); if (first) was[i] = now[i]; }
             yawWas = yaw;
-            yaw = (player.Facing + player.Spin) * Mathf.Rad2Deg;
+            yaw = g.WorldFacing(player) * Mathf.Rad2Deg;
             if (first) yawWas = yaw;
+        }
+
+        /// <summary>Stand on the spot, for the Locker. Use instead of Step.</summary>
+        public void Pose(float time)
+        {
+            Body.Solve(player, new Ball { State = BallState.Loose }, time, idle);
+            for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(idle[i]);
+            yaw = yawWas = player.Facing * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Stand between two recorded frames, for replays. k is where this player's numbers start.</summary>
+        public void Show(float[] a, float[] b, int k, float t)
+        {
+            Vector3 V(float[] f, int i) => new Vector3(f[i], f[i + 1], f[i + 2]);
+            for (int i = 0; i < J.Count; i++) { was[i] = V(a, k + 2 + i * 3); now[i] = V(b, k + 2 + i * 3); }
+            yawWas = a[k] * Mathf.Rad2Deg;
+            yaw = b[k] * Mathf.Rad2Deg;
+            Draw(t, false);
+        }
+
+        /// <summary>Back to where the game left this player.</summary>
+        public void Restore(GameSim g)
+        {
+            for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(g.World(doll.Pos[i]));
+            yaw = yawWas = g.WorldFacing(player) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Unity does not free meshes and materials made in code along with their object.</summary>
+        public void Dispose()
+        {
+            foreach (MeshFilter f in root.GetComponentsInChildren<MeshFilter>(true)) Object.Destroy(f.sharedMesh);
+            foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>(true)) Object.Destroy(r.sharedMaterial);
+            Object.Destroy(root.gameObject);
         }
 
         /// <summary>Call once per rendered frame. t runs 0 to 1 between the last two ticks.</summary>

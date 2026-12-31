@@ -1,6 +1,6 @@
 # Street Ball (working title)
 
-Arcade street basketball for Steam by Dirty Harry Studios. This is phase 1 of the build doc: one court, physics-driven players, dribbling, the shot meter, and 2v2 against the CPU.
+Arcade street basketball for Steam by Dirty Harry Studios. It has one court, physics-driven players, dribbling, the shot meter, 2v2, 3v3 and full-court 5v5 against the CPU, a free shootaround, remappable controls, and a Locker with five player slots that level up.
 
 ## Play it in Unity
 
@@ -20,7 +20,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Folder | What it is |
 | --- | --- |
 | `Assets/Scripts/Sim` | The whole game with no Unity code: rules, ball physics, contact, CPU players, poses and ragdoll. Fixed 60 Hz tick, and the same seed and inputs always give the same game, so a server can own it in phase 3 |
-| `Assets/Scripts/Game` | The Unity side: input, camera, court, player figures, sound, HUD |
+| `Assets/Scripts/Game` | The Unity side: input and remapping (`Controls.cs`), menus and Locker (`Screens.cs`, `Ui.cs`), camera, court, player figures, sound, HUD |
 | `Assets/Scripts/Editor` | The Windows build menu |
 | `Preview` | The browser version |
 | `Tests` | Checks and simulated CPU games |
@@ -34,16 +34,28 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Run speed and acceleration | `Run` in `GameSim.Actions.cs` |
 | Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
-| Builds and ratings | `Builds.cs` |
+| CPU builds and ratings | `Builds.cs` |
+| Body tradeoffs, attribute points and caps for made players | `Roster.cs` |
+| Experience, levels and badges | `Progress.cs` |
+| 5v5 clocks, fouls and free throws | `GameSim.Full.cs` |
+| Team chemistry | `Chemistry.cs` |
+| Tutorial lessons | `Tutorial.cs` |
+| Replay recording and highlight clips | `Reel.cs` (viewer in `Game/Replay.cs`) |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 
-After a change, run the checks. They play 60 CPU games and print a box score per build:
+After a change, run the checks. They play 60 CPU games of 2v2 24 of 3v3 and 16 of 5v5, and print a box score per build:
 
 ```
 dotnet run -c Release --project Tests
 dotnet build Tests/UnityCheck
 ```
 
-## Not in phase 1 yet
+To see how often each archetype's team wins, run `dotnet run -c Release --project Tests balance 1600`.
 
-URP and imported art, icon passes, shooting on the right stick, remapping, difficulty beyond three CPU levels, fouls, 3v3 and 5v5, the Locker, and anything online.
+## What is saved
+
+Controls and camera settings are in Unity's PlayerPrefs. The roster is one text file, `roster.txt`, in Unity's persistent data folder. Loading corrects any value outside the allowed range.
+
+## Not built yet
+
+URP and imported art, hair and clothing items, account Rep and unlocks, and anything online.

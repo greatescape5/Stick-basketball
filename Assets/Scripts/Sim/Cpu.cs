@@ -8,7 +8,7 @@ namespace DH.Sim
     {
         sealed class Brain
         {
-            public float NextThink, ReleaseAt, SpotUntil, CutUntil, JumpAt = -1, DriveUntil, ProbeSide = 1, NextSteal;
+            public float NextThink, ReleaseAt, SpotUntil, CutUntil, JumpAt = -1, GoUpAt = -1, DriveUntil, ProbeSide = 1, NextSteal;
             public Vector3 SpotAt, Seen;
             public int JumpFor = -1;
         }
@@ -56,13 +56,71 @@ namespace DH.Sim
             i.StickWorld = new Vector2(world.X, world.Z);
         }
 
+        /// <summary>The simulation swapped ends: remembered spots move with it and old plans are dropped.</summary>
+        public void Turn()
+        {
+            foreach (Brain b in brains)
+            {
+                b.SpotAt = Court.Turn(b.SpotAt); b.Seen = Court.Turn(b.Seen);
+                b.SpotUntil = b.CutUntil = b.DriveUntil = 0;
+            }
+        }
+
+        public PlayerInput Inbound(Player p)
+        {
+            PlayerInput i = default;
+            Go(p, GameSim.InboundSpot, ref i, 2);
+            float wait = g.Time - g.InboundAt;
+            if (wait < 0.9f || M.FlatDist(p.Pos, GameSim.InboundSpot) > 0.6f && wait < 5 || !p.CanAct) return i;
+            Player best = null;
+            float most = -99;
+            for (int k = 0; g.MateAt(p, k) is Player m; k++)
+            {
+                float v = MathF.Min(Open(m), 3) - M.FlatDist(m.Pos, p.Pos) * 0.15f + (m.Id == g.Outlet ? 2 : 0) - (LaneClear(p, m) ? 0 : 3);
+                if (m.OnFeet && v > most) { most = v; best = m; }
+            }
+            if (best != null && (most > 1 || wait > 3.5f)) PassTo(p, best, ref i);
+            return i;
+        }
+
+        public PlayerInput FreeThrow(Player p, float held)
+        {
+            Brain b = brains[p.Id];
+            if (p.Act == Act.Gather) return new PlayerInput { Shoot = p.Meter + 1.5f * GameSim.Dt / p.MeterDur < b.ReleaseAt };
+            if (held < 0.9f || p.Prev.Shoot || !p.CanAct) return default;
+            b.ReleaseAt = 1 + g.Rng.Gauss() * timing * 1.1f;
+            return new PlayerInput { Shoot = true };
+        }
+
+        /// <summary>Bringing the ball up. Returns false once it is time to run the offense.</summary>
+        bool BringUp(Player p, Brain b, ref PlayerInput i)
+        {
+            if (!g.Config.Full || p.Pos.Z < 10.5f || g.Time < b.DriveUntil) return false;
+            g.PossessionStart = g.Time;
+            int back = 0;
+            foreach (Player o in g.Opponents(p)) if (o.Pos.Z < p.Pos.Z + 0.5f && o.OnFeet) back++;
+            if (back == 0) { b.DriveUntil = g.Time + 5; return false; }   // nobody home
+            Go(p, new Vector3(p.Pos.X * 0.7f, 0, 7.4f), ref i, 0.5f);
+            if (g.Time < b.NextThink) return true;
+            b.NextThink = g.Time + 0.35f;
+            for (int k = 0; g.MateAt(p, k) is Player m; k++)
+            {
+                float ahead = p.Pos.Z - m.Pos.Z;
+                if (ahead < 5 || M.FlatDist(m.Pos, p.Pos) > 15 || Open(m) < 2.5f || !LaneClear(p, m) || !g.Rng.Chance(0.5f)) continue;
+                PassTo(p, m, ref i);
+                return true;
+            }
+            if (Open(p) < 1.6f && p.MoveCooldown <= 0 && g.Rng.Chance(0.4f)) Move(p, b, ref i);
+            return true;
+        }
+
         // ---------------------------------------------------------------- with the ball
 
         float ShotValue(Player p, float contest)
         {
             float green = g.GreenWindow(p, contest);
             float pGreen = M.Clamp01(green / timing * 0.8f);
-            return (pGreen + (1 - pGreen) * g.MakeChance(p, contest, timing * 0.6f)) * Court.ShotValue(p.Pos);
+            return (pGreen + (1 - pGreen) * g.MakeChance(p, contest, timing * 0.6f)) * g.Points(p.Pos) / (g.Config.Full ? 2f : 1f);
         }
 
         void Offense(Player p, Brain b, ref PlayerInput i)
@@ -80,18 +138,21 @@ namespace DH.Sim
             {
                 Vector3 dir = M.Norm(M.Flat(p.Pos) + new Vector3(0, 0, 2.5f), Vector3.UnitZ);
                 Go(p, dir * 7.7f, ref i, 0.5f);
-                Player m = g.Mate(p);
-                if (g.Rng.Chance(0.012f) && m != null && Court.BeyondArc(m.Pos) && LaneClear(p, m)) i.Pass = !p.Prev.Pass;
+                if (!g.Rng.Chance(0.012f)) return;
+                for (int k = 0; g.MateAt(p, k) is Player m; k++)
+                    if (Court.BeyondArc(m.Pos) && LaneClear(p, m)) { PassTo(p, m, ref i); break; }
                 return;
             }
 
+            if (BringUp(p, b, ref i)) return;
             float contest = g.Contest(p);
             bool driving = g.Time < b.DriveUntil;
             if (driving)
             {
                 Go(p, Vector3.Zero, ref i, 0.5f);
                 float help = Crowd(p);
-                Player mate = g.Mate(p);
+                Player mate = null;
+                for (int k = 0; g.MateAt(p, k) is Player m; k++) if (LaneClear(p, m) && (mate == null || Open(m) > Open(mate))) mate = m;
                 if (d < g.DunkRange(p) * 0.92f && g.CanDunk(p) && (help < 0.55f || p.Build.R.Dunk > 78 && g.Rng.Chance(0.4f)))
                 {
                     Stick(p, ref i, 0, g.OpenLane(p) ? -1 : 1, -p.Forward);
@@ -99,7 +160,7 @@ namespace DH.Sim
                 }
                 else if (d < 2.7f)
                 {
-                    if (contest > 0.6f && mate != null && Open(mate) > 2.2f && LaneClear(p, mate) && g.Rng.Chance(0.5f)) i.Pass = !p.Prev.Pass;
+                    if (contest > 0.6f && mate != null && Open(mate) > 2.2f && g.Rng.Chance(0.5f)) PassTo(p, mate, ref i);
                     else { i.Sprint = false; Stick(p, ref i, 0, 1, p.Forward); }
                     b.DriveUntil = 0;
                 }
@@ -117,12 +178,18 @@ namespace DH.Sim
             if (g.Time < b.NextThink || clock < 0.6f) return;
             b.NextThink = g.Time + g.Rng.Range(0.22f, 0.45f);
             float need = M.Lerp(1.02f, 0.45f, (clock - 2) / 11f);
+            if (g.Config.Full && g.ShotClock < 4 || g.Config.Full && g.GameClock < 3) need = 0.15f;
 
             float shot = ShotValue(p, contest);
-            Player t = g.Mate(p);
-            float pass = t == null || !t.OnFeet || !LaneClear(p, t) ? 0 : ShotValue(t, g.Contest(t)) * 0.92f;
-            if (t != null && Court.DistToRim(t.Pos) < 2.6f && Open(t) > 1.4f) pass = 1.05f;
-            if (g.CallFor >= 0 && g.Time < g.CallUntil && t != null && t.Id == g.CallFor) pass += 0.7f;
+            Player t = null;
+            float pass = 0;
+            for (int k = 0; g.MateAt(p, k) is Player m; k++)
+            {
+                float v = !m.OnFeet || !LaneClear(p, m) ? 0 : ShotValue(m, g.Contest(m)) * 0.92f;
+                if (Court.DistToRim(m.Pos) < 2.6f && Open(m) > 1.4f) v = 1.05f;
+                if (g.CallFor >= 0 && g.Time < g.CallUntil && m.Id == g.CallFor) v += 0.7f;
+                if (t == null || v > pass) { t = m; pass = v; }
+            }
             float lane = g.OpenLane(p) ? 1 : 0.35f;
             float drive = (0.62f + 0.55f * lane) * M.Lerp(0.65f, 1.12f, (p.Build.R.Layup + p.Build.R.Speed + p.Build.R.Handles) / 297f);
 
@@ -134,11 +201,23 @@ namespace DH.Sim
                 i.Shoot = !p.Prev.Shoot;
                 b.ReleaseAt = 1 + g.Rng.Gauss() * timing * M.Lerp(1.25f, 0.8f, g.ShotRating(p) / 99f);
             }
-            else if (pass >= need * 0.85f && pass > drive) i.Pass = !p.Prev.Pass;
+            else if (pass >= need * 0.85f && pass > drive) PassTo(p, t, ref i);
             else if (drive >= need * 0.8f || clock > 9) { b.DriveUntil = g.Time + 2.2f; }
             else if (g.Rng.Chance(0.35f)) Move(p, b, ref i);
             else if (g.Rng.Chance(0.25f)) i.Screen = true;
-            else if (t != null && g.Rng.Chance(0.5f) && LaneClear(p, t)) i.Pass = !p.Prev.Pass;
+            else if (t != null && g.Rng.Chance(0.5f) && LaneClear(p, t)) PassTo(p, t, ref i);
+        }
+
+        /// <summary>An icon pass, the same way a person picks a receiver.</summary>
+        void PassTo(Player p, Player t, ref PlayerInput i)
+        {
+            int k = 0;
+            while (g.MateAt(p, k) != t) k++;
+            i.Icon = true;
+            if (k == 0) i.Pass = !p.Prev.Pass;
+            else if (k == 1) i.Bounce = !p.Prev.Bounce;
+            else if (k == 2) i.Shoot = !p.Prev.Shoot;
+            else i.Lob = !p.Prev.Lob;
         }
 
         int oop = -1;
@@ -191,8 +270,9 @@ namespace DH.Sim
             if (ball.State == BallState.Pass && ball.Target == p.Id) { if (ball.Age > 0.12f) Go(p, ball.PassTo, ref i, 2); return; }
             Player h = g.Holder;
             if (h == null || !p.CanAct) return;
+            if (h.Id == g.Inbounder && p.Id == g.Outlet) { Go(p, new Vector3(p.Pos.X * 0.3f, 0, Court.Length - 3.5f), ref i, 2); return; }
 
-            if (g.ScreenFor == h.Id && g.Time < g.ScreenUntil)
+            if (g.ScreenFor == h.Id && g.Time < g.ScreenUntil && g.Mate(h) == p)
             {
                 Player guard = null;
                 foreach (Player o in g.Players)
@@ -215,7 +295,7 @@ namespace DH.Sim
             }
             if (g.Time > b.SpotUntil)
             {
-                if (g.Rng.Chance(0.28f) && !g.NeedsClear && Court.DistToRim(p.Pos) > 3) { b.CutUntil = g.Time + 1.6f; b.SpotUntil = b.CutUntil; return; }
+                if (g.Rng.Chance(0.28f) && !g.NeedsClear && Court.DistToRim(p.Pos) > 3 && !MateCutting(p)) { b.CutUntil = g.Time + 1.6f; b.SpotUntil = b.CutUntil; return; }
                 b.SpotUntil = g.Time + g.Rng.Range(1.8f, 3.4f);
                 float r = p.Build.R.Three > 60 ? 7.15f : 4.6f, bestS = -99;
                 for (int k = -2; k <= 2; k++)
@@ -223,10 +303,18 @@ namespace DH.Sim
                     float a = k * 0.66f;
                     Vector3 at = new Vector3(M.Clamp(MathF.Sin(a) * r, -7.2f, 7.2f), 0, MathF.Max(0.4f, MathF.Cos(a) * r));
                     float s = MathF.Min(M.FlatDist(at, h.Pos), 6) + g.Rng.Range(0, 1.5f) - M.FlatDist(at, p.Pos) * 0.15f;
+                    foreach (Player o in g.Players)   // keep off the spot another teammate has picked
+                        if (o.Team == p.Team && o != p && o != h) s -= MathF.Max(0, 4.5f - M.FlatDist(brains[o.Id].SpotAt, at)) * 1.5f;
                     if (s > bestS) { bestS = s; b.SpotAt = at; }
                 }
             }
             Go(p, b.SpotAt, ref i, 4);
+        }
+
+        bool MateCutting(Player p)
+        {
+            foreach (Player o in g.Players) if (o.Team == p.Team && o != p && brains[o.Id].CutUntil > g.Time) return true;
+            return false;
         }
 
         void Rebound(Player p, Brain b, ref PlayerInput i)
@@ -243,20 +331,31 @@ namespace DH.Sim
             Vector3 to = ball.State == BallState.Shot
                 ? M.Norm(M.Flat(-ball.Vel), Vector3.UnitZ) * -0.9f + new Vector3(p.Team * 0.5f - 0.25f, 0, 1.0f)
                 : ball.PredictAt(1.9f);
-            Player m = g.Mate(p);
-            // One player chases the ball down; the other holds a spot unless it is close.
-            bool chase = m == null || M.FlatDist(p.Pos, to) <= M.FlatDist(m.Pos, to) + 0.5f || M.FlatDist(p.Pos, to) < 3.5f;
+            // One player chases the ball down; the others hold a spot unless it is close.
+            float mine = M.FlatDist(p.Pos, to);
+            bool chase = true;
+            foreach (Player o in g.Players) if (o.Team == p.Team && o != p && mine > M.FlatDist(o.Pos, to) + 0.5f) chase = false;
+            chase |= mine < (g.Players.Length > 4 ? 2.4f : 3.5f);
             if (chase) Go(p, to, ref i, 1.2f); else Go(p, to + M.Norm(M.Flat(p.Pos - to), Vector3.UnitZ) * 3.5f, ref i);
-            if (ball.State == BallState.Loose && p.CanAct && M.FlatDist(p.Pos, ball.Pos) < 1.0f && ball.Pos.Y > p.StandReach
-                && ball.Pos.Y < p.StandReach + p.Leap + 0.5f && ball.Vel.Y < 1.5f) i.Lob = !p.Prev.Lob;
+            // Reads the bounce like a person would, instead of leaving the floor the instant it is catchable.
+            if (ball.State != BallState.Loose) b.GoUpAt = -1;
+            else if (b.GoUpAt < 0) b.GoUpAt = g.Time + react * g.Rng.Range(0.3f, 1.3f);
+            if (ball.State == BallState.Loose && g.Time >= b.GoUpAt && p.CanAct && M.FlatDist(p.Pos, ball.Pos) < 1.0f && ball.Pos.Y > p.StandReach
+                && ball.Pos.Y < p.StandReach + p.Leap + 0.5f && ball.Vel.Y < 1.5f && p.Prev.Stick.Y < 0.5f) i.Stick = new Vector2(0, 1);
         }
 
         // ---------------------------------------------------------------- defense
 
+        bool Press(Player p)
+        {
+            int behind = g.Score[1 - p.Team] - g.Score[p.Team];
+            return g.Quarter >= 4 && g.GameClock < 75 && behind > 0 && behind < 13;
+        }
+
         void Defend(Player p, Brain b, ref PlayerInput i)
         {
             Player man = null;
-            foreach (Player o in g.Opponents(p)) if (o.Slot == p.Slot) man = o;
+            foreach (Player o in g.Opponents(p)) if (o.Slot == p.Guards) man = o;
             if (man == null) return;
             Player h = g.Holder;
             b.Seen += (man.Pos + man.Vel * 0.12f - b.Seen) * M.Clamp01(GameSim.Dt / react * 1.6f);
@@ -269,13 +368,19 @@ namespace DH.Sim
             Vector3 at = b.Seen + toRim * MathF.Min(gap, manD * 0.7f);
             if (!on && h != null) at += M.Norm(M.Flat(h.Pos - at), Vector3.Zero) * 0.5f;
 
+            // Fall back and pick the ball up near half court, unless the game is slipping away.
+            if (g.Config.Full && b.Seen.Z > 11 && !Press(p)) at = new Vector3(b.Seen.X * 0.6f, 0, on ? 8.5f : 4.5f);
+
             // Help: the ball handler has beaten their own defender.
             bool help = false;
-            if (!on && h != null && Court.DistToRim(h.Pos) < 5.5f)
+            if (!on && h != null && Court.DistToRim(h.Pos) < (g.Config.Full ? 7.5f : 5.5f))
             {
                 Player first = null;
-                foreach (Player o in g.Players) if (o.Team == p.Team && o.Slot == h.Slot) first = o;
-                if (first == null || !first.OnFeet || Court.DistToRim(first.Pos) > Court.DistToRim(h.Pos) + 0.2f)
+                foreach (Player o in g.Players) if (o.Team == p.Team && o.Guards == h.Slot) first = o;
+                bool nearest = true;   // one helper is enough; everyone else stays home
+                foreach (Player o in g.Players)
+                    if (o.Team == p.Team && o != p && o != first && o.OnFeet && Court.DistToRim(o.Pos) < Court.DistToRim(p.Pos)) nearest = false;
+                if (nearest && (g.Config.Full && h.Speed > 3 && g.OpenLane(h) || first == null || !first.OnFeet || Court.DistToRim(first.Pos) > Court.DistToRim(h.Pos) + 0.2f))
                 {
                     help = true;
                     at = M.Norm(M.Flat(h.Pos), Vector3.UnitZ) * 1.15f;
@@ -283,7 +388,7 @@ namespace DH.Sim
             }
             Go(p, at, ref i, on ? 1.5f : help ? 0.8f : 2.2f);
             i.Stance = on && M.FlatDist(p.Pos, man.Pos) < 3 && !i.Sprint;
-            if (h == null || !p.CanAct) return;
+            if (h == null || !p.CanAct || h.Id == g.Inbounder) return;
             float dist = M.FlatDist(p.Pos, h.Pos);
 
             // Contest a jump shot or meet a finish at the rim.
@@ -305,7 +410,7 @@ namespace DH.Sim
             if (b.JumpAt > 0 && g.Time >= b.JumpAt) { b.JumpAt = -1; i.Lob = !p.Prev.Lob; return; }
 
             // Pick a moment to reach, or plant for a charge when a driver is coming straight on.
-            if (dist < 1.25f && !rising && g.Time > b.NextSteal)
+            if ((on || help) && dist < 1.25f && !rising && g.Time > b.NextSteal)
             {
                 b.NextSteal = g.Time + g.Rng.Range(0.9f, 2.6f) / nerve;
                 if (g.Rng.Chance(0.25f + p.Build.R.Steal / 200f)) i.Shoot = !p.Prev.Shoot;

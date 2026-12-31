@@ -4,8 +4,8 @@ using System.Numerics;
 
 namespace DH.Sim
 {
-    public enum Ev { Bounce, Rim, Board, Fence, Net, Score, Dunk, Poster, Block, Steal, Rebound, Ankles, Knockdown, Hot, Clear, Release, Catch, Turnover, Check, GameOver }
-    public enum Phase { Check, Live, Dead, Over }
+    public enum Ev { Bounce, Rim, Board, Fence, Net, Score, Dunk, Poster, Block, Steal, Rebound, Ankles, Knockdown, Hot, Clear, Release, Catch, Turnover, Check, GameOver, Switch, Foul, Buzzer }
+    public enum Phase { Check, Live, Dead, Over, FreeThrow }
     public enum Difficulty { Rookie, Pro, AllStar }
 
     public struct SimEvent
@@ -20,6 +20,13 @@ namespace DH.Sim
     {
         public int Seed = 1, TargetScore = 21;
         public bool MakeItTakeIt;
+        /// <summary>One player, one ball, no score to reach. Leave Away empty.</summary>
+        public bool Practice;
+        /// <summary>Full court: timed quarters, 2s and 3s, shot clock, fouls. Otherwise half court to TargetScore.</summary>
+        public bool Full;
+        public float QuarterSeconds = 300;
+        /// <summary>There is no bench, so nobody is sent off: every foul past this adds a free throw.</summary>
+        public int FoulLimit = 6;
         public Difficulty Difficulty = Difficulty.Pro;
         public Build[] Home = { Build.Create(Archetype.Slasher), Build.Create(Archetype.StretchBig) };
         public Build[] Away = { Build.Create(Archetype.Playmaker), Build.Create(Archetype.GlassCleaner) };
@@ -51,7 +58,10 @@ namespace DH.Sim
         public int Winner => Phase == Phase.Over ? (Score[0] > Score[1] ? 0 : 1) : -1;
 
         readonly Cpu cpu;
+        readonly Chemistry[] chem = new Chemistry[2];
+        bool Has(int team, Chemistry c) => (chem[team] & c) != 0;
         internal float PossessionStart;
+        internal Player PendingSwap;
         internal int ScreenFor = -1, CallFor = -1;
         internal float ScreenUntil, CallUntil;
         int assistFrom = -1, assistTo = -1;
@@ -64,15 +74,19 @@ namespace DH.Sim
         {
             Config = config;
             Rng = new Rng(config.Seed);
-            int n = config.Home.Length;
-            Players = new Player[n * 2];
-            Human = new PlayerInput?[n * 2];
-            for (int i = 0; i < n * 2; i++)
-                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
+            int n = config.Home.Length, all = n + config.Away.Length;
+            Players = new Player[all];
+            Human = new PlayerInput?[all];
+            for (int i = 0; i < all; i++)
+                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
             cpu = new Cpu(this);
+            for (int t = 0; t < 2; t++) chem[t] = Chem.Of(Array.ConvertAll(t == 0 ? config.Home : config.Away, b => b.Archetype));
+            if (config.Full) Ball.MaxZ = Court.Length - Court.FenceBackZ;
+            GameClock = config.QuarterSeconds;
             Ball.Pos = new Vector3(0, 1, 8);
             foreach (Player p in Players) { p.Pos = Spot(p, 0); p.Facing = M.Yaw(-p.Pos); }
-            StartCheck(Rng.Chance(0.5f) ? 0 : 1);
+            if (config.Practice) { Phase = Phase.Live; Players[0].Pos = new Vector3(0, 0, 6); Ball.Pos = new Vector3(0, 1, 5.6f); Give(Players[0]); }
+            else StartCheck(opening = Rng.Chance(0.5f) ? 0 : 1);
         }
 
         public Player Holder => Ball.State == BallState.Held && Ball.Holder >= 0 ? Players[Ball.Holder] : null;
@@ -90,6 +104,37 @@ namespace DH.Sim
             return best;
         }
 
+        /// <summary>Teammates in slot order. The icon pass buttons A, B, X, Y point at them in this order.</summary>
+        public Player MateAt(Player p, int index)
+        {
+            foreach (Player o in Players)
+                if (o.Team == p.Team && o != p && index-- == 0) return o;
+            return null;
+        }
+
+        /// <summary>Tallest guards tallest, and so on down.</summary>
+        void MatchUp()
+        {
+            foreach (Player p in Players)
+                foreach (Player o in Players) if (o.Team != p.Team && SizeRank(o) == SizeRank(p)) p.Guards = o.Slot;
+        }
+
+        int SizeRank(Player p)
+        {
+            int n = 0;
+            foreach (Player o in Players) if (o.Team == p.Team && (o.Build.Height > p.Build.Height || o.Build.Height == p.Build.Height && o.Slot < p.Slot)) n++;
+            return n;
+        }
+
+        /// <summary>Trade defensive assignments with the nearest teammate.</summary>
+        public void SwapMatchups(Player p)
+        {
+            Player m = Mate(p);
+            if (m == null) return;
+            int g = p.Guards; p.Guards = m.Guards; m.Guards = g;
+            Emit(Ev.Switch, p.Id, 1, "SWITCH");
+        }
+
         internal void Emit(Ev e, int player = -1, float power = 1, string text = null) =>
             Events.Add(new SimEvent { Type = e, Player = player, Power = power, Text = text });
 
@@ -99,22 +144,27 @@ namespace DH.Sim
         public void Tick()
         {
             Events.Clear();
+            if (PendingSwap != null) { SwapMatchups(PendingSwap); PendingSwap = null; }
             Time += Dt;
             PhaseTime += Dt;
             if (Phase == Phase.Over) { foreach (Player p in Players) { p.In = default; Step(p); } return; }
+            if (Phase == Phase.FreeThrow) LineUp();
 
             foreach (Player p in Players)
             {
                 p.Prev = p.In;
+                if (Phase == Phase.FreeThrow) { p.In = AtLine(p); if (p.Id == ftShooter && ftReady) Buttons(p); Step(p); continue; }
                 if (Phase != Phase.Live) p.In = Phase == Phase.Check ? WalkToSpot(p) : HangOn(p);
-                else p.In = Human[p.Id] ?? cpu.Think(p);
+                else if (p.Id == Inbounder) p.In = cpu.Inbound(p);
+                else p.In = Human[p.Id] is PlayerInput h ? Local(h) : cpu.Think(p);
                 if (Phase == Phase.Live) Buttons(p);
                 Step(p);
             }
             Contacts();
             StepBall();
-            if (Phase == Phase.Live) Clearing();
-            if (Phase == Phase.Dead && PhaseTime > 1.1f) StartCheck(nextPossession);
+            if (Phase == Phase.Live) { if (Config.Full) Clocks(); else Clearing(); }
+            if (Config.Practice) Feed();
+            if (Phase == Phase.Dead && PhaseTime > 1.1f) Resume();
             if (Phase == Phase.Check) CheckUp();
         }
 
@@ -134,8 +184,9 @@ namespace DH.Sim
             int slot = p.Slot;
             if (checker >= 0 && p.Team == offense)
                 slot = p.Id == checker ? 0 : (p.Slot > Players[checker].Slot ? p.Slot : p.Slot + 1);
+            if (p.Team != offense)
+                foreach (Player o in Players) if (o.Team == offense && o.Slot == p.Guards) { Vector3 man = Spot(o, offense); return man - M.Norm(man, Vector3.UnitZ) * 1.7f; }
             Vector3 at = new Vector3(xs[slot], 0, slot == 0 ? 8.4f : 5.6f - slot * 0.3f);
-            if (p.Team != offense) at -= M.Norm(at, Vector3.UnitZ) * 1.7f;
             return at;
         }
 
@@ -143,19 +194,23 @@ namespace DH.Sim
         {
             Phase = Phase.Check;
             PhaseTime = 0;
-            Possession = team;
+            Inbounder = -1;
+            SetPossession(team);
             NeedsClear = false;
             checkBall = false;
             checker = -1;
+            MatchUp();
             foreach (Player p in Players)
                 if (p.Team == team && (checker < 0 || Human[p.Id].HasValue && !Human[checker].HasValue ||
                     !Human[checker].HasValue && p.Build.R.Handles > Players[checker].Build.R.Handles)) checker = p.Id;
             Emit(Ev.Check, checker);
         }
 
-        PlayerInput WalkToSpot(Player p)
+        PlayerInput WalkToSpot(Player p) => WalkTo(p, Spot(p, Possession));
+
+        static PlayerInput WalkTo(Player p, Vector3 to)
         {
-            Vector3 d = M.Flat(Spot(p, Possession) - p.Pos);
+            Vector3 d = M.Flat(to - p.Pos);
             float l = d.Length();
             if (l < 0.25f) return default;
             Vector3 n = d / l * M.Clamp01(l);
@@ -185,8 +240,52 @@ namespace DH.Sim
         void EndPlay(int next)
         {
             nextPossession = next;
+            after = After.Default;
             Phase = Phase.Dead;
             PhaseTime = 0;
+        }
+
+        /// <summary>Stop play and check the ball to one side. The tutorial uses it to hand the ball back to the attacker.</summary>
+        internal void CheckTo(int team) => StartCheck(team);
+
+        /// <summary>Send up a shot that comes off the rim, for rebound practice.</summary>
+        internal void TossMiss()
+        {
+            Vector3 from = new Vector3(Rng.Range(-4, 4), 2.4f, 6);
+            Vector3 aim = Court.Rim + new Vector3(Rng.Chance(0.5f) ? 0.27f : -0.27f, 0, Rng.Range(0, 0.1f));
+            Ball.Launch(BallState.Shot, from, Ball.Arc(from, aim, 4.6f, out _));
+            Ball.Target = Ball.Passer = -1;
+            Ball.Shooter = 0;
+            Ball.ShotLive = false;
+        }
+
+        float looseFor;
+
+        /// <summary>In practice the ball rolls back to the player after a moment, or as soon as they press Pass.</summary>
+        void Feed()
+        {
+            Player p = Players[0];
+            looseFor = Ball.State == BallState.Loose ? looseFor + Dt : 0;
+            bool ask = looseFor > 0.1f && Down(p.In.Pass, p.Prev.Pass);
+            if (!ask && looseFor < 1.6f) return;
+            looseFor = 0;
+            float time = MathF.Max(0.35f, M.FlatDist(Ball.Pos, p.Pos) / 9f);
+            Vector3 to = p.Pos + M.Flat(p.Vel) * time + new Vector3(0, p.Build.Height * 0.68f, 0);
+            Ball.Launch(BallState.Loose, Ball.Pos, Ball.Timed(Ball.Pos, to, time));
+        }
+
+        /// <summary>Best line in the box score, leaning toward the winners.</summary>
+        public Player Mvp()
+        {
+            Player best = null;
+            float most = float.MinValue;
+            foreach (Player p in Players)
+            {
+                Stats s = p.Stats;
+                float v = s.Pts * 1.5f - (s.Fga - s.Fgm) * 0.5f + s.Reb * 0.6f + s.Ast + s.Stl + s.Blk - s.Tov * 0.7f + (p.Team == Winner ? 3 : 0);
+                if (v > most) { most = v; best = p; }
+            }
+            return best;
         }
 
         void Clearing()
@@ -209,6 +308,7 @@ namespace DH.Sim
             p.HandsUp = false;
             p.LobAt = p.BounceAt = -9;
             p.WaitShootUp = p.In.Shoot;
+            p.WaitPostUp = p.In.Stance;   // still held from boxing out
         }
 
         /// <summary>A live catch: rebound, steal, loose ball or pass. Works out who the ball belongs to now.</summary>
@@ -235,11 +335,12 @@ namespace DH.Sim
             }
             if (flip)
             {
-                Possession = p.Team;
-                NeedsClear = true;
+                SetPossession(p.Team);
+                NeedsClear = !Config.Full;
                 assistFrom = -1;
             }
             if (flip || wasShot) PossessionStart = Time;
+            if (flip) ShotClock = ShotClockFull; else if (wasShot) ShotClock = MathF.Max(ShotClock, 14);
             Ball.Shooter = Ball.Passer = -1;
             Give(p);
         }
@@ -252,10 +353,12 @@ namespace DH.Sim
 
         void Basket(Player p, int value, bool dunk)
         {
+            if (ftShot) { FreeThrowIn(p); return; }
+            bool deep = value == Inside + 1;
             Stats s = p.Stats;
             s.Pts += value; s.Fgm++;
-            if (value == 2) s.Twom++;
-            if (dunk) s.Dunks++;
+            if (deep) s.Twom++;
+            if (dunk) s.Dunks++; else if (Ball.Layup) s.Layups++;
             Score[p.Team] += value;
             foreach (Player o in Players)
             {
@@ -266,9 +369,12 @@ namespace DH.Sim
             if (assistFrom >= 0 && assistTo == p.Id) Players[assistFrom].Stats.Ast++;
             assistFrom = -1;
             p.Streak++;
-            Emit(Ev.Score, p.Id, value, dunk ? null : value == 2 ? "FROM DEEP" : null);
+            Emit(Ev.Score, p.Id, value, dunk ? null : deep ? "FROM DEEP" : null);
             if (p.Streak >= 3 && !p.Hot) { p.Hot = true; Emit(Ev.Hot, p.Id, 1, p.Build.Name.ToUpperInvariant() + " IS HOT"); }
             Ball.Shooter = -1; Ball.ShotLive = false;
+            if (Config.Practice) return;
+            if (fouler != null) { Foul(fouler, p, 1, "AND ONE"); return; }
+            if (Config.Full) { EndPlay(1 - p.Team); return; }
             if (Score[p.Team] >= Config.TargetScore)
             {
                 Phase = Phase.Over; PhaseTime = 0;
@@ -281,13 +387,16 @@ namespace DH.Sim
 
         void Attempt(Player p, int value)
         {
-            p.Stats.Fga++;
-            if (value == 2) p.Stats.Twoa++;
+            fouler = null;
+            ftShot = Phase == Phase.FreeThrow;
+            if (ftShot) p.Stats.Fta++;
+            else { p.Stats.Fga++; if (value == Inside + 1) p.Stats.Twoa++; }
             if (assistFrom >= 0 && (assistTo != p.Id || Time - assistAt > 2.4f || p.DribblesSinceCatch > 2)) assistFrom = -1;
             Ball.Shooter = p.Id;
             Ball.Passer = -1;
             Ball.ShotValue = value;
             Ball.ShotLive = true;
+            Ball.Layup = p.Act == Act.Layup;
             Ball.LastTouch = p.Id;
         }
 
@@ -295,8 +404,18 @@ namespace DH.Sim
         {
             if (!Ball.ShotLive) return;
             Ball.ShotLive = false;
-            Players[Ball.Shooter].Streak = 0;
             assistFrom = -1;
+            if (ftShot) return;
+            Player s = Players[Ball.Shooter];
+            if (fouler != null)
+            {
+                // A miss on a foul is not a shot attempt.
+                s.Stats.Fga--;
+                if (Ball.ShotValue == Inside + 1) s.Stats.Twoa--;
+                Foul(fouler, s, Ball.ShotValue, "FOUL");
+                return;
+            }
+            s.Streak = 0;
         }
 
         // ---------------------------------------------------------------- ball
@@ -314,7 +433,7 @@ namespace DH.Sim
                 if (Ball.State == BallState.Shot && (e == Ev.Bounce || e == Ev.Fence)) { Missed(); Ball.State = BallState.Loose; }
                 if (Ball.State == BallState.Pass && (e == Ev.Fence || e == Ev.Rim || e == Ev.Board)) Ball.State = BallState.Loose;
             });
-            if (Phase != Phase.Live) return;
+            if (Phase != Phase.Live && Phase != Phase.FreeThrow) return;
             if (through && Ball.ShotLive) { Basket(Players[Ball.Shooter], Ball.ShotValue, false); return; }
 
             if (Ball.State == BallState.Shot)
@@ -326,6 +445,7 @@ namespace DH.Sim
                 // A miss can be fought for once it is off the rim and above everyone's normal reach.
                 if (Ball.State != BallState.Loose) return;
             }
+            if (Phase != Phase.Live) return;
             if (Ball.State == BallState.Pass) FlyPass(before);
             if (Ball.State == BallState.Loose) TryCatch();
         }
@@ -340,6 +460,7 @@ namespace DH.Sim
                 Ball.Rolled |= 1 << o.Id;
                 float p = 0.16f + o.Build.R.Steal / 99f * 0.34f + (o.HandsUp || o.Act == Act.Jump ? 0.15f : 0) - Players[Ball.Passer].Build.R.Passing / 99f * 0.16f;
                 if (Ball.Age < 0.08f) p *= 0.4f;
+                if (Config.Full) p *= 0.7f;   // more passes and more bodies than on the half court
                 if (!Rng.Chance(p)) continue;
                 if (Rng.Chance(0.6f)) { Secure(o); return; }
                 Ball.LastTouch = Ball.Passer;
@@ -361,20 +482,20 @@ namespace DH.Sim
             {
                 if (!p.OnFeet || Time < p.NoCatchUntil || p.Act == Act.Layup || p.Act == Act.Dunk || p.Act == Act.Hang || p.Act == Act.Gather) continue;
                 float d = M.FlatDist(p.Pos, Ball.Pos);
-                float range = p.Act == Act.Jump ? 0.85f : 0.7f;
+                float range = p.Act == Act.Jump ? 0.95f : 0.7f;
                 if (d > range || Ball.Pos.Y > p.Reach) continue;
                 float reb = p.Team == Possession ? p.Build.R.OffReb : p.Build.R.DefReb;
-                float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0);
+                float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0) - (Human[p.Id].HasValue && p.Act == Act.Jump ? 0.2f : 0);
                 if (s < score) { score = s; best = p; }
             }
             if (best == null) return;
-            if (Ball.Vel.Length() > 9 && !Rng.Chance(0.25f)) return;
+            if (!Config.Practice && Ball.Vel.Length() > 9 && !Rng.Chance(0.25f)) return;
             Secure(best);
         }
 
         void TryBlock()
         {
-            if (Ball.Age > 0.45f || Ball.Shooter < 0) return;
+            if (Ball.Age > 0.45f || Ball.Shooter < 0 || ftShot || fouler != null) return;
             Player s = Players[Ball.Shooter];
             foreach (Player o in Players)
             {
@@ -416,7 +537,7 @@ namespace DH.Sim
             // Hands pull the ball in, so catches do not teleport it.
             Vector3 d = target - was;
             float max = 14f * Dt + h.Speed * Dt;
-            Ball.Pos = d.Length() > max && !h.Released ? was + d / d.Length() * max : target;
+            Ball.Pos = d.Length() > max ? was + d / d.Length() * max : target;
             Ball.Vel = (Ball.Pos - was) / Dt;
         }
 
@@ -445,6 +566,7 @@ namespace DH.Sim
 
         public float ShotRating(Player p)
         {
+            if (Phase == Phase.FreeThrow) return M.Lerp(50, 95, (p.Build.R.Mid + p.Build.R.Three) / 198f);
             float r = Court.BeyondArc(p.Pos) ? p.Build.R.Three : p.Build.R.Mid;
             return M.Clamp(r + (p.Hot ? 12 : 0), 0, 99);
         }
@@ -452,12 +574,14 @@ namespace DH.Sim
         public float GreenWindow(Player p, float contest)
         {
             float far = M.Clamp01((Court.DistToRim(p.Pos) - 7.4f) / 3f);
-            return M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) * (1 - 0.55f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1);
+            return M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) * (1 - 0.55f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1)
+                * (Has(p.Team, Chemistry.CatchAndShoot) && assistTo == p.Id && assistFrom >= 0 && p.DribblesSinceCatch < 2 ? 1.2f : 1);
         }
 
         /// <summary>Chance that a shot outside the green window still falls.</summary>
         public float MakeChance(Player p, float contest, float err)
         {
+            if (Phase == Phase.FreeThrow) return M.Lerp(0.4f, 0.9f, (ShotRating(p) - 50) / 45f) * M.Clamp01(1 - err / 0.5f);
             float d = Court.DistToRim(p.Pos);
             float basePct = M.Lerp(0.26f, 0.60f, ShotRating(p) / 99f) * (1 - 0.55f * M.Clamp01((d - 7.6f) / 4f));
             if (Court.BeyondArc(p.Pos)) basePct *= 0.85f;
@@ -465,7 +589,8 @@ namespace DH.Sim
         }
 
         public float FinishChance(Player p, float contest) =>
-            M.Lerp(0.55f, 0.90f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 - (p.Euro ? 0.42f : 0.62f) * contest);
+            M.Lerp(0.55f, 0.90f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 - (p.Euro ? 0.42f : 0.62f) * contest * (Has(p.Team, Chemistry.Spacing) ? 0.85f : 1))
+            * (contest > 0.2f && Has(1 - p.Team, Chemistry.Wall) ? 0.93f : 1);
 
         public float DunkRange(Player p) => M.Lerp(1.9f, 4.1f, (p.Build.R.Dunk + p.Build.R.Vertical) / 198f);
 

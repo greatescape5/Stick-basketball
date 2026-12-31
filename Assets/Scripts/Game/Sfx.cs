@@ -32,8 +32,8 @@ namespace DH.Game
                 case Ev.Board: Play(board, 0.2f + e.Power * 0.06f); break;
                 case Ev.Fence: Play(fence, 0.3f); break;
                 case Ev.Net: Play(net, 0.6f); break;
-                case Ev.Block: case Ev.Steal: Play(slap, 0.6f); break;
-                case Ev.Dunk: case Ev.Knockdown: Play(thud, 0.9f); break;
+                case Ev.Block: case Ev.Steal: case Ev.Foul: Play(slap, 0.6f); break;
+                case Ev.Dunk: case Ev.Knockdown: case Ev.Buzzer: Play(thud, 0.9f); break;
             }
         }
 

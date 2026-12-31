@@ -124,7 +124,7 @@ namespace DH.Sim
             // The shoulders twist against the stride.
             float twist = speed > 1 && !has ? MathF.Sin(p.Stride * 2.6f) * 0.25f : 0;
             Vector3 shR = Vector3.Normalize(right - fwd * twist);
-            float shW = H * 0.118f, hipW = H * 0.055f;
+            float shW = H * 0.118f * (0.88f + p.Build.Shoulders * 0.0024f), hipW = H * 0.055f;
             Vector3 shC = pelvis + spine * H * 0.305f;
             o[J.ShL] = shC - shR * shW; o[J.ShR] = shC + shR * shW;
             o[J.HipL] = pelvis - right * hipW; o[J.HipR] = pelvis + right * hipW;
@@ -199,6 +199,7 @@ namespace DH.Sim
                 else if (p.Act == Act.Steal) t = strong ? Vector3.Lerp(t, ball.Pos, MathF.Sin(M.Clamp01(p.T / p.Dur) * MathF.PI)) : t;
                 else if (p.Act == Act.Charge) t = o[J.Chest] + right * s * 0.08f + fwd * 0.2f;
                 else if (p.Act == Act.Cheer) t = o[sh] + up * arm * (0.8f + 0.12f * MathF.Sin(time * 9 + s + p.Id)) + right * s * 0.3f;
+                else if (p.BoxOut) t = o[sh] + right * s * arm * 0.62f - fwd * 0.3f - up * arm * 0.3f;
                 else if (p.Stance) t = o[sh] + right * s * arm * 0.72f + fwd * 0.28f - up * arm * 0.28f;
                 o[ha] = t;
                 o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, -up * 0.7f - fwd * 0.5f + right * s * 0.25f);
@@ -241,8 +242,16 @@ namespace DH.Sim
         int seen;
         float muscle = 1;
 
-        public void Step(Player p, Ball ball, float time, float dt)
+        bool turned;
+
+        /// <summary>Pass GameSim.Turned, so the body comes along when the simulation swaps ends.</summary>
+        public void Step(Player p, Ball ball, float time, float dt, bool turn = false)
         {
+            if (turn != turned)
+            {
+                turned = turn;
+                for (int i = 0; i < J.Count; i++) { Pos[i] = Court.Turn(Pos[i]); prev[i] = Court.Turn(prev[i]); }
+            }
             Body.Solve(p, ball, time, target);
             if (!started)
             {

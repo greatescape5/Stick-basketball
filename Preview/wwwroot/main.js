@@ -2,29 +2,87 @@ import { boot } from './boot.js';
 
 const $ = id => document.getElementById(id);
 const LABELS = ['Playmaker', 'Sharpshooter', 'Slasher', 'Hi-Flyer', 'Lockdown', 'Glass Cleaner', 'Stretch Big', 'Two-Way'];
-const CONTROLS = [
-  ['Move, sprint', 'WASD, Shift', 'LS, RT'],
-  ['Shoot: hold, release in the green', 'Space', 'X'],
-  ['Pump fake', 'Tap Space', 'Tap X'],
-  ['Dribble moves', 'Arrows', 'RS'],
-  ['Layup near the rim', 'Up arrow', 'RS up'],
-  ['Dunk near the rim', 'Shift + Up', 'RT + RS up'],
-  ['Special dunk, open lane', 'Shift + Down', 'RT + RS down'],
-  ['Euro step on a drive', 'Double-tap Space', 'Double-tap X'],
-  ['Pass, bounce, lob', 'E, R, F', 'A, B, Y'],
-  ['Alley-oop', 'Double-tap F', 'Double-tap Y'],
-  ['Call for a screen', 'C', 'LB'],
-  ['Defense: stance, hands up', 'Q, Up arrow', 'LT, RS up'],
-  ['Steal, block or rebound', 'Space, F', 'X, Y'],
-  ['Take charge, switch player', 'R, E', 'B, A'],
-  ['Camera, pause', 'V, P', 'R3, Menu'],
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
+
+// ------------------------------------------------------------------ bindings: [id, label, default key, default pad button]
+const ACTIONS = [
+  ['up', 'Move up', 'KeyW'], ['left', 'Move left', 'KeyA'], ['down', 'Move down', 'KeyS'], ['right', 'Move right', 'KeyD'],
+  ['sup', 'Up: layup, rebound, hands up', 'ArrowUp'], ['sleft', 'Stick left', 'ArrowLeft'], ['sdown', 'Down: step back, shoot, stay low, box out', 'ArrowDown'], ['sright', 'Stick right', 'ArrowRight'],
+  ['sprint', 'Sprint', 'ShiftLeft', 7], ['stance', 'Post up, stay low, box out', 'KeyQ', 6], ['shoot', 'Shoot, steal', 'Space', 2], ['pass', 'Pass, switch player', 'KeyE', 0],
+  ['bounce', 'Bounce pass, take charge', 'KeyR', 1], ['lob', 'Lob, block', 'KeyF', 3], ['screen', 'Call for a screen', 'KeyC', 4], ['icon', 'Icon pass (hold)', 'Tab', 5],
+  ['box', 'Box score (hold)', 'Backspace', 8], ['camera', 'Change camera', 'KeyV', 11], ['pause', 'Pause', 'KeyP', 9],
 ];
-$('ctl').innerHTML = CONTROLS.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
-for (const id of ['you', 'mate']) $(id).innerHTML = LABELS.map((l, i) => `<option value="${i}">${l}</option>`).join('');
-$('you').value = 2; $('mate').value = 6;
+const BITS = ['sprint', 'stance', 'shoot', 'pass', 'bounce', 'lob', 'screen', 'icon'];
+const DEFAULTS = () => ({ keys: Object.fromEntries(ACTIONS.map(x => [x[0], x[2]])), pad: Object.fromEntries(ACTIONS.filter(x => x[3] !== undefined).map(x => [x[0], x[3]])), zoom: 1, high: 1 });
+let set = { ...DEFAULTS(), ...store.get('sb-settings', {}) }, usingPad = false, sony = false;
+const XBOX = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'Guide'];
+const SONY = ['\u2715', '\u25cb', '\u25a1', '\u25b3', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'PS'];
+const keyName = c => ({ ArrowUp: '\u2191', ArrowDown: '\u2193', ArrowLeft: '\u2190', ArrowRight: '\u2192', ShiftLeft: 'Shift', ShiftRight: 'R Shift', ControlLeft: 'Ctrl', Backspace: 'Bksp' })[c] ?? c.replace(/^Key|^Digit/, '');
+const padName = i => (sony ? SONY : XBOX)[i] ?? `B${i}`;
+const K_ = id => keyName(set.keys[id]), P_ = id => padName(set.pad[id]);
+/** The label for an action on whatever the person is holding right now. */
+const hint = id => usingPad && set.pad[id] !== undefined ? P_(id) : K_(id);
+function help() {
+  const arrows = `${K_('sleft')} ${K_('sdown')} ${K_('sright')}`;
+  const rows = [
+    ['Move, sprint', `${K_('up')}${K_('left')}${K_('down')}${K_('right')}, ${K_('sprint')}`, `LS, ${P_('sprint')}`],
+    ['Shoot: hold, release in the green', `${K_('shoot')} or hold ${K_('sdown')}`, `${P_('shoot')} or hold RS down`],
+    ['Pump fake', `Tap ${K_('shoot')}`, `Tap ${P_('shoot')}`],
+    ['Dribble moves', arrows, 'RS'],
+    ['Layup near the rim', K_('sup'), 'RS up'],
+    ['Dunk near the rim', `${K_('sprint')} + ${K_('sup')}`, `${P_('sprint')} + RS up`],
+    ['Special dunk, open lane', `${K_('sprint')} + ${K_('sdown')}`, `${P_('sprint')} + RS down`],
+    ['Euro step on a drive', `Double ${K_('shoot')}`, `Double ${P_('shoot')}`],
+    ['Pass, bounce, lob', `${K_('pass')}, ${K_('bounce')}, ${K_('lob')}`, `${P_('pass')}, ${P_('bounce')}, ${P_('lob')}`],
+    ['Alley-oop', `Double ${K_('lob')}`, `Double ${P_('lob')}`],
+    ['Icon pass, screen', `${K_('icon')}, ${K_('screen')}`, `${P_('icon')}, ${P_('screen')}`],
+    ['Stay low, hands up', `${K_('sdown')}, ${K_('sup')}`, `${P_('stance')}, RS up`],
+    ['Shot in the air: rebound, box out', `${K_('sup')}, hold ${K_('sdown')}`, `D-pad up, hold ${P_('stance')}`],
+    ['Steal, block', `${K_('shoot')}, ${K_('lob')}`, `${P_('shoot')}, ${P_('lob')}`],
+    ['Take charge, switch (hold: matchup)', `${K_('bounce')}, ${K_('pass')}`, `${P_('bounce')}, ${P_('pass')}`],
+    ['Box score, camera, pause', `${K_('box')}, ${K_('camera')}, ${K_('pause')}`, `${P_('box')}, ${P_('camera')}, ${P_('pause')}`],
+  ];
+  $('padname').textContent = sony ? 'PlayStation' : 'Xbox pad';
+  $('ctl').innerHTML = rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+}
+help();
+$('mate').innerHTML = $('mate2').innerHTML = LABELS.map((l, i) => `<option value="${i}">${l}</option>`).join('');
+$('mate').value = 6; $('mate2').value = 4;
+let roster5 = null;
+$('mode').value = [2, 3, 5].includes(store.get('sb-mode', 2)) ? store.get('sb-mode', 2) : 2;
+const showMates = () => {
+  const m = $('mode').value; $('row2').hidden = m === '2'; $('rowq').hidden = m !== '5';
+  $('rules').textContent = m === '5' ? 'Full court, four quarters, 2s and 3s. 24-second shot clock, fouls and free throws.' : 'Half court, first to 21. Threes count 2, everything else counts 1. Take the ball back past the arc after every change of possession.';
+  chem();
+};
+/** Bonuses the chosen team gets. Random fill-ins can add more. */
+function chem() {
+  if (!roster5?.slots.length) return; const n = $('mode').value === '2' ? 1 : 2, c = game.Chemistry([roster5.slots[roster5.main].split(';')[2], $('mate').value, $('mate2').value].slice(0, n + 1).join());
+  $('chem').textContent = `Chemistry: ${c ? c.toLowerCase() : 'none'}`;
+}
+$('mate').onchange = $('mate2').onchange = chem;
+$('mode').onchange = () => { store.set('sb-mode', +$('mode').value); showMates(); };
+showMates();
+
+let waiting = null;
+function drawBinds() {
+  $('binds').innerHTML = ACTIONS.map(([id, label]) => `<div><span>${label}</span><button data-k="${id}">${K_(id)}</button>${set.pad[id] === undefined ? '<span></span>' : `<button data-p="${id}">${P_(id)}</button>`}</div>`).join('');
+  $('zoom').value = set.zoom; $('high').value = set.high;
+}
+function bind(kind, value) {
+  const map = set[kind], id = waiting.id, other = Object.keys(map).find(k => map[k] === value && k !== id);
+  if (other) map[other] = map[id];
+  map[id] = value; waiting = null; store.set('sb-settings', set); drawBinds(); help();
+}
+$('binds').onclick = e => { const t = e.target.closest('button'); if (!t) return; drawBinds(); const kind = t.dataset.k ? 'keys' : 'pad', id = t.dataset.k ?? t.dataset.p; waiting = { kind, id, armed: false }; const n = $('binds').querySelector(kind === 'keys' ? `[data-k=${id}]` : `[data-p=${id}]`); n.classList.add('wait'); n.textContent = 'Press'; n.focus(); };
+addEventListener('keydown', e => { if (waiting?.kind !== 'keys') return; e.preventDefault(); e.stopImmediatePropagation(); if (e.code === 'Escape') { waiting = null; drawBinds(); } else bind('keys', e.code); }, true);
+for (const [id, k] of [['zoom', 'zoom'], ['high', 'high']]) $(id).oninput = e => { set[k] = +e.target.value; store.set('sb-settings', set); };
+$('toset').onclick = () => { $('menu').hidden = true; $('settings').hidden = false; drawBinds(); };
+$('setdone').onclick = () => { waiting = null; $('settings').hidden = true; $('menu').hidden = false; };
+$('setreset').onclick = () => { waiting = null; set = DEFAULTS(); store.set('sb-settings', set); drawBinds(); help(); };
 
 const J = { Pelvis: 0, Chest: 1, Neck: 2, Head: 3, ShL: 4, ShR: 5, ElL: 6, ElR: 7, HaL: 8, HaR: 9, HipL: 10, HipR: 11, KnL: 12, KnR: 13, FtL: 14, FtR: 15 };
-const HEAD = 11, PER = 6 + 48, TEAM = [0x3d8bff, 0xff8a1f];
+const HEAD = 18, PER = 6 + 48, TEAM = [0x3d8bff, 0xff8a1f];
 const T = window.THREE;
 
 // ------------------------------------------------------------------ scene. The game is left-handed, three.js is not, so Z is flipped here.
@@ -48,8 +106,9 @@ function court() {
   key.position.set(9, 16, -14); key.target.position.set(0, 0, -5); key.castShadow = true;
   Object.assign(key.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 45 });
   key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0006;
-  scene.add(key, key.target);
+  scene.add(key, key.target); sun = key;
   const rim = new T.DirectionalLight(0xffc98a, 0.45); rim.position.set(-10, 9, 6); scene.add(rim);
+  const first = scene.children.length;
 
   put(new T.PlaneGeometry(160, 160), mat(0x3b4a39), 0, -0.03, 0, false).rotation.x = -Math.PI / 2;
   put(new T.PlaneGeometry(17.4, 17), mat(0x5d6163), 0, -0.01, 5.2, false).rotation.x = -Math.PI / 2;
@@ -90,19 +149,20 @@ function court() {
   const ng = new T.BufferGeometry(); ng.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
   net = new T.LineSegments(ng, new T.LineBasicMaterial({ color: 0xdfe3e6 })); scene.add(net);
 
+  const hoopEnd = scene.children.slice(first + 1);   // slab, floor and hoop: everything after the grass
   // The Cage: posts and wire. The wire is drawn thin enough to watch the game through.
   const w = document.createElement('canvas'); w.width = w.height = 64; const q = w.getContext('2d');
   q.strokeStyle = '#b9c2c6'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, 32); q.lineTo(32, 0); q.lineTo(64, 32); q.lineTo(32, 64); q.closePath(); q.stroke();
   const wall = (len, x, z, rot, op) => {
     const t = new T.CanvasTexture(w); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(len * 6, 24);
     const m = new T.Mesh(new T.PlaneGeometry(len, 4), new T.MeshBasicMaterial({ map: t, transparent: true, opacity: op, side: T.DoubleSide, depthWrite: false }));
-    m.position.set(x, 2, -z); m.rotation.y = rot; scene.add(m);
+    m.position.set(x, 2, -z); m.rotation.y = rot; scene.add(m); return m;
   };
-  wall(16.8, 0, -3, 0, 0.5); wall(16.4, -8.4, 5.2, Math.PI / 2, 0.5); wall(16.4, 8.4, 5.2, Math.PI / 2, 0.035); wall(16.8, 0, 13.4, 0, 0.035);
+  const back = [wall(16.8, 0, -3, 0, 0.5)]; wall(16.4, -8.4, 5.2, Math.PI / 2, 0.5); wall(16.4, 8.4, 5.2, Math.PI / 2, 0.035); front = wall(16.8, 0, 13.4, 0, 0.035);
   const post = new T.CylinderGeometry(0.04, 0.04, 4, 8);
-  for (let x = -8.4; x <= 8.5; x += 4.2) put(post, steel, x, 2, -3);
+  for (let x = -8.4; x <= 8.5; x += 4.2) back.push(put(post, steel, x, 2, -3));
   for (let z = -3; z <= 13.5; z += 4.1) put(post, steel, -8.4, 2, z);
-  put(box(16.8, 0.06, 0.06), steel, 0, 4, -3); put(box(0.06, 0.06, 16.4), steel, -8.4, 4, 5.2);
+  back.push(put(box(16.8, 0.06, 0.06), steel, 0, 4, -3)); put(box(0.06, 0.06, 16.4), steel, -8.4, 4, 5.2);
 
   // Park and apartments
   const rnd = (s => () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296))(11);
@@ -127,8 +187,22 @@ function court() {
   boardTex = new T.CanvasTexture(boardCanvas); boardTex.encoding = T.sRGBEncoding;
   put(box(3.3, 1.3, 0.2), steel, 4.9, 4.9, -3.05);
   const face = new T.Mesh(new T.PlaneGeometry(3.1, 1.12), new T.MeshBasicMaterial({ map: boardTex })); face.position.set(4.9, 4.9, 2.94 ); face.rotation.y = Math.PI; scene.add(face);
+
+  // The other half, shown only for full-court games: this end turned half way round, and the left side carried on.
+  far = new T.Group(); far.rotation.y = Math.PI; far.position.z = -LEN;
+  for (const o of [...hoopEnd, ...back]) { const c = o.clone(); far.add(c); if (o === net) farNet = c; }
+  const from = scene.children.length;
+  wall(14.45, -8.4, 20.625, Math.PI / 2, 0.5); wall(14.45, 8.4, 20.625, Math.PI / 2, 0.035); put(box(0.06, 0.06, 14.45), steel, -8.4, 4, 20.625);
+  for (let z = 17.5; z < 28; z += 4.1) put(post, steel, -8.4, 2, z);
+  for (const [x, z, s] of [[-12, 19, 1.15], [-13, 24, 0.95], [-12, 30, 1.1], [-5, 31.5, 1], [2, 32, 1.15], [8, 31.5, 1]]) tree(x, z, s);
+  flat(-28, 30, 13, 20, '#75503f', Math.PI / 2); flat(-27, 44, 13, 16, '#6d4438', Math.PI / 2); flat(-12, 45, 12, 18, '#8b6a52', 0); flat(2, 46, 12, 15, '#7a4a3b', 0);
+  for (const z of [18, 22.4]) { put(box(0.42, 0.07, 1.8), mat(0x8a6238), -7.95, 0.46, z); for (const d of [-0.7, 0.7]) put(box(0.36, 0.44, 0.07), steel, -7.95, 0.22, z + d); }
+  side = new T.Group(); side.add(...scene.children.slice(from));
+  scene.add(far, side); showCourt(false);
 }
-let net, netKick = 0, boardCanvas, boardTex;
+const LEN = 24.85;
+function showCourt(on) { far.visible = side.visible = on; front.visible = !on; }
+let net, farNet, sun, far, side, front, kickFar = false, netKick = 0, boardCanvas, boardTex;
 
 function drawBoard(a, b) {
   const g = boardCanvas.getContext('2d'); g.fillStyle = '#0b0d0e'; g.fillRect(0, 0, 512, 192);
@@ -215,7 +289,7 @@ function snd(freq, dur, vol, type = 'sine', noise = 0, slide = 0.5) {
   if (freq) { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur); o.connect(g); o.start(t); o.stop(t + dur); }
   if (noise) { const n = ac.sampleRate * dur | 0, u = ac.createBuffer(1, n, ac.sampleRate), x = u.getChannelData(0); for (let i = 0; i < n; i++) x[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(); s.buffer = u; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = noise; f.Q.value = 0.8; s.connect(f); f.connect(g); s.start(t); }
 }
-const EV = ['Bounce', 'Rim', 'Board', 'Fence', 'Net', 'Score', 'Dunk', 'Poster', 'Block', 'Steal', 'Rebound', 'Ankles', 'Knockdown', 'Hot', 'Clear', 'Release', 'Catch', 'Turnover', 'Check', 'GameOver'];
+const EV = ['Bounce', 'Rim', 'Board', 'Fence', 'Net', 'Score', 'Dunk', 'Poster', 'Block', 'Steal', 'Rebound', 'Ankles', 'Knockdown', 'Hot', 'Clear', 'Release', 'Catch', 'Turnover', 'Check', 'GameOver', 'Switch', 'Foul', 'Buzzer'];
 let shake = 0;
 function onEvent(type, player, power, text) {
   const e = EV[type];
@@ -223,7 +297,9 @@ function onEvent(type, player, power, text) {
   else if (e === 'Rim') { snd(540, 0.34, 0.03 + power * 0.03, 'triangle', 2300, 0.96); snd(811, 0.25, 0.02 + power * 0.015, 'triangle', 0, 0.97); }
   else if (e === 'Board') snd(170, 0.16, 0.08 + power * 0.02, 'square', 900);
   else if (e === 'Fence') snd(0, 0.4, 0.1, 'sine', 3800);
-  else if (e === 'Net') { snd(0, 0.28, 0.2, 'sine', 5200); netKick = power; }
+  else if (e === 'Net') { snd(0, 0.28, 0.2, 'sine', 5200); netKick = power; kickFar = !!state[11]; }
+  else if (e === 'Foul') snd(1900, 0.35, 0.12, 'square', 4000);
+  else if (e === 'Buzzer') snd(150, 0.8, 0.25, 'sawtooth', 900);
   else if (e === 'Block' || e === 'Steal') snd(230, 0.09, 0.2, 'square', 1500);
   else if (e === 'Knockdown') { snd(70, 0.25, 0.35, 'sine', 300); shake = Math.max(shake, 0.4); }
   else if (e === 'Dunk') { snd(85, 0.4, 0.4, 'sine', 500); shake = 1; }
@@ -234,26 +310,36 @@ const say = (el, text, ms) => { el.textContent = text; el.getAnimations().forEac
 // ------------------------------------------------------------------ input
 const keys = new Set();
 addEventListener('keydown', e => {
+  if (tape) { tapeKey(e); return; }
   if (!playing) return;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (!e.repeat && e.code === 'KeyV') camMode = 1 - camMode;
-  if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) pause();
+  usingPad = false;
+  if (Object.values(set.keys).includes(e.code)) e.preventDefault();
+  if (!e.repeat && e.code === set.keys.camera) camMode = 1 - camMode;
+  if (!e.repeat && (e.code === set.keys.pause || e.code === 'Escape')) pause();
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-let padWas = {};
+let padWas = {}, boxHeld = false;
+const findPad = () => { try { return [...navigator.getGamepads()].find(Boolean); } catch { return null; } };   // the frame may not allow controllers
+function pollPad() {
+  const pad = findPad(); if (!pad) return;
+  const was = sony; sony = /054c|playstation|dualsense|dualshock/i.test(pad.id); if (was !== sony) help();
+  if (waiting?.kind === 'pad') { const i = pad.buttons.findIndex(b => b.pressed); if (i < 0) waiting.armed = true; else if (waiting.armed) bind('pad', i); }
+}
 function read() {
-  const K = c => keys.has(c) ? 1 : 0;
-  let x = K('KeyD') - K('KeyA'), y = K('KeyW') - K('KeyS'), sx = K('ArrowRight') - K('ArrowLeft'), sy = K('ArrowUp') - K('ArrowDown');
-  let bits = (K('ShiftLeft') | K('ShiftRight')) | (K('KeyQ') | K('ControlLeft')) << 1 | K('Space') << 2 | K('KeyE') << 3 | K('KeyR') << 4 | K('KeyF') << 5 | K('KeyC') << 6;
-  let pad = null; try { pad = [...navigator.getGamepads()].find(Boolean); } catch { /* the frame may not allow controllers */ }
+  const K = id => keys.has(set.keys[id]) ? 1 : 0;
+  let x = K('right') - K('left'), y = K('up') - K('down'), sx = K('sright') - K('sleft'), sy = K('sup') - K('sdown');
+  let bits = BITS.reduce((n, id, i) => n | K(id) << i, 0); boxHeld = !!K('box');
+  const pad = findPad();
   if (pad) {
-    const B = i => pad.buttons[i]?.pressed ? 1 : 0, dz = v => Math.abs(v) < 0.18 ? 0 : v;
-    if (dz(pad.axes[0]) || dz(pad.axes[1])) { x = pad.axes[0]; y = -pad.axes[1]; }
-    if (dz(pad.axes[2]) || dz(pad.axes[3])) { sx = pad.axes[2]; sy = -pad.axes[3]; }
-    bits |= (pad.buttons[7]?.value > 0.3 ? 1 : 0) | (pad.buttons[6]?.value > 0.3 ? 2 : 0) | B(2) << 2 | B(0) << 3 | B(5) << 3 | B(1) << 4 | B(3) << 5 | B(4) << 6;
-    if (B(11) && !padWas.c) camMode = 1 - camMode; if (B(9) && !padWas.p) pause(); padWas = { c: B(11), p: B(9) };
+    const B = id => { const b = pad.buttons[set.pad[id]]; return b && (b.pressed || b.value > 0.3) ? 1 : 0; }, dz = v => Math.abs(v) < 0.18 ? 0 : v;
+    if (dz(pad.axes[0]) || dz(pad.axes[1])) { x = pad.axes[0]; y = -pad.axes[1]; usingPad = true; }
+    if (dz(pad.axes[2]) || dz(pad.axes[3])) { sx = pad.axes[2]; sy = -pad.axes[3]; usingPad = true; }
+    const free = i => !Object.values(set.pad).includes(i) && pad.buttons[i]?.pressed;   // the D-pad doubles as the right stick
+    if (free(12) || free(13)) { sx = 0; sy = free(12) ? 1 : -1; usingPad = true; }
+    const p = BITS.reduce((n, id, i) => n | B(id) << i, 0); if (p) usingPad = true; bits |= p; if (B('box')) boxHeld = true;
+    if (B('camera') && !padWas.c) camMode = 1 - camMode; if (B('pause') && !padWas.p) pause(); padWas = { c: B('camera'), p: B('pause') };
   }
   const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; }
   // The camera's view of up and right, back in game space.
@@ -262,43 +348,147 @@ function read() {
 }
 
 // ------------------------------------------------------------------ loop
-let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, last = 0, acc = 0, state = null, prevState = null, demo = true, score = '';
+let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, last = 0, acc = 0, state = null, prevState = null, demo = true, practice = false, full = false, score = '', lesson = null, lessonIs = '', lessons = [], fresh = false;
 const look = new T.Vector3(0, 1.2, -4.5);
 court(); drawBoard(0, 0); cam.position.set(12, 6, -13);
 
-function start(person) {
-  demo = !person;
-  const mine = person ? [+$('you').value, +$('mate').value] : [2, 6];
-  const pick = [...mine, ...[0, 1, 2, 3, 4, 5, 6, 7].filter(i => !mine.includes(i)).sort(() => Math.random() - 0.5).slice(0, 2)];
-  roster = JSON.parse(game.Start(Math.random() * 1e6 | 0, ...pick, person ? +$('diff').value : 1, 21));
+function start(person, alone = false, teach = false) {
+  demo = !person; practice = alone; lesson = teach ? [0, 0, 0, 0] : null; lessonIs = ''; const size = +$('mode').value;
+  const spec = roster5.slots[roster5.main], mates = [+$('mate').value, +$('mate2').value].slice(0, size === 2 ? 1 : 2);
+  full = !alone && size === 5; showCourt(full);
+  roster = JSON.parse(teach ? game.Teach(spec) : game.Start(Math.random() * 1e6 | 0, spec, alone ? 1 : size, alone ? '' : mates.join(), person ? +$('diff').value : 1, +$('quarter').value));
   figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p));
-  state = prevState = game.State(); acc = 0; score = ''; keys.clear();
-  $('n0').textContent = `${roster[0].name} + ${roster[1].name}`; $('n1').textContent = `${roster[2].name} + ${roster[3].name}`;
-  $('hud').hidden = demo; $('menu').hidden = person; $('over').hidden = true; playing = person; paused = false; camMode = 0;
-  document.activeElement?.blur?.();
+  state = prevState = game.State(); acc = 0; score = ''; overAt = 0; keys.clear();
+  // The demo behind the menus restarts by itself, which must not close Settings or the welcome.
+  const inSettings = demo && !($('settings').hidden && $('welcome').hidden);
+  $('locker').hidden = true; if (!demo) $('settings').hidden = $('welcome').hidden = true; who();
+  for (const t of [0, 1]) $('n' + t).textContent = full ? ['Home', 'Away'][t] : roster.filter(p => p.team === t).map(p => p.name).join(' + ');
+  $('bug').classList.toggle('alone', alone); $('pmenu').hidden = true;
+  $('hud').classList.toggle('teach', teach); $('lesson').hidden = !teach;
+  $('hud').hidden = demo; $('menu').hidden = person || inSettings; $('over').hidden = true; playing = person; paused = false; camMode = 0;
+  if (!inSettings) document.activeElement?.blur?.();
 }
-function pause() { paused = !paused; say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
+function pause() { if (tape) return; paused = !paused; $('pmenu').hidden = !paused; $('skip').hidden = !lesson; $('replay').hidden = !!lesson; say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
+const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+function boxTable() {
+  const rows = JSON.parse(game.BoxScore()), head = ['Player', 'PTS', 'FG', full ? '3PT' : '2PT', ...(full ? ['FT'] : []), 'REB', 'AST', 'STL', 'BLK', 'TO', full ? 'PF' : 'DNK', '+/-'];
+  return `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr><td>${esc(roster[i].name)}, ${roster[i].label}${i ? '' : ' (you)'}</td>${[r[0], `${r[1]}/${r[2]}`, `${r[3]}/${r[4]}`, ...(full ? [`${r[12]}/${r[13]}`] : []), r[5], r[6], r[7], r[8], r[9], full ? r[14] : r[10], r[11]].map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
 function finish() {
   if (!playing) return; playing = false;
-  const rows = JSON.parse(game.BoxScore()), won = state[7] > state[8];
+  const won = state[7] > state[8];
   $('result').textContent = `${won ? 'You win' : 'You lose'} ${state[7]}\u2013${state[8]}`;
-  const head = ['Player', 'PTS', 'FG', '2PT', 'REB', 'AST', 'STL', 'BLK', 'TO', 'DNK', '+/-'];
-  $('box').innerHTML = `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr><td>${roster[i].name}, ${roster[i].label}${i ? '' : ' (you)'}</td>${[r[0], `${r[1]}/${r[2]}`, `${r[3]}/${r[4]}`, r[5], r[6], r[7], r[8], r[9], r[10], r[11]].map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>`;
-  $('hud').hidden = true; $('over').hidden = false; $('again').focus();
+  $('box').innerHTML = boxTable(); $('boxwrap').hidden = false; $('again').textContent = 'Rematch'; reward(); drawClips();
+  $('hud').hidden = true; $('over').hidden = false; $('box').classList.toggle('tight', full); $('again').focus({ preventScroll: true });
 }
+/** Pay out the game just played and show what it earned. */
+function reward() {
+  const r = JSON.parse(game.Finish(roster5.slots[roster5.main])); roster5.slots[roster5.main] = r.spec; saveRoster();
+  if (!practice) $('box').querySelectorAll('tbody tr')[r.mvp].firstElementChild.insertAdjacentHTML('beforeend', ' <b class="new">MVP</b>');
+  $('gain').innerHTML = `<h2>+${r.xp} XP, level ${r.level}${r.level > r.from ? ` <span class="new">Level up: ${r.points} attribute points to spend in the Locker</span>` : ''}</h2>${xpBar(r)}${r.won.map(w => `<div class="new">New badge, ${w}</div>`).join('')}<div class="badges">${practice ? '' : r.badges.map(badge).join('')}</div>`;
+}
+const xpBar = r => `<div class="xp"><u style="width:${r.need ? r.into / r.need * 100 : 100}%"></u></div><p>${r.need ? `${r.into} of ${r.need} XP to the next level` : 'Top level'}</p>`;
+const badge = b => `<div class="badge"><b>${b.name}</b><span>${b.next ? `${b.have} of ${b.next} ${b.unit}` : `${b.have} ${b.unit}`}</span><i>${b.tier ? b.tierName : ''}</i></div>`;
+/** Leaving a game early pays nothing. Shootaround has no end, so leaving it is how it ends. */
+function leave() {
+  if (lesson) { taught(); start(false); return; }
+  if (!practice) { start(false); return; }
+  paused = false; playing = false; $('hud').hidden = true; $('over').hidden = false; $('boxwrap').hidden = $('clips').hidden = true;
+  const [, m, a] = JSON.parse(game.BoxScore())[0]; $('result').textContent = `Shootaround: ${m} of ${a}`; $('again').textContent = 'Keep shooting'; reward(); paused = true; $('again').focus();
+}
+$('leave').onclick = leave; $('resume').onclick = () => { document.activeElement.blur(); pause(); };
 function step() {
-  prevState = state; game.Tick(!demo, ...read()); state = game.State();
+  const inp = read(); iconHeld = !!(inp[6] & 128); prevState = state; game.Tick(!demo, ...inp); state = game.State();
   const ev = game.Events(); if (ev) for (const line of ev.split('\n')) if (line) { const [t, p, w, x] = line.split('|'); if (!demo || EV[t] === 'Net') onEvent(+t, +p, +w, demo ? '' : x); }
+  if (lesson) follow();
   if (state[4] === 3 && !overAt) overAt = performance.now(); 
 }
-let overAt = 0;
+// ------------------------------------------------------------------ replay and photo mode
+let tape = null, grab = null;
+const TIP = $('ttip').textContent, FR = 50;   // numbers per player in a recorded frame, after the ball's three
+function drawClips() { const c = JSON.parse(game.Clips()); $('clips').hidden = !c.length; $('clips').innerHTML = `<span>Highlights</span>${c.map(([n], i) => `<button class="quiet" data-c="${i}">${esc(n)}</button>`).join('')}`; }
+function openTape(i) {
+  const data = game.Clip(i), size = 3 + FR * roster.length, n = data.length / size; if (n < 2) return;
+  const [name, star] = i < 0 ? ['Last play', -1] : JSON.parse(game.Clips())[i];
+  tape = { data, size, n, star, at: 0, on: true, yaw: 2.4, pitch: 0.42, dist: 7.5, x: 0, z: 0, y: 0, from: $('hud').hidden ? 'over' : 'hud' };
+  $('ttip').textContent = TIP; keys.clear(); $('tapename').textContent = name; $('scrub').max = n - 1; $('tplay').textContent = 'Pause'; $('tfilter').value = 'none'; $('view').style.filter = ''; $('tspeed').value = i < 0 ? '1' : '0.5';
+  $('hud').hidden = $('over').hidden = true; $('tape').hidden = false; $('tape').classList.remove('bare'); $('tplay').focus();
+}
+function closeTape() { const from = tape.from; tape = null; keys.clear(); $('tape').hidden = true; $('view').style.filter = ''; $(from).hidden = false; $(from === 'hud' ? 'replay' : 'again').focus({ preventScroll: true }); }
+function tapeKey(e) {
+  if (/^Key[WASDH]$/.test(e.code)) e.preventDefault();   // or a letter would pick an option in a list
+  if (e.code === 'Escape') closeTape();
+  else if (e.code === 'KeyH' && !e.repeat) $('tape').classList.toggle('bare');
+  else if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) keys.add(e.code);
+}
+/** One recorded moment in the layout the figures read, between two frames when the play is slowed down. */
+function tapeFrame(dt) {
+  const { data: D, size, n } = tape;
+  if (tape.on) { tape.at += dt * 60 * $('tspeed').value; if (tape.at >= n - 1) tape.at = 0; $('scrub').value = tape.at; }
+  const i = Math.min(n - 2, tape.at | 0), t = tape.at - i, get = k => D[i * size + k] + (D[(i + 1) * size + k] - D[i * size + k]) * t, q = new Array(HEAD + PER * roster.length).fill(0);
+  for (let k = 0; k < 3; k++) q[k] = get(k);
+  roster.forEach((_, p) => { const f = 3 + FR * p, o = HEAD + PER * p; q[o] = D[i * size + f]; q[o + 5] = D[i * size + f + 1]; for (let k = 0; k < 48; k++) q[o + 6 + k] = get(f + 2 + k); });
+  return q;
+}
+/** The free camera circles the player to watch, or the ball, and can be pushed away from them. */
+function tapeCam(q, dt) {
+  const K = c => keys.has(c) ? 1 : 0, pad = findPad(), ax = i => pad && Math.abs(pad.axes[i]) > 0.18 ? pad.axes[i] : 0, sin = Math.sin(tape.yaw), cos = Math.cos(tape.yaw);
+  const r = (K('KeyD') - K('KeyA') + ax(0)) * dt * 5, f = (K('KeyW') - K('KeyS') - ax(1)) * dt * 5;
+  tape.x = Math.max(-9, Math.min(9, tape.x + r * cos - f * sin)); tape.z = Math.max(-14, Math.min(14, tape.z - r * sin - f * cos)); tape.yaw -= ax(2) * dt * 2; tape.pitch = Math.max(0.04, Math.min(1.5, tape.pitch + ax(3) * dt * 1.5));
+  const k = HEAD + PER * tape.star, bx = tape.star < 0 ? q[0] : q[k + 6], bz = tape.star < 0 ? q[2] : q[k + 8], by = tape.star < 0 ? 1.4 : Math.max(1.2, q[k + 7] + 0.3);
+  b.set(bx + tape.x, by, -bz + tape.z); a.set(b.x + sin * Math.cos(tape.pitch) * tape.dist, b.y + Math.sin(tape.pitch) * tape.dist, b.z + cos * Math.cos(tape.pitch) * tape.dist); a.y = Math.max(0.15, a.y);
+}
+$('tape').onpointerdown = e => { if (e.target.closest('.panel')) return; grab = [e.clientX, e.clientY]; $('tape').setPointerCapture(e.pointerId); };
+$('tape').onpointermove = e => { if (!grab || !tape) return; tape.yaw -= (e.clientX - grab[0]) * 0.006; tape.pitch = Math.max(0.04, Math.min(1.5, tape.pitch + (e.clientY - grab[1]) * 0.005)); grab = [e.clientX, e.clientY]; };
+$('tape').onpointerup = $('tape').onpointercancel = () => { grab = null; };
+$('tape').onwheel = e => { if (tape) tape.dist = Math.max(1.5, Math.min(18, tape.dist * Math.exp(e.deltaY * 0.001))); };
+const hold = on => { tape.on = on; $('tplay').textContent = on ? 'Pause' : 'Play'; };
+$('tplay').onclick = () => hold(!tape.on); $('scrub').oninput = e => { hold(false); tape.at = +e.target.value; }; $('tdone').onclick = closeTape;
+$('tfilter').onchange = e => { $('view').style.filter = e.target.value; };
+$('replay').onclick = () => openTape(-1); $('clips').onclick = e => { const c = e.target.dataset.c; if (c !== undefined) openTape(+c); };
+let downloads = null; $('tsnap').hidden = true;
+window.claude?.use?.('downloads').then(d => { downloads = d; $('tsnap').hidden = !d; }).catch(() => {});
+$('tsnap').onclick = async () => {
+  renderer.render(scene, cam); const v = $('view'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = v.width; c.height = v.height; g.filter = $('tfilter').value; g.drawImage(v, 0, 0);
+  try { await downloads.save({ filename: 'street-ball.png', data: await new Promise(r => c.toBlob(r, 'image/png')) }); $('ttip').textContent = 'Picture saved.'; } catch { $('ttip').textContent = 'The picture was not saved.'; }
+};
+
+// ------------------------------------------------------------------ tutorial
+/** Read where the lesson is up to. Some lessons bring other players, so the figures may need building again. */
+function follow() {
+  lesson = game.Lesson();
+  if (lesson[3]) { roster = JSON.parse(game.Players()); figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p)); state = prevState = game.State(); }
+}
+const jumpKey = () => usingPad ? 'D-pad up' : K_('sup'), lowKey = () => usingPad ? P_('stance') : K_('sdown');
+function drawLesson() {
+  const [n, count, passed] = lesson, l = lessons[n]; if (!l) { endLessons(); return; }
+  const is = [n, count, usingPad, sony].join(); if (is === lessonIs) return; lessonIs = is;
+  const word = id => ({ move: usingPad ? 'LS' : K_('up') + K_('left') + K_('down') + K_('right'), moves: usingPad ? 'RS' : `${K_('sleft')} ${K_('sdown')} ${K_('sright')}`, up: usingPad ? 'RS up' : K_('sup'), jump: jumpKey(), low: lowKey() })[id] ?? hint(id), el = $('lesson').children;
+  el[0].textContent = `Lesson ${n + 1} of ${lessons.length}`; el[1].textContent = passed ? 'Nice' : l.title;
+  el[2].innerHTML = l.text.replace(/{(\w+)}/g, (_, id) => `<kbd>${esc(word(id))}</kbd>`); el[3].innerHTML = Array.from({ length: l.need }, (_, i) => `<i${i < count ? ' class="on"' : ''}></i>`).join('');
+}
+/** Remember that the tutorial was offered. True the first time. */
+function taught() { const first = !store.get('sb-taught', false); store.set('sb-taught', true); return first; }
+function endLessons() { const first = taught(); start(false); if (first) { fresh = true; openLocker(); } }
+$('skip').onclick = () => { game.SkipLesson(); follow(); pause(); };
+$('teach').onclick = $('reteach').onclick = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true, true, true); };
+$('noteach').onclick = () => { taught(); $('welcome').hidden = true; $('menu').hidden = false; $('play').focus(); };
+
+let overAt = 0, iconHeld = false;
 function hud(q, w, h) {
   const s = `${state[7]}-${state[8]}`; if (s !== score) { score = s; $('s0').textContent = state[7]; $('s1').textContent = state[8]; drawBoard(state[7], state[8]); }
   if (demo) return;
+  if (lesson) { drawLesson(); if (demo) return; }
   const me = state[10], k = HEAD + PER * me, mine = state[5] === roster[me].team, warn = mine && state[6];
-  const mid = warn ? 'TAKE IT BACK' : state[4] === 0 ? 'CHECK BALL' : mine ? 'YOUR BALL' : 'DEFENSE'; $('mid').textContent = mid; $('mid').classList.toggle('warn', !!warn);
+  const time = v => `${Math.floor(Math.ceil(v) / 60)}:${String(Math.ceil(v) % 60).padStart(2, '0')}`;
+  const mid = full ? `${state[12] > 4 ? 'OT' : 'Q' + state[12]}  ${time(state[13])}   ${state[4] === 4 ? 'FREE THROW' : state[4] === 0 ? 'CHECK BALL' : Math.ceil(state[14])}` : practice ? 'SHOOTAROUND' : warn ? 'TAKE IT BACK' : state[4] === 0 ? 'CHECK BALL' : mine ? 'YOUR BALL' : 'DEFENSE'; $('mid').textContent = mid; $('mid').classList.toggle('warn', !!warn);
   $('myname').textContent = roster[me].name; $('mybuild').textContent = `${roster[me].label}, ${roster[me].ovr}`; $('stam').style.width = state[k + 2] * 100 + '%';
-  $('keys').textContent = mine ? (state[3] === me ? 'Space shoot, E pass, arrows dribble, Shift + Up dunk' : 'E call for ball') : 'Space steal, F block, Q stance, E switch';
+  const h_ = hint, tip = state[4] === 4 ? (state[3] === me ? `Hold ${h_('shoot')}, release in the green` : 'Free throw') : !practice && state[4] === 1 && state[17] ? `${jumpKey()} rebound, hold ${lowKey()} to box out` : practice && state[3] !== me ? `${h_('pass')} get the ball back, ${h_('pause')} pause or leave` : mine ? (state[3] === me ? `${h_('shoot')} shoot, ${h_('pass')} pass, ${usingPad ? 'RS' : 'arrows'} dribble, ${h_('sprint')} + ${usingPad ? 'RS up' : h_('sup')} dunk` : `${h_('pass')} call for ball`) : `${h_('shoot')} steal, ${h_('lob')} block, hold ${lowKey()} to stay low, ${h_('pass')} switch`;
+  if ($('keys').textContent !== tip) $('keys').textContent = tip;
+  const live = $('live'); if (live.hidden === boxHeld) { live.hidden = !boxHeld; if (boxHeld) live.firstElementChild.innerHTML = boxTable(); }
+  // While icon pass is held, each teammate wears the button that throws to them.
+  let icons = ''; if (state[3] === me && iconHeld) { let n = 0; roster.forEach((p, i) => { if (p.team !== roster[me].team || i === me) return; const j = HEAD + PER * i; a.set(q[j + 15], q[j + 16] + 0.45, -q[j + 17]).project(cam); icons += `<b style="left:${(a.x * 0.5 + 0.5) * w}px;top:${(-a.y * 0.5 + 0.5) * h}px">${hint(['pass', 'bounce', 'shoot', 'lob'][n++])}</b>`; }); }
+  if (icons || $('icons').firstChild) $('icons').innerHTML = icons;
   const m = state[k + 3], el = $('meter');
   if (m > 0) {
     a.set(q[k + 6 + 9], q[k + 7 + 9], -q[k + 8 + 9]).project(cam); el.style.display = 'block'; el.style.left = (a.x * 0.5 + 0.5) * w + 34 + 'px'; el.style.top = (-a.y * 0.5 + 0.5) * h + 'px';
@@ -311,28 +501,108 @@ function frame(now) {
   const w = innerWidth, h = innerHeight, dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (renderer.w !== w || renderer.h !== h) { renderer.w = w; renderer.h = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 68 : 46; cam.updateProjectionMatrix(); }
   if (!state) { renderer.render(scene, cam); return; }
-  if (!paused) { acc += dt; while (acc >= 1 / 60) { step(); acc -= 1 / 60; } }
-  if (overAt && now - overAt > 2600) { overAt = 0; if (demo) start(false); else finish(); }
-  const t = acc * 60, q = state.map((v, i) => i < 3 || i >= HEAD && (i - HEAD) % PER > 5 ? prevState[i] + (v - prevState[i]) * t : v);
-  figs.forEach((f, i) => f.update(q, HEAD + PER * i, !demo && i === q[10]));
+  pollPad();
+  if (!paused && !lockOn && !tape) { acc += dt; while (acc >= 1 / 60) { step(); acc -= 1 / 60; } }
+  if (overAt && !tape && now - overAt > 2600) { overAt = 0; if (demo) start(false); else finish(); }
+  const t = acc * 60, q = tape ? tapeFrame(dt) : state.map((v, i) => i < 3 || i >= HEAD && (i - HEAD) % PER > 5 ? prevState[i] + (v - prevState[i]) * t : v);
+  figs.forEach((f, i) => f.update(q, HEAD + PER * i, !demo && !tape && i === q[10]));
   ballMesh.position.set(q[0], q[1], -q[2]); ballMesh.rotation.x += (state[2] - prevState[2]) * 6 + 0.02; ballMesh.rotation.z -= (state[0] - prevState[0]) * 6;
-  netKick *= Math.exp(-dt * 6); net.scale.set(1 - netKick * 0.12, 1 + netKick * 0.14, 1 - netKick * 0.12); net.position.y = -netKick * 0.14 * 3.05;
+  netKick *= Math.exp(-dt * 6); for (const n of [net, farNet]) { const k = (n === farNet) === kickFar ? netKick : 0; n.scale.set(1 - k * 0.12, 1 + k * 0.14, 1 - k * 0.12); n.position.y = -k * 0.14 * 3.05; }
+  const lit = full ? Math.max(3, Math.min(LEN - 3, q[2])) : 5; sun.position.set(9, 16, -9 - lit); sun.target.position.set(0, 0, -lit);
 
   const k = HEAD + PER * (demo ? 0 : q[10]), px = q[k + 6], pz = q[k + 8], bx = q[0], bz = q[2];
-  if (camMode === 0) { a.set(9.4 + bx * 0.12, 4.7, -(10.4 + bz * 0.16)); b.set(bx * 0.5 - 0.2, 1.35, -(1.5 + bz * 0.42)); }
-  else { const l = Math.hypot(px, pz) || 1, ux = px / l, uz = Math.max(0.25, pz / l); a.set(px + ux * 5.2, 3.1, -(pz + uz * 5.2)); b.set(px * 0.35, 1.7, -pz * 0.35); }
-  const s = 1 - Math.exp(-dt * (camMode ? 5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
+  if (camMode === 0 && full) { const z = Math.max(2.5, Math.min(LEN - 2.5, bz)); a.set(13.2, 6.4, -z); b.set(-0.6 + bx * 0.25, 1, -z); }
+  else if (camMode === 0) { a.set(9.4 + bx * 0.12, 4.7, -(10.4 + bz * 0.16)); b.set(bx * 0.5 - 0.2, 1.35, -(1.5 + bz * 0.42)); }
+  else {
+    // Behind the player, looking at the basket the offense is attacking.
+    const f = state[11] ? -1 : 1, end = v => state[11] ? LEN - v : v, x = px * f, z = end(pz), l = Math.hypot(x, z) || 1, uz = Math.max(0.25, z / l), keep = 1 - 0.65 * Math.min(1, 9 / l);
+    a.set((x + x / l * 5.2) * f, 3.1, -end(z + uz * 5.2)); b.set(x * keep * f, 1.7, -end(z * keep));
+  }
+  a.sub(b); a.x *= set.zoom; a.z *= set.zoom; a.y *= set.high * set.zoom; a.add(b);
+  if (tape) tapeCam(q, dt);
+  if (lockOn) lockCam(now, dt);
+  const s = tape ? 1 - Math.exp(-dt * 12) : lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode ? 5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
   cam.lookAt(look); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cam.position.y += Math.sin(now / 17) * 0.05 * shake;
   cam.updateMatrixWorld();
-  hud(q, w, h); renderer.render(scene, cam);
+  if (!tape) hud(q, w, h); renderer.render(scene, cam);
 }
 requestAnimationFrame(frame);
 
+// ------------------------------------------------------------------ Locker
+roster5 = { main: 0, slots: [] };
+let lockOn = false, tab = 0, sel = 0, doll = null, dollSpec = '', near = 0, aimY = 1.02, spin = null, turning = false, turn = 0, lists;
+const F = { name: 1, arch: 2, body: 3, h: 4, w: 5, ws: 6, sh: 7, skin: 8, top: 9, shorts: 10, shoes: 11, band: 12 };
+function loadRoster(text) { const l = game.LoadRoster(text).split('\n'); roster5 = { main: +l[0], slots: l.slice(1).map(x => x === '-' ? null : x) }; }
+function saveRoster() { loadRoster([roster5.main, ...roster5.slots.map(x => x ?? '-')].join('\n')); store.set('sb-roster', [roster5.main, ...roster5.slots.map(x => x ?? '-')].join('\n')); who(); }
+function who() { chem(); const f = roster5.slots[roster5.main].split(';'); $('who').textContent = `${f[1]}, ${LABELS[f[2]]}`; }
+function change(field, value) { const f = roster5.slots[sel].split(';'); f[F[field]] = value; roster5.slots[sel] = game.Fix(f.join(';')); saveRoster(); }
+const hex = c => '#' + c.toString(16).padStart(6, '0');
+function drawLocker(keepOpts) {
+  [0, 1, 2, 3].forEach(i => $('t' + i).classList.toggle('on', i === tab));
+  $('slots').innerHTML = roster5.slots.map((s, i) => { const f = s?.split(';'); return `<button class="slot${i === sel ? ' on' : ''}" data-i="${i}">${s ? `${esc(f[1])}${i === roster5.main ? ' (main)' : ''}<small>${LABELS[f[2]]}, ${(x => `${x.overall} overall, level ${x.level}`)(JSON.parse(game.Describe(s)))}</small>` : 'Empty slot<small>Create a player</small>'}</button>`; }).join('');
+  if (keepOpts) return;
+  const s = roster5.slots[sel], f = s.split(';'), d = JSON.parse(game.Describe(s)), o = $('opts');
+  const range = (id, label, [lo, hi], v, unit) => `<div class="row"><label for="r-${id}">${label}</label><span><b id="v-${id}">${v}${unit}</b><input type="range" id="r-${id}" data-f="${id}" data-u="${unit}" min="${lo}" max="${hi}" value="${v}"></span></div>`;
+  const sw = (id, label, list) => `<div>${label}</div><div class="swatches">${list.map((c, i) => `<button data-s="${id}" data-v="${i}" class="${+f[F[id]] === i ? 'on' : ''}" style="background:${hex(c)}" aria-label="${label} ${i + 1}"></button>`).join('')}</div>`;
+  if (tab === 0) o.innerHTML = `${fresh ? '<p class="new">Now make your player: choose a name, archetype and body. The other tabs change the build and the look.</p>' : ''}<h2>Player</h2><div class="row"><label for="nm">Name</label><input type="text" id="nm" maxlength="14" value="${esc(f[1])}"></div>
+    <div class="row"><label for="ar">Archetype</label><select id="ar">${LABELS.map((l, i) => `<option value="${i}"${+f[2] === i ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="row"><label for="bt">Body</label><select id="bt"><option value="0">Male</option><option value="1"${f[3] === '1' ? ' selected' : ''}>Female</option></select></div>
+    <p>Changing the archetype or body spends the points again. Level, badges and record stay.</p>
+    <button id="mk"${sel === roster5.main ? ' disabled' : ''}>${sel === roster5.main ? 'This is your main player' : 'Make main player'}</button><button id="del" class="quiet"${roster5.slots.filter(Boolean).length < 2 ? ' disabled' : ''}>Delete player</button>`;
+  else if (tab === 1) o.innerHTML = `<h2>${d.left} points left, ${d.overall} overall</h2>${range('h', 'Height', d.height, f[4], ' cm')}${range('w', 'Weight', d.weight, f[5], ' kg')}${range('ws', 'Wingspan', d.wingspan, f[6], ' cm')}${range('sh', 'Shoulders', [0, 100], f[7], '')}
+    ${d.attributes.map((x, i) => `<div class="attr"><span>${lists.names[i]}</span><button data-a="${i}" data-by="-1" aria-label="Take a point from ${lists.names[i]}">-</button><span class="bar"><i style="width:${x[2]}%"></i><u style="width:${x[1]}%"></u></span><button data-a="${i}" data-by="1" aria-label="Add a point to ${lists.names[i]}">+</button><b>${x[1]}</b></div>`).join('')}
+    <button id="auto" class="quiet">Spend points for me</button>`;
+  else if (tab === 3) { const R = d.record; o.innerHTML = `<h2>Level ${d.level}</h2>${xpBar(d)}<h2>Record against the CPU</h2><table id="rec"><tr><th>Mode</th><th>W-L</th><th>PTS</th><th>REB</th><th>AST</th></tr>${['2v2', '3v3', '5v5'].map((m, i) => { const [w, l, p, r, a] = R.slice(i * 5, i * 5 + 5), n = w + l, per = v => n ? (v / n).toFixed(1) : '-'; return `<tr><td>${m}</td><td>${w}-${l}</td><td>${per(p)}</td><td>${per(r)}</td><td>${per(a)}</td></tr>`; }).join('')}</table><h2 style="margin-top:16px">Badges</h2>${d.badges.map(badge).join('')}<p style="margin-top:10px">Each tier adds 2 to the rating it belongs to, even past the cap.</p>`; }
+  else o.innerHTML = `<h2>Look</h2>${sw('skin', 'Skin tone', lists.skins)}${sw('top', 'Top', lists.cloth)}${sw('shorts', 'Shorts', lists.cloth)}${sw('shoes', 'Shoes', lists.cloth)}<button id="hb" class="quiet">${f[12] === '1' ? 'Take off headband' : 'Wear headband'}</button>`;
+}
+$('slots').onclick = e => { const i = e.target.closest('button')?.dataset.i; if (i === undefined) return; sel = +i; if (!roster5.slots[sel]) { roster5.slots[sel] = game.NewPlayer(sel * 3 % 8, 0); saveRoster(); tab = 0; } drawLocker(); };
+$('opts').onclick = e => {
+  const t = e.target.closest('button'); if (!t) return; const keep = $('opts').scrollTop;
+  if (t.dataset.a) { roster5.slots[sel] = game.Spend(roster5.slots[sel], +t.dataset.a, +t.dataset.by * (e.shiftKey ? 5 : 1)); saveRoster(); }
+  else if (t.dataset.s) change(t.dataset.s, t.dataset.v);
+  else if (t.id === 'hb') change('band', roster5.slots[sel].split(';')[12] === '1' ? 0 : 1);
+  else if (t.id === 'auto') { roster5.slots[sel] = game.AutoSpend(roster5.slots[sel]); saveRoster(); }
+  else if (t.id === 'mk') { roster5.main = sel; saveRoster(); }
+  else if (t.id === 'del') { if (t.textContent !== 'Press again to delete') { t.textContent = 'Press again to delete'; return; } roster5.slots[sel] = null; if (roster5.main === sel) roster5.main = roster5.slots.findIndex(Boolean); sel = roster5.main; saveRoster(); }
+  drawLocker(); $('opts').scrollTop = keep;
+};
+$('opts').oninput = e => { const t = e.target; if (t.dataset.f) { change(t.dataset.f, t.value); $('v-' + t.dataset.f).textContent = t.value + t.dataset.u; } };
+$('opts').onchange = e => {
+  const t = e.target;
+  if (t.id === 'nm') change('name', t.value.replace(/[;\n]/g, ''));
+  else if (t.id === 'ar' || t.id === 'bt') { roster5.slots[sel] = game.Rebuild(roster5.slots[sel], +$('ar').value, +$('bt').value); saveRoster(); }
+  drawLocker();
+};
+[0, 1, 2, 3].forEach(i => $('t' + i).onclick = () => { tab = i; drawLocker(); });
+$('close').onclick = () => { near = 0.8; aimY = tallness() * 0.9; }; $('full').onclick = () => { near = 0; aimY = 1.02; };
+const tallness = () => +roster5.slots[sel].split(';')[4] / 100, farness = () => 4.2 - 3.3 * near;
+// Drag to spin the player. Scroll to zoom on the spot under the mouse, so it stays there: face, hands or shoes.
+$('view').addEventListener('pointerdown', e => { if (!lockOn) return; spin = e.clientX; turning = false; $('view').setPointerCapture(e.pointerId); });
+$('view').addEventListener('pointermove', e => { if (spin === null) return; turn -= (e.clientX - spin) * 0.01; spin = e.clientX; });
+for (const x of ['pointerup', 'pointercancel']) $('view').addEventListener(x, () => { spin = null; });
+$('view').addEventListener('wheel', e => {
+  if (!lockOn) return; e.preventDefault();
+  const up = (1 - e.clientY / innerHeight * 2) * Math.tan(cam.fov * Math.PI / 360), was = farness();
+  near = Math.max(0, Math.min(1, near - Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY)) * 0.0012));
+  aimY = Math.max(1.02 - 0.94 * near, Math.min(1.02 + (tallness() * 0.93 - 1.02) * near, aimY + up * (was - farness())));
+}, { passive: false }); $('rot').onclick = () => { turning = !turning; };
+$('tolocker').onclick = () => openLocker();
+function openLocker() { lockOn = true; tab = 0; near = 0; aimY = 1.02; sel = roster5.main; $('menu').hidden = true; $('locker').hidden = false; figs.forEach(f => f.g.visible = false); ballMesh.visible = false; drawLocker(); }
+$('lockdone').onclick = () => { lockOn = fresh = false; $('locker').hidden = true; doll?.dispose(); doll = null; dollSpec = ''; ballMesh.visible = true; start(false); };
+function lockCam(now, dt) {
+  const s = roster5.slots[sel]; if (s !== dollSpec) { dollSpec = s; doll?.dispose(); doll = new Figure(JSON.parse(game.Describe(s)).look); }
+  if (turning) turn += dt * 1.4;
+  const x = 0, z = 6, sideways = innerWidth > 1000 ? 0.12 : 0.02; doll.update(game.Pose(s, x, z, 0.35 + turn, now / 1000), 0, false);
+  a.set(x, aimY + 0.43 - 0.37 * near, -(z + farness())); b.set(x + sideways * (1 - 0.8 * near), aimY, -z);
+}
+
 const begin = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true); };
-$('play').onclick = begin; $('again').onclick = begin; $('back').onclick = () => start(false);
+const shoot = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true, true); };
+$('play').onclick = begin; $('again').onclick = () => practice ? shoot() : begin(); $('shoot').onclick = () => shoot(); $('back').onclick = () => start(false);
 try {
-  game = await boot();
+  game = await boot(); lists = JSON.parse(game.Lists()); lessons = JSON.parse(game.Lessons()); loadRoster(store.get('sb-roster', ''));
+  $('welcome').hidden = store.get('sb-taught', false);
   start(new URLSearchParams(location.search).has('play'));
-  $('play').disabled = false; $('play').textContent = 'Play';
+  $('play').disabled = $('shoot').disabled = $('tolocker').disabled = false; $('play').textContent = 'Play';
   window.dh = { game, get state() { return state; }, keys, step };
 } catch (e) { console.error(e); $('play').textContent = 'Could not load the game'; }

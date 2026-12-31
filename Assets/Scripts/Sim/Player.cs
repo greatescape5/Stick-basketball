@@ -16,11 +16,12 @@ namespace DH.Sim
         public bool Sprint, Stance; // RT, LT
         public bool Shoot, Pass, Bounce, Lob; // X, A, B, Y (steal, switch, take charge, block on defense)
         public bool Screen;         // LB
+        public bool Icon;           // RB: hold, then press the receiver's button
     }
 
     public sealed class Stats
     {
-        public int Pts, Fgm, Fga, Twom, Twoa, OReb, DReb, Ast, Stl, Blk, Tov, Dunks, PlusMinus, Highlights;
+        public int Pts, Fgm, Fga, Twom, Twoa, OReb, DReb, Ast, Stl, Blk, Tov, Dunks, PlusMinus, Highlights, Layups, Ankles, Ftm, Fta, Fouls;
         public int Reb => OReb + DReb;
     }
 
@@ -48,7 +49,7 @@ namespace DH.Sim
         // Shooting and finishing
         public float MeterDur = 0.6f, GreenHalf = 0.05f;
         public DunkStyle Dunk;
-        public bool Euro, Oop, HandsUp, Stance, Sprinting, Post;
+        public bool Euro, Oop, HandsUp, Stance, Sprinting, Post, BoxOut;
         public float FollowThrough;
         public Vector3 From, To;
         public float JumpH, Spin;
@@ -59,7 +60,11 @@ namespace DH.Sim
 
         internal bool Released;
         internal float LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
-        internal bool WaitShootUp;
+        internal bool WaitShootUp, WaitPostUp, StickShot;
+        internal float StickDownAt = -9;
+
+        /// <summary>Slot of the opponent this player guards. Swapped when a person switches matchups.</summary>
+        public int Guards;
 
         public Vector3 Forward => M.Dir(Facing);
         public Vector3 RightDir => M.Right(Facing);
@@ -75,6 +80,6 @@ namespace DH.Sim
         public float Meter => Act == Act.Gather && !Released ? T / MeterDur : 0;
         public float Speed => M.Flat(Vel).Length();
 
-        public void Set(Act a, float dur) { Act = a; T = 0; Dur = dur; }
+        public void Set(Act a, float dur) { StickDownAt = -9; Act = a; T = 0; Dur = dur; }
     }
 }

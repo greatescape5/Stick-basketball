@@ -12,11 +12,11 @@ void Check(string name, bool ok, string detail = "")
     if (!ok) failed++;
 }
 
-static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
+static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
 {
     var r = new Rng(seed * 7 + 3);
     Archetype A() => (Archetype)(int)r.Range(0, 7.99f);
-    return new GameConfig { Seed = seed, Difficulty = d, Home = new[] { Build.Create(A()), Build.Create(A()) }, Away = new[] { Build.Create(A()), Build.Create(A()) } };
+    return new GameConfig { Seed = seed, Difficulty = d, Home = Enumerable.Range(0, size).Select(_ => Build.Create(A())).ToArray(), Away = Enumerable.Range(0, size).Select(_ => Build.Create(A())).ToArray() };
 }
 
 // --- ball physics
@@ -76,18 +76,69 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
     Check("a tap is a pump fake", tap.Item2 == Act.PumpFake);
 }
 
+// --- the rest of the controls
+{
+    GameSim Mine()
+    {
+        var g = new GameSim(new GameConfig { Seed = 3 });
+        g.Human[0] = default(PlayerInput);
+        for (int i = 0; i < 6000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0 && !g.NeedsClear && g.Players[0].CanAct); i++) g.Tick();
+        for (int i = 0; i < 3; i++) g.Tick();
+        g.Players[2].Pos = new Vector3(7, 0, 0); g.Players[3].Pos = new Vector3(-7, 0, 0);
+        return g;
+    }
+    var pull = new PlayerInput { Stick = -Vector2.UnitY, StickWorld = Vector2.UnitY };
+    var a = Mine(); var me = a.Players[0];
+    for (int i = 0; i < 120 && a.Ball.State != BallState.Shot; i++) { a.Human[0] = me.Act != Act.Gather || me.Meter < 0.985f ? pull : default; a.Tick(); }
+    Check("holding the stick down shoots and letting go releases", a.Ball.State == BallState.Shot && a.ShotFeedback.StartsWith("GREEN"), a.ShotFeedback);
+    var b = Mine(); var pb = b.Players[0]; bool back = false;
+    for (int i = 0; i < 20; i++) { b.Human[0] = i < 4 ? pull : default; b.Tick(); back |= pb.Act == Act.Dribble && pb.Move == DribbleMove.StepBack; }
+    Check("flicking the stick down is a step-back", back);
+    var c = Mine(); c.Human[0] = new PlayerInput { Icon = true }; c.Tick(); c.Human[0] = new PlayerInput { Icon = true, Pass = true }; c.Tick();
+    Check("icon pass goes to the chosen teammate", c.Ball.State == BallState.Pass && c.Ball.Target == 1);
+    var s = new Seat(0); var d = new GameSim(new GameConfig { Seed = 3 });
+    for (int i = 0; i < 20000 && !(d.Phase == Phase.Live && d.Possession == 1 && d.Holder != null && d.PhaseTime > 0.1f); i++) d.Tick();
+    s.Apply(d, new PlayerInput { Pass = true }); d.Tick(); s.Apply(d, default); d.Tick();
+    bool tapped = s.Current == 1;
+    for (int i = 0; i < 25; i++) { s.Apply(d, new PlayerInput { Pass = true }); d.Tick(); }
+    Check("tap switches player, hold trades matchups", tapped && d.Players[0].Guards == 1 && d.Players[1].Guards == 0);
+}
+
+// --- made players
+{
+    bool legal = true, saved = true;
+    var r = new Rng(9);
+    for (int i = 0; i < 400; i++)
+    {
+        var s = PlayerSpec.New((Archetype)(i % 8), (BodyType)(i / 8 % 2));
+        s.HeightCm = (int)r.Range(100, 300); s.WeightKg = (int)r.Range(20, 300); s.WingspanCm = (int)r.Range(100, 300); s.Shoulders = (int)r.Range(-50, 200);
+        for (int k = 0; k < 16; k++) s.Points[k] = (int)r.Range(-20, 60);
+        s.Name = "a;b\nc" + i;
+        s.Fix();
+        for (int k = 0; k < 16; k++) legal &= s.Rating(k) <= s.Cap(k) && s.Rating(k) >= 20 && s.Rating(k) <= 99;
+        legal &= s.Left >= 0 && s.HeightCm >= s.MinHeight && s.HeightCm <= s.MaxHeight;
+        saved &= PlayerSpec.Decode(s.Encode())?.Encode() == s.Encode();
+    }
+    Check("an illegal player is always pulled back into the rules", legal);
+    Check("players survive saving and loading", saved && Roster.Decode("junk").Count == 1 && PlayerSpec.Decode("1;x") == null);
+    var tall = PlayerSpec.New(Archetype.TwoWay); var small = PlayerSpec.New(Archetype.TwoWay); tall.HeightCm += 12; small.HeightCm -= 12; tall.Fix(); small.Fix();
+    Check("height trades speed for rebounding", tall.Rating(11) > small.Rating(11) && tall.Rating(12) < small.Rating(12));
+    for (int a = 0; a < 8; a++) { var s = PlayerSpec.New((Archetype)a); Console.WriteLine($"      {Build.Labels[a],-14} new {s.Overall}, standard {(int)Build.Create((Archetype)a).R.Overall}, points left {s.Left}"); }
+}
+
 // --- a person mashing every button: nothing may break or stall
 {
     bool ok = true; string why = "";
     for (int s = 0; s < 12 && ok; s++)
     {
-        var g = new GameSim(Cfg(100 + s)); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
+        var cfg = Cfg(100 + s, Difficulty.Pro, 2 + s % 2); if (s % 3 == 2) { cfg.Full = true; cfg.QuarterSeconds = 60; Lineup.Fill(cfg, cfg.Home[0], new Archetype[0], 5); }
+        var g = new GameSim(cfg); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
         for (int i = 0; i < 60 * 60 * 15 && g.Phase != Phase.Over; i++)
         {
             if (i % 9 == 0)
             {
                 var m = new Vector2(r.Range(-1, 1), r.Range(-1.3f, 0.9f)); var st = r.Chance(0.3f) ? new Vector2(r.Range(-1, 1), r.Range(-1, 1)) : Vector2.Zero;
-                inp = new PlayerInput { Move = m, Stick = st, StickWorld = st, Sprint = r.Chance(0.5f), Stance = r.Chance(0.1f), Shoot = r.Chance(0.3f), Pass = r.Chance(0.12f), Bounce = r.Chance(0.06f), Lob = r.Chance(0.12f), Screen = r.Chance(0.05f) };
+                inp = new PlayerInput { Move = m, Stick = st, StickWorld = st, Sprint = r.Chance(0.5f), Stance = r.Chance(0.1f), Shoot = r.Chance(0.3f), Pass = r.Chance(0.12f), Bounce = r.Chance(0.06f), Lob = r.Chance(0.12f), Screen = r.Chance(0.05f), Icon = r.Chance(0.05f) };
             }
             seat.Apply(g, inp); g.Tick();
             foreach (var e in g.Events) if (e.Type == Ev.Score) last = g.Time;
@@ -96,6 +147,214 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
         }
     }
     Check("random button mashing never breaks a game", ok, why);
+}
+
+// --- experience, badges and saving them
+{
+    var s = PlayerSpec.New(Archetype.Slasher);
+    var g = new GameSim(Cfg(4)); while (g.Phase != Phase.Over) g.Tick();
+    var a = s.Progress.Finish(g, g.Players[0]);
+    Check("a game pays experience and goes on the record", a.Xp > 0 && s.Progress.Record[0] + s.Progress.Record[1] == 1 && s.Progress.Record[2] == g.Players[0].Stats.Pts, $"{a.Xp} xp");
+    var up = new Progress { Xp = Progress.Need(1) + Progress.Need(2) + 5 };
+    s.Progress = up; s.Fix();
+    Check("levels add attribute points", up.Level == 3 && up.Into == 5 && s.Left == 2 * Progress.PointsPerLevel, $"level {up.Level}, {s.Left} points");
+    float before = s.ToBuild().R.Three; up.Counts[0] = 150;
+    Check("a silver badge lifts its rating", up.Tier(0) == 2 && s.ToBuild().R.Three == before + 4);
+    Check("progress survives saving, and old saves still load", PlayerSpec.Decode(s.Encode()).Encode() == s.Encode()
+        && PlayerSpec.Decode("1;Old;2;0;193;90;202;50;5;0;1;0;1;" + string.Join(",", s.Points))?.Name == "Old"
+        && Progress.Decode("-5/x,-1/9999999999").Xp == 0);
+    var other = s.Rebuild(Archetype.StretchBig, BodyType.Male);
+    Check("changing archetype keeps level and badges", other.Progress.Level == 3 && other.Progress.Counts[0] == 150 && other.Left == 0);
+    var max = new PlayerSpec { Archetype = Archetype.TwoWay, HeightCm = 198, WeightKg = 98, WingspanCm = 206, Progress = new Progress { Xp = 9999999 } }; max.AutoSpend();
+    Check("a top level player can reach every cap", Enumerable.Range(0, 16).All(i => max.Rating(i) == max.Cap(i)), $"level {max.Progress.Level}, {max.Left} left over");
+}
+
+// --- shootaround
+{
+    var g = new GameSim(new GameConfig { Practice = true, Home = new[] { Build.Create(Archetype.Sharpshooter) }, Away = new Build[0] });
+    var me = g.Players[0]; bool live = true; float idle = 0, worst = 0; var r = new Rng(2);
+    for (int i = 0; i < 60 * 240; i++)
+    {
+        bool mine = g.Holder == me;
+        g.Human[0] = new PlayerInput { Shoot = mine && (me.Act != Act.Gather ? i % 40 == 0 : me.Meter < 0.97f), Move = i % 200 < 60 ? new Vector2(MathF.Sin(i / 200), MathF.Cos(i / 200)) * 0.6f : default };
+        g.Tick(); live &= g.Phase == Phase.Live; idle = mine ? 0 : idle + GameSim.Dt; worst = MathF.Max(worst, idle);
+    }
+    Check("shootaround never stops and the ball always comes back", live && me.Stats.Fgm > 20 && worst < 9, $"{me.Stats.Fgm}/{me.Stats.Fga}, longest wait {worst:0.0} s");
+    Check("shootaround pays a little and stays off the record", new Progress().Practice(me) is { Xp: > 0 and <= 50 });
+}
+
+// --- tutorial: a scripted learner does what each lesson asks
+{
+    string Learn(Build b, bool idle, out float time)
+    {
+        var t = new Tutorial(b); var seat = new Seat(0); var g = t.Game; var took = new float[Tutorial.Lessons.Length]; time = 0; int swaps = 0;
+        for (int i = 0; !t.Finished && time < 900; i++, time += GameSim.Dt)
+        {
+            if (t.Game != g) { g = t.Game; seat = new Seat(0); swaps++; }
+            var me = g.Players[0]; bool mine = g.Holder == me; var inp = new PlayerInput(); took[t.Step] += GameSim.Dt;
+            Vector2 To(Vector3 v) { var d = v - me.Pos; d.Y = 0; return d.Length() < 0.3f ? default : new Vector2(d.X, d.Z) / MathF.Max(1, d.Length()); }
+            if (!idle) switch (t.Step)
+            {
+                case 0: inp.Move = new Vector2(MathF.Sin(time), MathF.Cos(time)); break;
+                case 1: inp.Move = new Vector2(MathF.Sin(time), MathF.Cos(time)); inp.Sprint = true; break;
+                case 2: if (i % 60 < 5) { inp.Stick = new Vector2(1, 0); inp.StickWorld = new Vector2(1, 0); } break;
+                case 3: inp.Move = me.Act == Act.Gather ? default : To(new Vector3(0, 0, 4.5f)); inp.Shoot = mine && (me.Act == Act.Gather ? me.Meter < 0.97f : inp.Move == default && i % 40 < 3); break;
+                case 4: inp.Move = To(mine ? new Vector3(0, 0, 1) : new Vector3(0, 0, 5)); if (mine && i % 30 < 5 && me.Pos.Z < 2.6f) inp.Stick = new Vector2(0, 1); break;
+                case 5: inp.Pass = mine && i % 60 < 5; break;
+                case 6: var o = g.Players[1]; inp.Move = To(o.Pos * 0.85f); inp.Lob = o.Act == Act.Gather && o.Meter > 0.75f || g.Holder == null; inp.Shoot = i % 70 < 4; break;
+                case 7: inp.Move = To(g.Ball.PredictAt(2.6f)); if (g.Ball.State == BallState.Loose && g.Ball.Pos.Y < 3.1f && i % 10 < 5) inp.Stick = new Vector2(0, 1); break;
+            }
+            seat.Apply(g, inp); t.Before(); g.Tick(); t.After();
+        }
+        return $"{(t.Finished ? "done" : "stuck at " + t.Now.Title)}, {swaps} new games, seconds per lesson {string.Join(" ", took.Select(x => $"{x:0}"))}";
+    }
+    var runs = Enumerable.Range(0, 8).Select(a => (Learn(Build.Create((Archetype)a), false, out float s), s)).ToArray();
+    foreach (var r in runs) Console.WriteLine("      " + r.Item1);
+    Check("every archetype can finish the tutorial", runs.All(r => r.Item1.StartsWith("done")));
+    Check("the tutorial waits for someone who does nothing", Learn(Build.Create(Archetype.Slasher), true, out _).StartsWith("stuck at Move"));
+    var skip = new Tutorial(Build.Create(Archetype.Slasher)); for (int i = 0; i < 8; i++) skip.Skip();
+    Check("every lesson can be skipped", skip.Finished);
+}
+
+// --- rebounding: the computer plays slot 0 except on misses, where a person with late, rough timing takes over
+{
+    int misses = 0, near = 0, got = 0, boxed = 0;
+    for (int s = 0; s < 40; s++)
+    {
+        var g = new GameSim(Cfg(s)); var me = g.Players[0]; var r = new Rng(s + 900); bool live = false, close = false, offRim = false; float wait = 0, press = -1; int before = 0; Vector2 err = default;
+        while (g.Phase != Phase.Over && g.Time < 1200)
+        {
+            bool air = g.Phase == Phase.Live && (g.Ball.State == BallState.Shot || g.Ball.State == BallState.Loose && g.Ball.Shooter >= 0);
+            if (air && !live) { live = true; close = offRim = false; wait = 0; press = -1; before = me.Stats.Reb; err = new Vector2(r.Gauss(), r.Gauss()) * 0.7f; }
+            if (!air && live) { live = false; if (g.Ball.State == BallState.Held && (g.Players.Any(p => p.Stats.Reb > 0))) { misses++; if (close) { near++; if (me.Stats.Reb > before) got++; } } }
+            g.Human[0] = null;
+            if (air && me.CanAct | me.Act == Act.Jump)
+            {
+                wait += GameSim.Dt; var to = g.Ball.State == BallState.Shot ? new Vector3(0, 0, 1.4f) : g.Ball.PredictAt(1.5f); var d = new Vector2(to.X - me.Pos.X, to.Z - me.Pos.Z) + err;
+                bool loose = g.Ball.State == BallState.Loose; if (loose && d.Length() < 2.6f) close = true; offRim |= g.Events.Any(e => e.Type is Ev.Rim or Ev.Board);
+                if (press < 0 && (loose || offRim) && g.Ball.Vel.Y < 0.5f && d.Length() < 2.4f) press = wait + 0.12f + MathF.Abs(r.Gauss()) * 0.1f;
+                bool up = press > 0 && wait >= press && wait < press + 0.08f;
+                var i = new PlayerInput { Move = wait < 0.25f || d.Length() < 0.3f ? default : d / MathF.Max(1, d.Length()), Lob = up, Stick = new Vector2(0, up ? 1 : 0) };
+                g.Human[0] = i;
+            }
+            g.Tick();
+        }
+    }
+    // Boxing out: my man starts closer to the ball's side than the drop point, and I hold the button and nothing else.
+    float Gap(bool box)
+    {
+        float sum = 0; var g = new GameSim(new GameConfig { Seed = 3, Home = new[] { Build.Create(Archetype.TwoWay) }, Away = new[] { Build.Create(Archetype.TwoWay) } });
+        while (g.Phase != Phase.Live) g.Tick();
+        for (int n = 0; n < 12; n++)
+        {
+            var me = g.Players[0]; var man = g.Players[1]; me.Pos = new Vector3(0, 0, 4); man.Pos = new Vector3(0.9f, 0, 4.6f); me.Vel = man.Vel = default; g.TossMiss(); g.Ball.Shooter = 1;
+            float least = 9;
+            for (int i = 0; i < 90 && g.Ball.State != BallState.Held; i++) { g.Human[0] = new PlayerInput { Stick = new Vector2(0, box ? -1 : 0) }; g.Human[1] = new PlayerInput { Move = new Vector2(man.Pos.X, man.Pos.Z) * -0.4f }; g.Tick(); least = MathF.Min(least, M.FlatDist(man.Pos, new Vector3(0, 0, 1))); }
+            sum += least / 12;
+        }
+        return sum;
+    }
+    Check("boxing out keeps an opponent off the rim", Gap(true) > Gap(false) + 0.5f, $"they get within {Gap(true):0.0} m, or {Gap(false):0.0} m without it");
+    Check("a person near a miss gets a fair share of the rebounds", got > near * 0.35f, $"{got} of {near} near, {misses} misses");
+}
+
+// --- replays
+{
+    int clips = 0; bool whole = true, moves = true; var names = new HashSet<string>(); int winners = 0, capped = 0;
+    for (int s = 0; s < 6; s++)
+    {
+        var g = new GameSim(Cfg(s)); var reel = new Reel(); var dolls = g.Players.Select(_ => new Ragdoll()).ToArray(); bool Same(float[] f) => f.Length == Reel.Head + Reel.Per * 4;
+        while ((g.Phase != Phase.Over || g.PhaseTime < 4) && g.Time < 1500) { g.Tick(); for (int i = 0; i < 4; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt, g.Turned); reel.Add(g, dolls); }
+        clips += reel.Clips.Count; capped = Math.Max(capped, reel.Clips.Count); if (reel.Clips.Last().Name.StartsWith("Game winner")) winners++;
+        whole &= reel.Last().Frames.Length == Reel.Keep && reel.Clips.All(c => (c.Frames.Length == Reel.Before + Reel.After || c == reel.Clips[0] && c.Frames.Length > Reel.After) && c.Frames.All(Same));
+        foreach (var c in reel.Clips) { names.Add(c.Name.Split(',')[0]); for (int i = 1; i < c.Frames.Length; i++) moves &= MathF.Abs(c.Frames[i][0] - c.Frames[i - 1][0]) < 1.2f && c.Frames[i].All(float.IsFinite); }
+    }
+    Check("every game ends with a clip of the winner", winners == 6, $"{clips} clips in 6 games: {string.Join(", ", names)}");
+    Check("clips are whole, smooth and capped", whole && moves && capped <= Reel.MaxClips);
+}
+if (args.Length > 0 && args[0] == "tutorial") return failed;
+
+// --- 3v3
+{
+    int done = 0, shots = 0, makes = 0, catches = 0, helpers = 0, n = 0; float time = 0; var used = new int[3]; string bad = "";
+    int many = args.Length > 1 ? int.Parse(args[1]) : 24;
+    for (int s = 0; s < many; s++)
+    {
+        var g = new GameSim(Cfg(500 + s, Difficulty.Pro, 3)); float last = 0;
+        while (g.Phase != Phase.Over && g.Time - last < 150)
+        {
+            g.Tick();
+            foreach (var e in g.Events) { if (e.Type == Ev.Score) last = g.Time; if (e.Type == Ev.Catch) catches++; }
+            if (g.Phase == Phase.Live && g.Holder != null) { n++; foreach (var a in g.Players) foreach (var b in g.Players) if (a.Id < b.Id && a.Team == b.Team && a.Team == g.Possession && M.FlatDist(a.Pos, b.Pos) < 1.5f) helpers++; }
+        }
+        if (g.Phase == Phase.Over) done++; else bad += $" {500 + s}:{g.Phase}/{g.Ball.State}";
+        time += g.Time / 60;
+        foreach (var p in g.Players) { shots += p.Stats.Fga; makes += p.Stats.Fgm; used[p.Slot] += p.Stats.Fga; }
+    }
+    Check("every 3v3 game reaches 21", done == many, $"{done}/{many}{bad}, {time / many:0.0} min each");
+    Check("3v3 shooting is believable", 100f * makes / shots is > 40 and < 62, $"{100f * makes / shots:0.0}%, catches {catches / (float)many:0.0} per game, shots by slot {string.Join("/", used)}, teammates bunched {100f * helpers / n:0}% of the time");
+}
+
+// --- balance: run with "balance N" for a table of how often each archetype's team wins
+if (args.Length > 0 && args[0] == "balance")
+{
+    int each = args.Length > 1 ? int.Parse(args[1]) : 300;
+    foreach (int size in new[] { 2, 3, 5 })
+    {
+        var win = new int[8]; var had = new int[8]; var pair = new int[4]; var pairHad = new int[4]; int steals = 0, total = 0; object gate = new object();
+        System.Threading.Tasks.Parallel.For(0, size == 5 ? each / 4 : each, s =>
+        {
+            var r = new Rng(s * 31 + size); var bag = Enumerable.Range(0, 8).OrderBy(_ => r.Next()).ToArray(); var bag2 = Enumerable.Range(0, 8).OrderBy(_ => r.Next()).ToArray();
+            var g = new GameSim(new GameConfig { Seed = s, Full = size == 5, QuarterSeconds = 120, Home = bag.Take(size).Select(a => Build.Create((Archetype)a)).ToArray(), Away = bag2.Take(size).Select(a => Build.Create((Archetype)a)).ToArray() });
+            while (g.Phase != Phase.Over && g.Time < 4000) g.Tick();
+            lock (gate)
+            {
+                total++; steals += g.Players.Sum(p => p.Stats.Stl);
+                foreach (var p in g.Players) { had[(int)p.Build.Archetype]++; if (p.Team == g.Winner) win[(int)p.Build.Archetype]++; }
+                for (int k = 0; k < 2; k++) { int c = (int)Chem.Of(g.Players.Where(p => p.Team == k).Select(p => p.Build.Archetype).ToArray()); for (int i = 0; i < 4; i++) if ((c & 1 << i) != 0) { pairHad[i]++; if (g.Winner == k) pair[i]++; } }
+            }
+        });
+        Console.WriteLine($"{size}v{size}  " + string.Join("  ", Enumerable.Range(0, 8).Select(i => $"{Build.Labels[i]} {100f * win[i] / had[i]:0}%")) + $"  | pairs {string.Join(" ", Enumerable.Range(0, 4).Select(i => $"{100f * pair[i] / Math.Max(1, pairHad[i]):0}%({pairHad[i]})"))} | steals {steals / (float)total:0.0}");
+    }
+    return 0;
+}
+
+// --- chemistry
+{
+    var pairs = Chem.Of(new[] { Archetype.Playmaker, Archetype.HiFlyer, Archetype.Sharpshooter });
+    Check("chemistry pairs are found, and only on one team", pairs == (Chemistry.LobCity | Chemistry.CatchAndShoot) && Chem.Of(new[] { Archetype.Slasher, Archetype.Lockdown }) == Chemistry.None);
+}
+
+// --- 5v5
+{
+    GameSim Five(int s) { var c = new GameConfig { Seed = s, Full = true, QuarterSeconds = 120 }; Lineup.Fill(c, Build.Create((Archetype)(s % 8)), new Archetype[0], 5); return new GameSim(c); }
+    int many = args.Length > 2 ? int.Parse(args[2]) : 16, done = 0, ot = 0, clocks = 0, fouls = 0, jumps = 0, breaks = 0; string bad = ""; float real = 0; var t = new Stats(); int pts = 0; bool sums = true, names = true;
+    for (int s = 0; s < many; s++)
+    {
+        var g = Five(s); float last = 0; var was = g.World(g.Ball.Pos); var at = g.Players.Select(p => g.World(p.Pos)).ToArray(); int inb = 0; float got = -9;
+        names &= g.Players.Select(p => p.Build.Name).Distinct().Count() == 10;
+        while (g.Phase != Phase.Over && g.Time - last < 120 && g.Time < 3600)
+        {
+            g.Tick();
+            foreach (var e in g.Events) { if (e.Type == Ev.Score) { last = g.Time; if (g.Time - got < 6 && e.Power > 1) breaks++; } if (e.Text == "SHOT CLOCK") clocks++; if (e.Type == Ev.Foul) fouls++; if (e.Type == Ev.Steal || e.Type == Ev.Rebound) got = g.Time; }
+            // swapping ends must not be visible from outside
+            var b = g.World(g.Ball.Pos); if ((b - was).Length() > 2.5f) jumps++; was = b;
+            foreach (var p in g.Players) { var w = g.World(p.Pos); if ((w - at[p.Id]).Length() > 0.6f && g.Phase != Phase.FreeThrow) jumps++; at[p.Id] = w; if (float.IsNaN(w.X)) bad += " nan"; }
+            if (g.Inbounder >= 0) inb++;
+        }
+        if (g.Phase == Phase.Over) done++; else bad += $" {s}:{g.Phase}/{g.Ball.State}/q{g.Quarter}/{g.GameClock:0}";
+        if (g.Quarter > 4) ot++;
+        real += g.Time / 60; pts += g.Score[0] + g.Score[1];
+        for (int k = 0; k < 2; k++) sums &= g.Players.Where(p => p.Team == k).Sum(p => p.Stats.Pts) == g.Score[k];
+        foreach (var p in g.Players) { var x = p.Stats; sums &= x.Pts == 2 * x.Fgm + x.Twom + x.Ftm && x.Fgm <= x.Fga && x.Ftm <= x.Fta; t.Fga += x.Fga; t.Fgm += x.Fgm; t.Twoa += x.Twoa; t.Twom += x.Twom; t.Fta += x.Fta; t.Ftm += x.Ftm; t.Tov += x.Tov; t.Ast += x.Ast; t.Stl += x.Stl; t.Dunks += x.Dunks; t.OReb += x.OReb; t.DReb += x.DReb; }
+    }
+    float M_(int v) => v / (float)many;
+    Console.WriteLine($"      5v5, 2 minute quarters: {M_(pts) / 2:0} points a team, {real / many:0.0} real minutes, fg {100f * t.Fgm / t.Fga:0}% of {M_(t.Fga):0}, threes {100f * t.Twom / t.Twoa:0}% of {M_(t.Twoa):0}, free throws {100f * t.Ftm / Math.Max(1, t.Fta):0}% of {M_(t.Fta):0}, fouls {M_(fouls):0.0}, turnovers {M_(t.Tov):0}, steals {M_(t.Stl):0}, assists {M_(t.Ast):0}, dunks {M_(t.Dunks):0}, boards {M_(t.OReb):0}+{M_(t.DReb):0}, quick scores {M_(breaks):0.0}, shot clocks {M_(clocks):0.0}, overtimes {ot}");
+    Check("every 5v5 game finishes", done == many && bad == "", $"{done}/{many}{bad}");
+    Check("5v5 points add up", sums);
+    Check("swapping ends never makes anything jump", jumps == 0, $"{jumps}");
+    Check("no two players share a name", names);
+    Check("5v5 shooting is believable", 100f * t.Fgm / t.Fga is > 38 and < 62 && t.Fta > 0);
 }
 
 // --- whole games between CPU teams

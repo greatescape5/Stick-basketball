@@ -35,3 +35,42 @@ table { width: 100%; border-collapse: collapse; } td, th { text-align: left; pad
 #box td:not(:first-child), #box th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .btns { display: flex; gap: 12px; margin-top: 12px; } .scroll { overflow-x: auto; }
 @media (max-width: 860px), (max-height: 560px) { main { flex-direction: column; justify-content: flex-start; } #keys { display: none; } }
+
+.row > b { font-size: 22px; }
+.row.slide { grid-template-columns: 140px 1fr; } input[type=range] { display: block; margin: 0; width: 100%; height: 26px; accent-color: var(--accent); padding: 0; }
+input[type=text] { font: inherit; color: inherit; height: 46px; width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #232a2d; padding: 0 12px; }
+#binds { columns: 2 300px; column-gap: 28px; margin-bottom: 12px; } #binds div { display: grid; grid-template-columns: 1fr 110px 90px; gap: 6px; align-items: center; break-inside: avoid; padding: 2px 0; }
+#binds button { height: 34px; margin: 0; font-size: 16px; font-weight: 700; background: #2b3337; color: var(--ink); padding: 0 6px; } #binds button.wait { background: var(--accent); color: #14191b; }
+#icons b { position: absolute; transform: translate(-50%, -50%); min-width: 40px; height: 40px; padding: 0 12px; border-radius: 20px; display: grid; place-items: center; background: var(--accent); color: #14191b; font-size: 22px; }
+#live { position: absolute; left: 50%; top: 80px; transform: translateX(-50%); } #live td:not(:first-child), #live th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+#locker { position: fixed; inset: 0; pointer-events: none; } #locker > * { pointer-events: auto; }
+#locker nav { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 4px; padding: 10px 16px; background: var(--panel); } #locker nav button { width: auto; margin: 0; padding: 0 22px; background: none; color: var(--dim); }
+#locker nav button.on { color: #14191b; background: var(--accent); } #locker nav .done { margin-left: auto; color: var(--ink); background: #2b3337; }
+.side { position: absolute; top: 82px; left: 16px; width: 270px; max-height: calc(100dvh - 98px); overflow: auto; padding: 16px; } .side.right { left: auto; right: 16px; width: 370px; }
+.side button.slot { display: block; height: auto; min-height: 58px; text-align: left; background: #232a2d; color: var(--ink); line-height: 1.1; padding: 8px 12px; } .side button.slot small { display: block; color: var(--dim); font-weight: 500; font-size: 16px; } .side button.slot.on { outline: 3px solid var(--accent); outline-offset: -3px; }
+.viewbar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; } .viewbar button { width: auto; margin: 0; background: var(--panel); color: var(--ink); font-size: 18px; white-space: nowrap; }
+.attr { display: grid; grid-template-columns: 100px 40px 1fr 40px 34px; gap: 6px; align-items: center; font-size: 16px; } .attr button { height: 32px; margin: 2px 0; font-size: 20px; padding: 0; background: #2b3337; color: var(--ink); } .attr b { text-align: right; }
+.bar { position: relative; height: 10px; border-radius: 3px; background: #0008; overflow: hidden; } .bar i, .bar u { position: absolute; inset: 0 auto 0 0; } .bar i { background: #ffffff30; } .bar u { background: var(--accent); }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; } .swatches button { width: 40px; height: 40px; margin: 0; border: 2px solid #0006; } .swatches button.on { outline: 3px solid #fff; }
+@media (max-width: 860px) { .side { width: 44vw; } .side.right { width: 50vw; } }
+.side .row { margin-bottom: 6px; } #settings .panel { padding-block: 14px; } #settings h1 { font-size: 32px; } #settings p { margin-bottom: 8px; } #settings .row { margin-bottom: 4px; }
+#pmenu { position: absolute; top: 46%; left: 50%; transform: translateX(-50%); width: 240px; pointer-events: auto; }
+.xp { position: relative; height: 12px; border-radius: 4px; background: #0008; overflow: hidden; margin: 6px 0 12px; } .xp u { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.badge { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 16px; border-bottom: 1px solid var(--line); } .badge span { color: var(--dim); }
+#gain { margin-top: 12px; } #gain .badges { columns: 2 300px; column-gap: 28px; } #gain .badge { break-inside: avoid; } .new { color: var(--accent); font-weight: 700; }
+#slots table { font-size: 16px; }
+.alone .away { display: none; } #bug.alone .mid { font-size: 16px; }
+#menu h1 { font-size: 36px; } #menu .row { margin-bottom: 7px; } #menu select { height: 40px; } #rules { margin-bottom: 10px; font-size: 16px; line-height: 1.3; min-height: 63px; }
+.mid { white-space: pre; } #over .panel { max-height: calc(100dvh - 32px); overflow: auto; }
+#box.tight td, #box.tight th { padding-block: 1px; font-size: 15px; }
+#chem { margin: 0 0 4px; font-size: 16px; }
+#lesson { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: 560px; max-width: calc(100% - 28px); padding: 12px 20px 14px; text-align: center; }
+#lesson small { display: block; color: var(--dim); font-size: 15px; } #lesson b { font-size: 28px; font-weight: 800; line-height: 1.1; } #lesson p { margin: 2px 0 8px; color: var(--ink); font-size: 19px; line-height: 1.25; } #lesson p kbd { font: inherit; font-weight: 700; color: var(--accent); }
+#lesson div { display: flex; gap: 8px; justify-content: center; } #lesson i { width: 34px; height: 8px; border-radius: 4px; background: #ffffff26; } #lesson i.on { background: var(--accent); }
+.teach #bug, .teach #keys { display: none; } .teach #say { top: 158px; } .teach #call { top: 30%; } 
+#welcome button { margin-top: 8px; } .after { margin: 14px 0 0; }
+#tape { position: fixed; inset: 0; cursor: grab; touch-action: none; } #tape:active { cursor: grabbing; }
+#tape .panel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: 820px; max-width: calc(100% - 28px); padding: 12px 18px; cursor: default; } #tape.bare .panel { display: none; } #tape.bare { cursor: none; }
+#tape .btns { margin-top: 6px; gap: 8px; } #tape .btns > * { margin: 0; height: 42px; font-size: 18px; } #tapename { font-size: 22px; font-weight: 800; } #ttip { margin: 8px 0 0; font-size: 16px; }
+#clips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; } #clips button { width: auto; height: 36px; margin: 0; font-size: 17px; }
+body:has(#locker:not([hidden])) #view { cursor: grab; touch-action: none; }
