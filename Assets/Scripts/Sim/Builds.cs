@@ -30,17 +30,17 @@ namespace DH.Sim
             switch (a)
             {
                 case Archetype.Playmaker:
-                    return Make(a, "Dex", 1.85f, 82, 1.93f, 0x6E4630, 0xF2F2EE, 0x23262B, 0xE8E8E8, true,
-                        80, 45, 76, 74, 92, 93, 70, 35, 72, 30, 30, 42, 88, 66, 45, 86);
+                    return Make(a, "Dex", 1.90f, 84, 2.00f, 0x6E4630, 0xF2F2EE, 0x23262B, 0xE8E8E8, true,
+                        86, 48, 80, 78, 92, 93, 78, 48, 80, 38, 38, 54, 90, 70, 56, 88);
                 case Archetype.Sharpshooter:
                     return Make(a, "Cole", 1.93f, 88, 1.98f, 0xDDB794, 0x2F4A3A, 0x1C1E22, 0xFFFFFF, false,
                         66, 48, 91, 94, 74, 70, 60, 40, 52, 34, 32, 46, 76, 62, 46, 78);
                 case Archetype.Slasher:
                     return Make(a, "Rico", 1.93f, 90, 2.02f, 0x8F6443, 0x8C2F39, 0x202226, 0x202226, true,
-                        92, 84, 66, 52, 84, 68, 64, 44, 60, 42, 44, 50, 88, 82, 62, 84);
+                        92, 84, 70, 55, 84, 68, 68, 46, 60, 42, 44, 50, 88, 82, 62, 84);
                 case Archetype.HiFlyer:
                     return Make(a, "Sky", 1.98f, 92, 2.09f, 0x4A2C20, 0xE9E4D4, 0x6B1F2A, 0xF4F4F4, false,
-                        84, 96, 62, 50, 70, 58, 62, 46, 58, 64, 60, 62, 88, 96, 56, 82);
+                        84, 96, 64, 52, 70, 58, 65, 48, 58, 64, 60, 62, 88, 96, 56, 82);
                 case Archetype.Lockdown:
                     return Make(a, "Trey", 1.96f, 95, 2.10f, 0x5C3A28, 0x3B3F46, 0x101214, 0xD8D8D8, true,
                         64, 60, 58, 54, 66, 60, 94, 72, 92, 66, 46, 60, 84, 76, 70, 90);
@@ -49,7 +49,7 @@ namespace DH.Sim
                         66, 80, 42, 28, 38, 46, 48, 90, 40, 90, 93, 95, 58, 76, 93, 74);
                 case Archetype.StretchBig:
                     return Make(a, "Lars", 2.10f, 110, 2.17f, 0xEDD0B6, 0xD9D2C0, 0x2A2D33, 0xFFFFFF, false,
-                        70, 66, 82, 86, 44, 58, 46, 72, 38, 70, 62, 78, 56, 60, 82, 72);
+                        70, 62, 74, 75, 44, 58, 42, 66, 38, 64, 60, 72, 56, 60, 82, 72);
                 default:
                     return Make(a, "Jay", 1.98f, 98, 2.06f, 0xA0724D, 0x2B2D31, 0x8A8D93, 0xECECEC, true,
                         74, 72, 73, 71, 72, 70, 76, 68, 70, 62, 58, 68, 78, 74, 70, 82);

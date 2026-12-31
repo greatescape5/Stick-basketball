@@ -60,6 +60,8 @@ public static partial class Bridge
     static void Look(StringBuilder s, Build b, int team) => s.Append(CultureInfo.InvariantCulture,
         $"{{\"name\":\"{b.Name}\",\"label\":\"{b.Label}\",\"team\":{team},\"h\":{b.Height},\"w\":{b.Weight},\"ovr\":{(int)b.R.Overall},\"skin\":{b.Skin},\"top\":{b.Top},\"shorts\":{b.Shorts},\"shoes\":{b.Shoes},\"band\":{(b.Headband ? 1 : 0)}}}");
 
+    [JSExport] internal static string Chemistry(string team) => Chem.Describe(team.Split(',').Select(a => (Archetype)int.Parse(a)).ToArray());
+
     // ---- Locker
 
     [JSExport] internal static string LoadRoster(string text) => Roster.Decode(text).Encode();

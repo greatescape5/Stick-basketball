@@ -227,7 +227,7 @@ namespace DH.Sim
         {
             if (NeedsClear) return false;
             Player t = null;
-            float d = 6.5f;
+            float d = Has(p.Team, Chemistry.LobCity) ? 7.5f : 6.5f;
             foreach (Player o in Players)
             {
                 float od = Court.DistToRim(o.Pos);
@@ -530,10 +530,10 @@ namespace DH.Sim
             Ratings r = p.Build.R;
             if (d != null && d.Act == Act.Jump && fouler == null)
             {
-                float block = M.Clamp(0.28f + (d.Build.R.Interior + d.Build.R.Block - r.Dunk - r.Strength) / 260f, 0.06f, 0.5f);
+                float block = M.Clamp(0.28f + (d.Build.R.Interior + d.Build.R.Block - r.Dunk - r.Strength) / 260f + (Has(d.Team, Chemistry.Wall) ? 0.05f : 0), 0.06f, 0.5f);
                 if (Rng.Chance(block)) { Ball.Pos = Court.Rim + Approach(p) * 0.5f; Blocked(d, p); Drop(p); return; }
             }
-            if (Rng.Chance(p.Oop ? 0.1f : 0.035f))
+            if (Rng.Chance(!p.Oop ? 0.035f : Has(p.Team, Chemistry.LobCity) ? 0.03f : 0.1f))
             {
                 Ball.Pos = Court.Rim + Approach(p) * 0.3f + new Vector3(0, 0.15f, 0);
                 Missed();

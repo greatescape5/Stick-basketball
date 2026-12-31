@@ -38,6 +38,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Body tradeoffs, attribute points and caps for made players | `Roster.cs` |
 | Experience, levels and badges | `Progress.cs` |
 | 5v5 clocks, fouls and free throws | `GameSim.Full.cs` |
+| Team chemistry | `Chemistry.cs` |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 
 After a change, run the checks. They play 60 CPU games of 2v2 24 of 3v3 and 16 of 5v5, and print a box score per build:
@@ -46,6 +47,8 @@ After a change, run the checks. They play 60 CPU games of 2v2 24 of 3v3 and 16 o
 dotnet run -c Release --project Tests
 dotnet build Tests/UnityCheck
 ```
+
+To see how often each archetype's team wins, run `dotnet run -c Release --project Tests balance 1600`.
 
 ## What is saved
 

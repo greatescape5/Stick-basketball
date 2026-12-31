@@ -136,7 +136,11 @@ namespace DH.Game
             if (size == 5) minutes = Mathf.Clamp(minutes + ui.Stepper(Next(), "Quarters", minutes + " minutes"), 2, 10);
             level = Wrap(level, ui.Stepper(Next(), "CPU level", Levels[level]), 3);
             y = top + 60;
-            if (ui.Button(new Rect(120, y + 520, 560, 80), "PLAY", true, 40)) { NewGame(true); return; }
+            System.Collections.Generic.List<Archetype> team = new System.Collections.Generic.List<Archetype> { me.Archetype, (Archetype)mate };
+            if (size > 2) team.Add((Archetype)mate2);
+            string chem = Chem.Describe(team);
+            ui.Text(new Rect(136, top + 497 + 60, 530, 24), "Chemistry: " + (chem == "" ? "none" : chem), 21, Ui.Dim);
+            if (ui.Button(new Rect(120, y + 527, 560, 74), "PLAY", true, 40)) { NewGame(true); return; }
             if (ui.Button(new Rect(120, y + 612, 560, 56), "Shootaround")) { NewGame(true, true); return; }
             if (ui.Button(new Rect(120, y + 678, 274, 56), "Locker")) { OpenLocker(); return; }
             if (ui.Button(new Rect(406, y + 678, 274, 56), "Settings")) { OpenSettings(); return; }

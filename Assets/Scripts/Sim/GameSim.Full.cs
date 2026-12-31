@@ -123,10 +123,10 @@ namespace DH.Sim
             PhaseTime = 0;
             NeedsClear = false;
             ShotClock = ShotClockFull;
+            MatchUp();
             Player by = null, to = null;
             foreach (Player p in Players)
             {
-                p.Guards = p.Slot;
                 if (p.Team != team || Human[p.Id].HasValue) continue;
                 if (by == null || M.FlatDist(p.Pos, InboundSpot) < M.FlatDist(by.Pos, InboundSpot)) by = p;
             }

@@ -204,6 +204,36 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     Check("3v3 shooting is believable", 100f * makes / shots is > 40 and < 62, $"{100f * makes / shots:0.0}%, catches {catches / (float)many:0.0} per game, shots by slot {string.Join("/", used)}, teammates bunched {100f * helpers / n:0}% of the time");
 }
 
+// --- balance: run with "balance N" for a table of how often each archetype's team wins
+if (args.Length > 0 && args[0] == "balance")
+{
+    int each = args.Length > 1 ? int.Parse(args[1]) : 300;
+    foreach (int size in new[] { 2, 3, 5 })
+    {
+        var win = new int[8]; var had = new int[8]; var pair = new int[4]; var pairHad = new int[4]; int steals = 0, total = 0; object gate = new object();
+        System.Threading.Tasks.Parallel.For(0, size == 5 ? each / 4 : each, s =>
+        {
+            var r = new Rng(s * 31 + size); var bag = Enumerable.Range(0, 8).OrderBy(_ => r.Next()).ToArray(); var bag2 = Enumerable.Range(0, 8).OrderBy(_ => r.Next()).ToArray();
+            var g = new GameSim(new GameConfig { Seed = s, Full = size == 5, QuarterSeconds = 120, Home = bag.Take(size).Select(a => Build.Create((Archetype)a)).ToArray(), Away = bag2.Take(size).Select(a => Build.Create((Archetype)a)).ToArray() });
+            while (g.Phase != Phase.Over && g.Time < 4000) g.Tick();
+            lock (gate)
+            {
+                total++; steals += g.Players.Sum(p => p.Stats.Stl);
+                foreach (var p in g.Players) { had[(int)p.Build.Archetype]++; if (p.Team == g.Winner) win[(int)p.Build.Archetype]++; }
+                for (int k = 0; k < 2; k++) { int c = (int)Chem.Of(g.Players.Where(p => p.Team == k).Select(p => p.Build.Archetype).ToArray()); for (int i = 0; i < 4; i++) if ((c & 1 << i) != 0) { pairHad[i]++; if (g.Winner == k) pair[i]++; } }
+            }
+        });
+        Console.WriteLine($"{size}v{size}  " + string.Join("  ", Enumerable.Range(0, 8).Select(i => $"{Build.Labels[i]} {100f * win[i] / had[i]:0}%")) + $"  | pairs {string.Join(" ", Enumerable.Range(0, 4).Select(i => $"{100f * pair[i] / Math.Max(1, pairHad[i]):0}%({pairHad[i]})"))} | steals {steals / (float)total:0.0}");
+    }
+    return 0;
+}
+
+// --- chemistry
+{
+    var pairs = Chem.Of(new[] { Archetype.Playmaker, Archetype.HiFlyer, Archetype.Sharpshooter });
+    Check("chemistry pairs are found, and only on one team", pairs == (Chemistry.LobCity | Chemistry.CatchAndShoot) && Chem.Of(new[] { Archetype.Slasher, Archetype.Lockdown }) == Chemistry.None);
+}
+
 // --- 5v5
 {
     GameSim Five(int s) { var c = new GameConfig { Seed = s, Full = true, QuarterSeconds = 120 }; Lineup.Fill(c, Build.Create((Archetype)(s % 8)), new Archetype[0], 5); return new GameSim(c); }

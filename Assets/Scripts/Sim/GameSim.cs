@@ -58,6 +58,8 @@ namespace DH.Sim
         public int Winner => Phase == Phase.Over ? (Score[0] > Score[1] ? 0 : 1) : -1;
 
         readonly Cpu cpu;
+        readonly Chemistry[] chem = new Chemistry[2];
+        bool Has(int team, Chemistry c) => (chem[team] & c) != 0;
         internal float PossessionStart;
         internal Player PendingSwap;
         internal int ScreenFor = -1, CallFor = -1;
@@ -78,6 +80,7 @@ namespace DH.Sim
             for (int i = 0; i < all; i++)
                 Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
             cpu = new Cpu(this);
+            for (int t = 0; t < 2; t++) chem[t] = Chem.Of(Array.ConvertAll(t == 0 ? config.Home : config.Away, b => b.Archetype));
             if (config.Full) Ball.MaxZ = Court.Length - Court.FenceBackZ;
             GameClock = config.QuarterSeconds;
             Ball.Pos = new Vector3(0, 1, 8);
@@ -107,6 +110,20 @@ namespace DH.Sim
             foreach (Player o in Players)
                 if (o.Team == p.Team && o != p && index-- == 0) return o;
             return null;
+        }
+
+        /// <summary>Tallest guards tallest, and so on down.</summary>
+        void MatchUp()
+        {
+            foreach (Player p in Players)
+                foreach (Player o in Players) if (o.Team != p.Team && SizeRank(o) == SizeRank(p)) p.Guards = o.Slot;
+        }
+
+        int SizeRank(Player p)
+        {
+            int n = 0;
+            foreach (Player o in Players) if (o.Team == p.Team && (o.Build.Height > p.Build.Height || o.Build.Height == p.Build.Height && o.Slot < p.Slot)) n++;
+            return n;
         }
 
         /// <summary>Trade defensive assignments with the nearest teammate.</summary>
@@ -182,7 +199,7 @@ namespace DH.Sim
             NeedsClear = false;
             checkBall = false;
             checker = -1;
-            foreach (Player p in Players) p.Guards = p.Slot;
+            MatchUp();
             foreach (Player p in Players)
                 if (p.Team == team && (checker < 0 || Human[p.Id].HasValue && !Human[checker].HasValue ||
                     !Human[checker].HasValue && p.Build.R.Handles > Players[checker].Build.R.Handles)) checker = p.Id;
@@ -428,6 +445,7 @@ namespace DH.Sim
                 Ball.Rolled |= 1 << o.Id;
                 float p = 0.16f + o.Build.R.Steal / 99f * 0.34f + (o.HandsUp || o.Act == Act.Jump ? 0.15f : 0) - Players[Ball.Passer].Build.R.Passing / 99f * 0.16f;
                 if (Ball.Age < 0.08f) p *= 0.4f;
+                if (Config.Full) p *= 0.7f;   // more passes and more bodies than on the half court
                 if (!Rng.Chance(p)) continue;
                 if (Rng.Chance(0.6f)) { Secure(o); return; }
                 Ball.LastTouch = Ball.Passer;
@@ -541,7 +559,8 @@ namespace DH.Sim
         public float GreenWindow(Player p, float contest)
         {
             float far = M.Clamp01((Court.DistToRim(p.Pos) - 7.4f) / 3f);
-            return M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) * (1 - 0.55f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1);
+            return M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) * (1 - 0.55f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1)
+                * (Has(p.Team, Chemistry.CatchAndShoot) && assistTo == p.Id && assistFrom >= 0 && p.DribblesSinceCatch < 2 ? 1.2f : 1);
         }
 
         /// <summary>Chance that a shot outside the green window still falls.</summary>
@@ -555,7 +574,8 @@ namespace DH.Sim
         }
 
         public float FinishChance(Player p, float contest) =>
-            M.Lerp(0.55f, 0.90f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 - (p.Euro ? 0.42f : 0.62f) * contest);
+            M.Lerp(0.55f, 0.90f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 - (p.Euro ? 0.42f : 0.62f) * contest * (Has(p.Team, Chemistry.Spacing) ? 0.85f : 1))
+            * (contest > 0.2f && Has(1 - p.Team, Chemistry.Wall) ? 0.93f : 1);
 
         public float DunkRange(Player p) => M.Lerp(1.9f, 4.1f, (p.Build.R.Dunk + p.Build.R.Vertical) / 198f);
 

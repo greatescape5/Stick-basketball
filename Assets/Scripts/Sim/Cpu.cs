@@ -366,18 +366,18 @@ namespace DH.Sim
             if (!on && h != null) at += M.Norm(M.Flat(h.Pos - at), Vector3.Zero) * 0.5f;
 
             // Fall back and pick the ball up near half court, unless the game is slipping away.
-            if (g.Config.Full && b.Seen.Z > 11 && !Press(p)) at = new Vector3(b.Seen.X * 0.6f, 0, on ? 9.5f : 6);
+            if (g.Config.Full && b.Seen.Z > 11 && !Press(p)) at = new Vector3(b.Seen.X * 0.6f, 0, on ? 8.5f : 4.5f);
 
             // Help: the ball handler has beaten their own defender.
             bool help = false;
-            if (!on && h != null && Court.DistToRim(h.Pos) < 5.5f)
+            if (!on && h != null && Court.DistToRim(h.Pos) < (g.Config.Full ? 7.5f : 5.5f))
             {
                 Player first = null;
                 foreach (Player o in g.Players) if (o.Team == p.Team && o.Guards == h.Slot) first = o;
                 bool nearest = true;   // one helper is enough; everyone else stays home
                 foreach (Player o in g.Players)
                     if (o.Team == p.Team && o != p && o != first && o.OnFeet && Court.DistToRim(o.Pos) < Court.DistToRim(p.Pos)) nearest = false;
-                if (nearest && (first == null || !first.OnFeet || Court.DistToRim(first.Pos) > Court.DistToRim(h.Pos) + 0.2f))
+                if (nearest && (g.Config.Full && h.Speed > 3 && g.OpenLane(h) || first == null || !first.OnFeet || Court.DistToRim(first.Pos) > Court.DistToRim(h.Pos) + 0.2f))
                 {
                     help = true;
                     at = M.Norm(M.Flat(h.Pos), Vector3.UnitZ) * 1.15f;
@@ -407,7 +407,7 @@ namespace DH.Sim
             if (b.JumpAt > 0 && g.Time >= b.JumpAt) { b.JumpAt = -1; i.Lob = !p.Prev.Lob; return; }
 
             // Pick a moment to reach, or plant for a charge when a driver is coming straight on.
-            if (dist < 1.25f && !rising && g.Time > b.NextSteal)
+            if ((on || help) && dist < 1.25f && !rising && g.Time > b.NextSteal)
             {
                 b.NextSteal = g.Time + g.Rng.Range(0.9f, 2.6f) / nerve;
                 if (g.Rng.Chance(0.25f + p.Build.R.Steal / 200f)) i.Shoot = !p.Prev.Shoot;

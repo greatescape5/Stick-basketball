@@ -47,12 +47,21 @@ function help() {
 help();
 $('mate').innerHTML = $('mate2').innerHTML = LABELS.map((l, i) => `<option value="${i}">${l}</option>`).join('');
 $('mate').value = 6; $('mate2').value = 4;
+let roster5 = null;
 $('mode').value = [2, 3, 5].includes(store.get('sb-mode', 2)) ? store.get('sb-mode', 2) : 2;
 const showMates = () => {
   const m = $('mode').value; $('row2').hidden = m === '2'; $('rowq').hidden = m !== '5';
   $('rules').textContent = m === '5' ? 'Full court, four quarters, 2s and 3s. 24-second shot clock, fouls and free throws.' : 'Half court, first to 21. Threes count 2, everything else counts 1. Take the ball back past the arc after every change of possession.';
-}; showMates();
+  chem();
+};
+/** Bonuses the chosen team gets. Random fill-ins can add more. */
+function chem() {
+  if (!roster5?.slots.length) return; const n = $('mode').value === '2' ? 1 : 2, c = game.Chemistry([roster5.slots[roster5.main].split(';')[2], $('mate').value, $('mate2').value].slice(0, n + 1).join());
+  $('chem').textContent = `Chemistry: ${c ? c.toLowerCase() : 'none'}`;
+}
+$('mate').onchange = $('mate2').onchange = chem;
 $('mode').onchange = () => { store.set('sb-mode', +$('mode').value); showMates(); };
+showMates();
 
 let waiting = null;
 function drawBinds() {
@@ -440,11 +449,12 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // ------------------------------------------------------------------ Locker
-let roster5 = { main: 0, slots: [] }, lockOn = false, tab = 0, sel = 0, doll = null, dollSpec = '', zoomIn = false, turning = false, turn = 0, lists;
+roster5 = { main: 0, slots: [] };
+let lockOn = false, tab = 0, sel = 0, doll = null, dollSpec = '', zoomIn = false, turning = false, turn = 0, lists;
 const F = { name: 1, arch: 2, body: 3, h: 4, w: 5, ws: 6, sh: 7, skin: 8, top: 9, shorts: 10, shoes: 11, band: 12 };
 function loadRoster(text) { const l = game.LoadRoster(text).split('\n'); roster5 = { main: +l[0], slots: l.slice(1).map(x => x === '-' ? null : x) }; }
 function saveRoster() { loadRoster([roster5.main, ...roster5.slots.map(x => x ?? '-')].join('\n')); store.set('sb-roster', [roster5.main, ...roster5.slots.map(x => x ?? '-')].join('\n')); who(); }
-function who() { const f = roster5.slots[roster5.main].split(';'); $('who').textContent = `${f[1]}, ${LABELS[f[2]]}`; }
+function who() { chem(); const f = roster5.slots[roster5.main].split(';'); $('who').textContent = `${f[1]}, ${LABELS[f[2]]}`; }
 function change(field, value) { const f = roster5.slots[sel].split(';'); f[F[field]] = value; roster5.slots[sel] = game.Fix(f.join(';')); saveRoster(); }
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 function drawLocker(keepOpts) {
