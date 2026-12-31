@@ -101,6 +101,36 @@ namespace DH.Game
         public static bool Back => Hit(Keyboard.current?.escapeKey) || Hit(Gamepad.current?.buttonEast);
         public static int TabStep => (Hit(Gamepad.current?.rightShoulder) ? 1 : 0) - (Hit(Gamepad.current?.leftShoulder) ? 1 : 0);
 
+        // ------------------------------------------------------------ the replay camera
+
+        /// <summary>How far to turn the free camera this frame, in radians: drag with the mouse, or the right stick.</summary>
+        public static Vector2 Look(bool overPanel)
+        {
+            Vector2 v = Vector2.zero;
+            Mouse m = Mouse.current;
+            if (m != null && m.leftButton.wasPressedThisFrame) dragging = !overPanel;
+            if (m != null && dragging && m.leftButton.isPressed) { Vector2 d = m.delta.ReadValue(); v += new Vector2(-d.x, -d.y) * 0.006f; }
+            if (Gamepad.current != null) { Vector2 s = Gamepad.current.rightStick.ReadValue(); v += new Vector2(-s.x * 2, -s.y * 1.5f) * Time.deltaTime; }
+            return v;
+        }
+
+        static bool dragging;
+
+        public static Vector2 Push()
+        {
+            Keyboard k = Keyboard.current;
+            return k == null ? Vector2.zero : new Vector2(On(k[Key.D]) - On(k[Key.A]), On(k[Key.W]) - On(k[Key.S]));
+        }
+
+        public static float Zoom(float dt)
+        {
+            float z = Mouse.current != null ? -Mathf.Clamp(Mouse.current.scroll.ReadValue().y, -1, 1) * 0.12f : 0;
+            Gamepad g = Gamepad.current;
+            return g == null ? z : z + (g[GamepadButton.LeftTrigger].ReadValue() - g[GamepadButton.RightTrigger].ReadValue()) * dt * 1.5f;
+        }
+
+        public static bool HidePressed => Hit(Keyboard.current?[Key.H]) || Hit(Gamepad.current?[GamepadButton.North]);
+
         /// <summary>One step in a direction, repeating while it is held. Down is positive.</summary>
         public static Vector2Int Nav()
         {

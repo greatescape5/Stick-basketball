@@ -10,7 +10,7 @@ namespace DH.Game
     /// </summary>
     public sealed partial class Match : MonoBehaviour
     {
-        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome }
+        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome, Replay }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -85,6 +85,8 @@ namespace DH.Game
         void Load(GameSim game)
         {
             g = game;
+            reel = new Reel();
+            dolls.Clear();
             court.Full(g.Config.Full);
             seat = new Seat(0);
             foreach (Figure f in figures) f.Dispose();
@@ -92,7 +94,7 @@ namespace DH.Game
             players = new GameObject("Players").transform;
             players.SetParent(transform, false);
             figures.Clear();
-            foreach (Player p in g.Players) { Figure f = new Figure(p, players); f.Step(g); figures.Add(f); }
+            foreach (Player p in g.Players) { Figure f = new Figure(p, players); f.Step(g); figures.Add(f); dolls.Add(f.Doll); }
             ballWas = ballNow = Kit.U(g.World(g.Ball.Pos));
             court.Score(0, 0);
             acc = 0; overAt = -1; callAt = -9;
@@ -149,11 +151,15 @@ namespace DH.Game
             }
             if (rumbleUntil > 0 && Time.time > rumbleUntil) { rumbleUntil = 0; Controls.Rumble(0, 0); }
 
-            float t = acc / GameSim.Dt;
-            for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current);
-            Vector3 roll = ballNow - ballWas;
-            ball.position = Vector3.Lerp(ballWas, ballNow, t);
-            ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
+            if (screen == Screen_.Replay) PlayReplay(dt);
+            else
+            {
+                float t = acc / GameSim.Dt;
+                for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current);
+                Vector3 roll = ballNow - ballWas;
+                ball.position = Vector3.Lerp(ballWas, ballNow, t);
+                ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
+            }
             court.Draw(dt);
             System.Numerics.Vector3? spot = tutorial != null ? tutorial.Mark : null;
             mark.gameObject.SetActive(spot.HasValue);
@@ -170,6 +176,7 @@ namespace DH.Game
             g.Tick();
             if (tutorial != null) tutorial.After();
             foreach (Figure f in figures) f.Step(g);
+            if (!demo) reel.Add(g, dolls);
             ballWas = ballNow;
             ballNow = Kit.U(g.World(g.Ball.Pos));
             foreach (SimEvent e in g.Events)
@@ -192,7 +199,9 @@ namespace DH.Game
         {
             Vector3 b = ball.position, at, to;
             bool locker = screen == Screen_.Locker;
+            bool replay = screen == Screen_.Replay;
             if (locker) LockerView(out at, out to);
+            else if (replay) ReplayView(out at, out to);
             else if (!behind && g.Config.Full)
             {
                 float z = Mathf.Clamp(b.z, 2.5f, Court.Length - 2.5f);
@@ -214,12 +223,12 @@ namespace DH.Game
                 at = Kit.U(g.World(Kit.S(new Vector3(p.x, 0, p.z) + d * 5.2f + Vector3.up * 3.1f)));
                 to = Kit.U(g.World(Kit.S(new Vector3(p.x * keep, 1.7f, p.z * keep))));
             }
-            if (!locker)
+            if (!locker && !replay)
             {
                 Vector3 off = at - to;
                 at = to + new Vector3(off.x, off.y * high, off.z) * zoom;
             }
-            float s = 1 - Mathf.Exp(-dt * (locker ? 7 : behind ? 5 : 2.6f));
+            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : behind ? 5 : 2.6f));
             shake *= Mathf.Exp(-dt * 7);
             cam.transform.position = Vector3.Lerp(cam.transform.position, at, s);
             look = Vector3.Lerp(look, to, s);

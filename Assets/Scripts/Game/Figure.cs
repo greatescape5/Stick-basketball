@@ -27,6 +27,7 @@ namespace DH.Game
         readonly float k;
         float yaw, yawWas;
 
+        public Ragdoll Doll => doll;
         public Vector3 HeadAt => at[J.Head];
         public Vector3 HipsAt => at[J.Pelvis];
 
@@ -97,6 +98,23 @@ namespace DH.Game
             Body.Solve(player, new Ball { State = BallState.Loose }, time, idle);
             for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(idle[i]);
             yaw = yawWas = player.Facing * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Stand between two recorded frames, for replays. k is where this player's numbers start.</summary>
+        public void Show(float[] a, float[] b, int k, float t)
+        {
+            Vector3 V(float[] f, int i) => new Vector3(f[i], f[i + 1], f[i + 2]);
+            for (int i = 0; i < J.Count; i++) { was[i] = V(a, k + 2 + i * 3); now[i] = V(b, k + 2 + i * 3); }
+            yawWas = a[k] * Mathf.Rad2Deg;
+            yaw = b[k] * Mathf.Rad2Deg;
+            Draw(t, false);
+        }
+
+        /// <summary>Back to where the game left this player.</summary>
+        public void Restore(GameSim g)
+        {
+            for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(g.World(doll.Pos[i]));
+            yaw = yawWas = g.WorldFacing(player) * Mathf.Rad2Deg;
         }
 
         /// <summary>Unity does not free meshes and materials made in code along with their object.</summary>

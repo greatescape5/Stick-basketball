@@ -18,7 +18,7 @@ namespace UnityEngine.InputSystem
 {
     using Controls;
     using LowLevel;
-    public enum Key { None, Space, Enter, Tab, A, C, D, E, F, P, Q, R, S, V, W, LeftShift, LeftArrow, RightArrow, UpArrow, DownArrow, Backspace }
+    public enum Key { None, Space, Enter, Tab, A, C, D, E, F, H, P, Q, R, S, V, W, LeftShift, LeftArrow, RightArrow, UpArrow, DownArrow, Backspace }
     public class Keyboard
     {
         public static Keyboard current;
@@ -31,7 +31,7 @@ namespace UnityEngine.InputSystem
     public class Mouse
     {
         public static Mouse current;
-        public StickControl position;
+        public StickControl position, delta, scroll;
         public ButtonControl leftButton;
     }
     public class Gamepad

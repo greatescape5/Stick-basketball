@@ -12,6 +12,7 @@ public static partial class Bridge
     static GameSim g = null!;
     static Seat seat = null!;
     static Tutorial? tutorial;
+    static Reel reel = new();
     static Ragdoll[] dolls = null!;
     static readonly StringBuilder log = new();
 
@@ -31,6 +32,7 @@ public static partial class Bridge
     static string Load(GameSim game)
     {
         g = game;
+        reel = new Reel();
         seat = new Seat(0);
         dolls = new Ragdoll[g.Players.Length];
         for (int i = 0; i < dolls.Length; i++) dolls[i] = new Ragdoll();
@@ -155,6 +157,7 @@ public static partial class Bridge
         g.Tick();
         tutorial?.After();
         for (int i = 0; i < dolls.Length; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt, g.Turned);
+        if (person) reel.Add(g, dolls);
         foreach (SimEvent e in g.Events) log.Append((int)e.Type).Append('|').Append(e.Player).Append('|').Append(e.Power.ToString("0.0", CultureInfo.InvariantCulture)).Append('|').Append(e.Text).Append('\n');
         Follow();
     }
@@ -185,6 +188,14 @@ public static partial class Bridge
         }
         return o;
     }
+
+    /// <summary>[name, player to watch] for each highlight so far.</summary>
+    [JSExport]
+    internal static string Clips() => $"[{string.Join(",", reel.Clips.Select(c => $"[\"{c.Name}\",{c.Star}]"))}]";
+
+    /// <summary>Every frame of a clip end to end, or of the last few seconds for -1.</summary>
+    [JSExport]
+    internal static double[] Clip(int i) => ((i < 0 ? reel.Last() : reel.Clips[i])?.Frames ?? Array.Empty<float[]>()).SelectMany(f => f.Select(x => (double)x)).ToArray();
 
     [JSExport]
     internal static string Feedback() => g.ShotFeedback;

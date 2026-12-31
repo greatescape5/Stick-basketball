@@ -309,6 +309,7 @@ const say = (el, text, ms) => { el.textContent = text; el.getAnimations().forEac
 // ------------------------------------------------------------------ input
 const keys = new Set();
 addEventListener('keydown', e => {
+  if (tape) { tapeKey(e); return; }
   if (!playing) return;
   usingPad = false;
   if (Object.values(set.keys).includes(e.code)) e.preventDefault();
@@ -359,12 +360,12 @@ function start(person, alone = false, teach = false) {
   const inSettings = demo && !($('settings').hidden && $('welcome').hidden);
   $('locker').hidden = true; if (!demo) $('settings').hidden = $('welcome').hidden = true; who();
   for (const t of [0, 1]) $('n' + t).textContent = full ? ['Home', 'Away'][t] : roster.filter(p => p.team === t).map(p => p.name).join(' + ');
-  $('bug').classList.toggle('alone', alone); $('resume').hidden = $('leave').hidden = $('skip').hidden = true;
+  $('bug').classList.toggle('alone', alone); $('pmenu').hidden = true;
   $('hud').classList.toggle('teach', teach); $('lesson').hidden = !teach; mark.visible = false;
   $('hud').hidden = demo; $('menu').hidden = person || inSettings; $('over').hidden = true; playing = person; paused = false; camMode = 0;
   if (!inSettings) document.activeElement?.blur?.();
 }
-function pause() { paused = !paused; $('resume').hidden = $('leave').hidden = !paused; $('skip').hidden = !(paused && lesson); say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
+function pause() { if (tape) return; paused = !paused; $('pmenu').hidden = !paused; $('skip').hidden = !lesson; $('replay').hidden = !!lesson; say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
 const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function boxTable() {
   const rows = JSON.parse(game.BoxScore()), head = ['Player', 'PTS', 'FG', full ? '3PT' : '2PT', ...(full ? ['FT'] : []), 'REB', 'AST', 'STL', 'BLK', 'TO', full ? 'PF' : 'DNK', '+/-'];
@@ -374,7 +375,7 @@ function finish() {
   if (!playing) return; playing = false;
   const won = state[7] > state[8];
   $('result').textContent = `${won ? 'You win' : 'You lose'} ${state[7]}\u2013${state[8]}`;
-  $('box').innerHTML = boxTable(); $('boxwrap').hidden = false; $('again').textContent = 'Rematch'; reward();
+  $('box').innerHTML = boxTable(); $('boxwrap').hidden = false; $('again').textContent = 'Rematch'; reward(); drawClips();
   $('hud').hidden = true; $('over').hidden = false; $('box').classList.toggle('tight', full); $('again').focus({ preventScroll: true });
 }
 /** Pay out the game just played and show what it earned. */
@@ -389,7 +390,7 @@ const badge = b => `<div class="badge"><b>${b.name}</b><span>${b.next ? `${b.hav
 function leave() {
   if (lesson) { taught(); start(false); return; }
   if (!practice) { start(false); return; }
-  paused = false; playing = false; $('hud').hidden = true; $('over').hidden = false; $('boxwrap').hidden = true;
+  paused = false; playing = false; $('hud').hidden = true; $('over').hidden = false; $('boxwrap').hidden = $('clips').hidden = true;
   const [, m, a] = JSON.parse(game.BoxScore())[0]; $('result').textContent = `Shootaround: ${m} of ${a}`; $('again').textContent = 'Keep shooting'; reward(); paused = true; $('again').focus();
 }
 $('leave').onclick = leave; $('resume').onclick = () => { document.activeElement.blur(); pause(); };
@@ -399,6 +400,56 @@ function step() {
   if (lesson) follow();
   if (state[4] === 3 && !overAt) overAt = performance.now(); 
 }
+// ------------------------------------------------------------------ replay and photo mode
+let tape = null, grab = null;
+const TIP = $('ttip').textContent, FR = 50;   // numbers per player in a recorded frame, after the ball's three
+function drawClips() { const c = JSON.parse(game.Clips()); $('clips').hidden = !c.length; $('clips').innerHTML = `<span>Highlights</span>${c.map(([n], i) => `<button class="quiet" data-c="${i}">${esc(n)}</button>`).join('')}`; }
+function openTape(i) {
+  const data = game.Clip(i), size = 3 + FR * roster.length, n = data.length / size; if (n < 2) return;
+  const [name, star] = i < 0 ? ['Last play', -1] : JSON.parse(game.Clips())[i];
+  tape = { data, size, n, star, at: 0, on: true, yaw: 2.4, pitch: 0.42, dist: 7.5, x: 0, z: 0, y: 0, from: $('hud').hidden ? 'over' : 'hud' };
+  $('ttip').textContent = TIP; keys.clear(); $('tapename').textContent = name; $('scrub').max = n - 1; $('tplay').textContent = 'Pause'; $('tfilter').value = 'none'; $('view').style.filter = ''; $('tspeed').value = i < 0 ? '1' : '0.5';
+  $('hud').hidden = $('over').hidden = true; $('tape').hidden = false; $('tape').classList.remove('bare'); mark.visible = false; $('tplay').focus();
+}
+function closeTape() { const from = tape.from; tape = null; keys.clear(); $('tape').hidden = true; $('view').style.filter = ''; $(from).hidden = false; $(from === 'hud' ? 'replay' : 'again').focus({ preventScroll: true }); }
+function tapeKey(e) {
+  if (/^Key[WASDH]$/.test(e.code)) e.preventDefault();   // or a letter would pick an option in a list
+  if (e.code === 'Escape') closeTape();
+  else if (e.code === 'KeyH' && !e.repeat) $('tape').classList.toggle('bare');
+  else if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) keys.add(e.code);
+}
+/** One recorded moment in the layout the figures read, between two frames when the play is slowed down. */
+function tapeFrame(dt) {
+  const { data: D, size, n } = tape;
+  if (tape.on) { tape.at += dt * 60 * $('tspeed').value; if (tape.at >= n - 1) tape.at = 0; $('scrub').value = tape.at; }
+  const i = Math.min(n - 2, tape.at | 0), t = tape.at - i, get = k => D[i * size + k] + (D[(i + 1) * size + k] - D[i * size + k]) * t, q = new Array(HEAD + PER * roster.length).fill(0);
+  for (let k = 0; k < 3; k++) q[k] = get(k);
+  roster.forEach((_, p) => { const f = 3 + FR * p, o = HEAD + PER * p; q[o] = D[i * size + f]; q[o + 5] = D[i * size + f + 1]; for (let k = 0; k < 48; k++) q[o + 6 + k] = get(f + 2 + k); });
+  return q;
+}
+/** The free camera circles the player to watch, or the ball, and can be pushed away from them. */
+function tapeCam(q, dt) {
+  const K = c => keys.has(c) ? 1 : 0, pad = findPad(), ax = i => pad && Math.abs(pad.axes[i]) > 0.18 ? pad.axes[i] : 0, sin = Math.sin(tape.yaw), cos = Math.cos(tape.yaw);
+  const r = (K('KeyD') - K('KeyA') + ax(0)) * dt * 5, f = (K('KeyW') - K('KeyS') - ax(1)) * dt * 5;
+  tape.x = Math.max(-9, Math.min(9, tape.x + r * cos - f * sin)); tape.z = Math.max(-14, Math.min(14, tape.z - r * sin - f * cos)); tape.yaw -= ax(2) * dt * 2; tape.pitch = Math.max(0.04, Math.min(1.5, tape.pitch + ax(3) * dt * 1.5));
+  const k = HEAD + PER * tape.star, bx = tape.star < 0 ? q[0] : q[k + 6], bz = tape.star < 0 ? q[2] : q[k + 8], by = tape.star < 0 ? 1.4 : Math.max(1.2, q[k + 7] + 0.3);
+  b.set(bx + tape.x, by, -bz + tape.z); a.set(b.x + sin * Math.cos(tape.pitch) * tape.dist, b.y + Math.sin(tape.pitch) * tape.dist, b.z + cos * Math.cos(tape.pitch) * tape.dist); a.y = Math.max(0.15, a.y);
+}
+$('tape').onpointerdown = e => { if (e.target.closest('.panel')) return; grab = [e.clientX, e.clientY]; $('tape').setPointerCapture(e.pointerId); };
+$('tape').onpointermove = e => { if (!grab || !tape) return; tape.yaw -= (e.clientX - grab[0]) * 0.006; tape.pitch = Math.max(0.04, Math.min(1.5, tape.pitch + (e.clientY - grab[1]) * 0.005)); grab = [e.clientX, e.clientY]; };
+$('tape').onpointerup = $('tape').onpointercancel = () => { grab = null; };
+$('tape').onwheel = e => { if (tape) tape.dist = Math.max(1.5, Math.min(18, tape.dist * Math.exp(e.deltaY * 0.001))); };
+const hold = on => { tape.on = on; $('tplay').textContent = on ? 'Pause' : 'Play'; };
+$('tplay').onclick = () => hold(!tape.on); $('scrub').oninput = e => { hold(false); tape.at = +e.target.value; }; $('tdone').onclick = closeTape;
+$('tfilter').onchange = e => { $('view').style.filter = e.target.value; };
+$('replay').onclick = () => openTape(-1); $('clips').onclick = e => { const c = e.target.dataset.c; if (c !== undefined) openTape(+c); };
+let downloads = null; $('tsnap').hidden = true;
+window.claude?.use?.('downloads').then(d => { downloads = d; $('tsnap').hidden = !d; }).catch(() => {});
+$('tsnap').onclick = async () => {
+  renderer.render(scene, cam); const v = $('view'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = v.width; c.height = v.height; g.filter = $('tfilter').value; g.drawImage(v, 0, 0);
+  try { await downloads.save({ filename: 'street-ball.png', data: await new Promise(r => c.toBlob(r, 'image/png')) }); $('ttip').textContent = 'Picture saved.'; } catch { $('ttip').textContent = 'The picture was not saved.'; }
+};
+
 // ------------------------------------------------------------------ tutorial
 /** Read where the lesson is up to. Some lessons bring other players, so the figures may need building again. */
 function follow() {
@@ -449,10 +500,10 @@ function frame(now) {
   if (renderer.w !== w || renderer.h !== h) { renderer.w = w; renderer.h = h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 68 : 46; cam.updateProjectionMatrix(); }
   if (!state) { renderer.render(scene, cam); return; }
   pollPad();
-  if (!paused && !lockOn) { acc += dt; while (acc >= 1 / 60) { step(); acc -= 1 / 60; } }
-  if (overAt && now - overAt > 2600) { overAt = 0; if (demo) start(false); else finish(); }
-  const t = acc * 60, q = state.map((v, i) => i < 3 || i >= HEAD && (i - HEAD) % PER > 5 ? prevState[i] + (v - prevState[i]) * t : v);
-  figs.forEach((f, i) => f.update(q, HEAD + PER * i, !demo && i === q[10]));
+  if (!paused && !lockOn && !tape) { acc += dt; while (acc >= 1 / 60) { step(); acc -= 1 / 60; } }
+  if (overAt && !tape && now - overAt > 2600) { overAt = 0; if (demo) start(false); else finish(); }
+  const t = acc * 60, q = tape ? tapeFrame(dt) : state.map((v, i) => i < 3 || i >= HEAD && (i - HEAD) % PER > 5 ? prevState[i] + (v - prevState[i]) * t : v);
+  figs.forEach((f, i) => f.update(q, HEAD + PER * i, !demo && !tape && i === q[10]));
   ballMesh.position.set(q[0], q[1], -q[2]); ballMesh.rotation.x += (state[2] - prevState[2]) * 6 + 0.02; ballMesh.rotation.z -= (state[0] - prevState[0]) * 6;
   netKick *= Math.exp(-dt * 6); for (const n of [net, farNet]) { const k = (n === farNet) === kickFar ? netKick : 0; n.scale.set(1 - k * 0.12, 1 + k * 0.14, 1 - k * 0.12); n.position.y = -k * 0.14 * 3.05; }
   const lit = full ? Math.max(3, Math.min(LEN - 3, q[2])) : 5; sun.position.set(9, 16, -9 - lit); sun.target.position.set(0, 0, -lit);
@@ -466,11 +517,12 @@ function frame(now) {
     a.set((x + x / l * 5.2) * f, 3.1, -end(z + uz * 5.2)); b.set(x * keep * f, 1.7, -end(z * keep));
   }
   a.sub(b); a.x *= set.zoom; a.z *= set.zoom; a.y *= set.high * set.zoom; a.add(b);
+  if (tape) tapeCam(q, dt);
   if (lockOn) lockCam(now, dt);
-  const s = lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode ? 5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
+  const s = tape ? 1 - Math.exp(-dt * 12) : lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode ? 5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
   cam.lookAt(look); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cam.position.y += Math.sin(now / 17) * 0.05 * shake;
   cam.updateMatrixWorld();
-  hud(q, w, h); renderer.render(scene, cam);
+  if (!tape) hud(q, w, h); renderer.render(scene, cam);
 }
 requestAnimationFrame(frame);
 

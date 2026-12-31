@@ -23,6 +23,9 @@ namespace DH.Game
 
         public float Width { get; private set; }
         public bool Dragging => drag >= 0;
+        public Vector2 Pointer => mouse;
+        /// <summary>Set by a screen whose panel shares the mouse with something behind it.</summary>
+        public bool Over;
 
         /// <summary>Put the highlight on the first thing drawn, or on a given one.</summary>
         public void Focus(int i = 0) { focus = i; drag = -1; Clear(); }

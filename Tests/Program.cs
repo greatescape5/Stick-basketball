@@ -215,6 +215,21 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     var skip = new Tutorial(Build.Create(Archetype.Slasher)); for (int i = 0; i < 8; i++) skip.Skip();
     Check("every lesson can be skipped", skip.Finished);
 }
+
+// --- replays
+{
+    int clips = 0; bool whole = true, moves = true; var names = new HashSet<string>(); int winners = 0, capped = 0;
+    for (int s = 0; s < 6; s++)
+    {
+        var g = new GameSim(Cfg(s)); var reel = new Reel(); var dolls = g.Players.Select(_ => new Ragdoll()).ToArray(); bool Same(float[] f) => f.Length == Reel.Head + Reel.Per * 4;
+        while ((g.Phase != Phase.Over || g.PhaseTime < 4) && g.Time < 1500) { g.Tick(); for (int i = 0; i < 4; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt, g.Turned); reel.Add(g, dolls); }
+        clips += reel.Clips.Count; capped = Math.Max(capped, reel.Clips.Count); if (reel.Clips.Last().Name.StartsWith("Game winner")) winners++;
+        whole &= reel.Last().Frames.Length == Reel.Keep && reel.Clips.All(c => c.Frames.Length == Reel.Before + Reel.After && c.Frames.All(Same));
+        foreach (var c in reel.Clips) { names.Add(c.Name.Split(',')[0]); for (int i = 1; i < c.Frames.Length; i++) moves &= MathF.Abs(c.Frames[i][0] - c.Frames[i - 1][0]) < 1.2f && c.Frames[i].All(float.IsFinite); }
+    }
+    Check("every game ends with a clip of the winner", winners == 6, $"{clips} clips in 6 games: {string.Join(", ", names)}");
+    Check("clips are whole, smooth and capped", whole && moves && capped <= Reel.MaxClips);
+}
 if (args.Length > 0 && args[0] == "tutorial") return failed;
 
 // --- 3v3

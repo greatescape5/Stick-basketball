@@ -24,10 +24,23 @@
   <div id="keys"></div>
   <div id="icons"></div>
   <div id="lesson" class="panel" role="status" hidden><small></small><b></b><p></p><div></div></div>
-  <button id="skip" class="quiet" hidden>Skip this lesson</button>
-  <button id="resume" hidden>Resume</button>
-  <button id="leave" class="quiet" hidden>Leave</button>
+  <div id="pmenu" hidden><button id="resume">Resume</button><button id="replay" class="quiet">Replay and photo</button><button id="skip" class="quiet">Skip this lesson</button><button id="leave" class="quiet">Leave</button></div>
   <div id="live" class="panel wide" hidden><table></table></div>
+</div>
+
+<div id="tape" hidden>
+  <div class="panel">
+    <b id="tapename"></b>
+    <input id="scrub" type="range" min="0" step="0.5" aria-label="Position in the play">
+    <div class="btns">
+      <button id="tplay">Pause</button>
+      <select id="tspeed" aria-label="Speed"><option value="1">Full speed</option><option value="0.5">Half speed</option><option value="0.2">Slow motion</option></select>
+      <select id="tfilter" aria-label="Filter"><option value="none">No filter</option><option value="grayscale(1) contrast(1.15)">Black and white</option><option value="sepia(.45) saturate(1.25)">Warm</option><option value="saturate(1.5) contrast(1.15)">Vivid</option><option value="hue-rotate(-12deg) saturate(.8) brightness(.95) contrast(1.1)">Cold</option></select>
+      <button id="tsnap" class="quiet">Save picture</button>
+      <button id="tdone" class="quiet">Done</button>
+    </div>
+    <p id="ttip">Drag to turn, scroll to zoom, WASD to move the camera, H to hide this panel.</p>
+  </div>
 </div>
 
 <main id="welcome" hidden>
@@ -86,6 +99,7 @@
   <section class="panel wide">
     <h1 id="result"></h1>
     <div class="scroll" id="boxwrap"><table id="box"></table></div>
+    <div id="clips" hidden></div>
     <div id="gain"></div>
     <div class="btns"><button id="again">Rematch</button><button id="back" class="quiet">Main menu</button></div>
   </section>

@@ -91,6 +91,7 @@ namespace DH.Game
                 if (screen == Screen_.Settings) CloseSettings();
                 else if (screen == Screen_.Locker) CloseLocker();
                 else if (screen == Screen_.Paused) Show(Screen_.Playing);
+                else if (screen == Screen_.Replay) CloseReplay();
                 else if (screen == Screen_.Over) NewGame(false);
                 else if (screen == Screen_.Welcome) EndTutorial(false);
                 return;
@@ -106,6 +107,7 @@ namespace DH.Game
             if (screen == Screen_.Menu) DrawMenu();
             else if (screen == Screen_.Over) DrawOver(w);
             else if (screen == Screen_.Welcome) DrawWelcome(w);
+            else if (screen == Screen_.Replay) DrawReplay(w);
             else if (screen == Screen_.Settings) DrawSettings(w);
             else if (screen == Screen_.Locker) DrawLocker(w);
             else
@@ -166,7 +168,7 @@ namespace DH.Game
 
         void DrawPause(float w)
         {
-            ui.Fill(new Rect(90, 230, 620, tutorial != null ? 480 : 420), Ui.Panel);
+            ui.Fill(new Rect(90, 230, 620, 480), Ui.Panel);
             ui.Text(new Rect(120, 250, 560, 90), "PAUSED", 60, Color.white);
             if (ui.Button(new Rect(120, 360, 560, 76), "RESUME", true, 34)) Show(Screen_.Playing);
             else if (ui.Button(new Rect(120, 450, 560, 70), "Settings")) OpenSettings();
@@ -174,6 +176,7 @@ namespace DH.Game
             {
                 if (tutorial != null) EndTutorial(false); else if (g.Config.Practice) EndGame(); else NewGame(false);
             }
+            else if (tutorial == null && ui.Button(new Rect(120, 618, 560, 70), "Replay and photo")) OpenReplay(reel.Last());
             else if (tutorial != null && ui.Button(new Rect(120, 618, 560, 70), "Skip this lesson")) { tutorial.Skip(); Show(Screen_.Playing); FollowTutorial(); }
             else DrawControls(750, 230);
         }
@@ -223,7 +226,7 @@ namespace DH.Game
             Stats mine = g.Players[0].Stats;
             Progress p = roster.Slots[roster.Main].Progress;
             ui.Fill(new Rect(x, y, 1240, 920), Ui.Panel);
-            ui.Text(new Rect(x + 40, y + 15, 1100, 90), alone ? "SHOOTAROUND  " + mine.Fgm + " of " + mine.Fga : (g.Winner == 0 ? "YOU WIN " : "YOU LOSE ") + g.Score[0] + "-" + g.Score[1], 64, Color.white);
+            ui.Text(new Rect(x + 40, y + 15, 490, 90), alone ? "SHOOTAROUND  " + mine.Fgm + " of " + mine.Fga : (g.Winner == 0 ? "YOU WIN " : "YOU LOSE ") + g.Score[0] + "-" + g.Score[1], 64, Color.white);
             y += 105;
             if (!alone) { DrawTable(x, y); y += 70 + g.Players.Length * RowHeight; }
             string up = award.LevelAfter > award.LevelBefore ? "   Level up: " + award.Points + " attribute points to spend in the Locker" : "";
@@ -236,6 +239,12 @@ namespace DH.Game
                 int n = 0;
                 for (int i = 0; i < Progress.Badges.Length; i++)
                     if (Progress.Badges[i].Count(mine) > 0) { DrawBadge(p, i, new Rect(x + 40 + n % 2 * 590, y + 46 + n / 2 * 34, 560, 33)); n++; }
+            }
+            if (!alone && reel.Clips.Count > 0)
+            {
+                // Beside the score, because the tables below can fill the rest.
+                for (int i = 0; i < reel.Clips.Count; i++)
+                    if (ui.Button(new Rect(x + 545 + i % 3 * 222, 92 + i / 3 * 44, 214, 40), reel.Clips[i].Name, false, 19)) { OpenReplay(reel.Clips[i]); return; }
             }
             if (ui.Button(new Rect(x + 40, 914, 560, 76), alone ? "KEEP SHOOTING" : "REMATCH", true, 34)) NewGame(true, alone);
             else if (ui.Button(new Rect(x + 640, 914, 560, 76), "Main menu", false, 34)) NewGame(false);
