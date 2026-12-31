@@ -245,6 +245,20 @@ namespace DH.Sim
             PhaseTime = 0;
         }
 
+        /// <summary>Stop play and check the ball to one side. The tutorial uses it to hand the ball back to the attacker.</summary>
+        internal void CheckTo(int team) => StartCheck(team);
+
+        /// <summary>Send up a shot that comes off the rim, for rebound practice.</summary>
+        internal void TossMiss()
+        {
+            Vector3 from = new Vector3(Rng.Range(-4, 4), 2.4f, 6);
+            Vector3 aim = Court.Rim + new Vector3(Rng.Chance(0.5f) ? 0.27f : -0.27f, 0, Rng.Range(0, 0.1f));
+            Ball.Launch(BallState.Shot, from, Ball.Arc(from, aim, 4.6f, out _));
+            Ball.Target = Ball.Passer = -1;
+            Ball.Shooter = 0;
+            Ball.ShotLive = false;
+        }
+
         float looseFor;
 
         /// <summary>In practice the ball rolls back to the player after a moment, or as soon as they press Pass.</summary>

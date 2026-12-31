@@ -23,9 +23,22 @@
   <div id="call" role="status"></div>
   <div id="keys"></div>
   <div id="icons"></div>
-  <button id="leave" hidden>Leave</button>
+  <div id="lesson" class="panel" role="status" hidden><small></small><b></b><p></p><div></div></div>
+  <button id="skip" class="quiet" hidden>Skip this lesson</button>
+  <button id="resume" hidden>Resume</button>
+  <button id="leave" class="quiet" hidden>Leave</button>
   <div id="live" class="panel wide" hidden><table></table></div>
 </div>
+
+<main id="welcome" hidden>
+  <section class="panel">
+    <h1>New here?</h1>
+    <p>The tutorial takes about five minutes: moving, shooting, passing, defense and rebounds. Then you make your player.</p>
+    <button id="teach">Start the tutorial</button>
+    <button id="noteach" class="quiet">Skip it</button>
+    <p class="after">You can play it later from Settings.</p>
+  </section>
+</main>
 
 <main id="menu">
   <section class="panel">
@@ -65,7 +78,7 @@
     <div id="binds"></div>
     <div class="row slide"><label for="zoom">Camera zoom</label><input id="zoom" type="range" min="0.7" max="1.4" step="0.05"></div>
     <div class="row slide"><label for="high">Camera height</label><input id="high" type="range" min="0.6" max="1.6" step="0.05"></div>
-    <div class="btns"><button id="setdone">Done</button><button id="setreset" class="quiet">Reset to defaults</button></div>
+    <div class="btns"><button id="setdone">Done</button><button id="reteach" class="quiet">Play the tutorial</button><button id="setreset" class="quiet">Reset to defaults</button></div>
   </section>
 </main>
 

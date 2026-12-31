@@ -15,7 +15,7 @@ namespace DH.Game
         Roster roster;
         Screen_ settingsFrom;
         float zoom = 1, high = 1;
-        bool unsaved;
+        bool unsaved, fresh;
         Award award;
 
         // Remapping: which control is waiting for a press
@@ -92,6 +92,7 @@ namespace DH.Game
                 else if (screen == Screen_.Locker) CloseLocker();
                 else if (screen == Screen_.Paused) Show(Screen_.Playing);
                 else if (screen == Screen_.Over) NewGame(false);
+                else if (screen == Screen_.Welcome) EndTutorial(false);
                 return;
             }
             ui.Poll();
@@ -104,6 +105,7 @@ namespace DH.Game
             float w = ui.Width;
             if (screen == Screen_.Menu) DrawMenu();
             else if (screen == Screen_.Over) DrawOver(w);
+            else if (screen == Screen_.Welcome) DrawWelcome(w);
             else if (screen == Screen_.Settings) DrawSettings(w);
             else if (screen == Screen_.Locker) DrawLocker(w);
             else
@@ -148,15 +150,31 @@ namespace DH.Game
             DrawControls(750, 230);
         }
 
+        /// <summary>Shown once, the first time the game runs.</summary>
+        void DrawWelcome(float w)
+        {
+            float x = w / 2 - 400;
+            ui.Fill(new Rect(x, 310, 800, 440), Ui.Panel);
+            ui.Text(new Rect(x + 40, 330, 720, 90), "NEW HERE?", 60, Color.white);
+            ui.Text(new Rect(x + 40, 425, 720, 40), "The tutorial takes about five minutes. Then you make your player.", 28, Ui.Dim);
+            ui.Text(new Rect(x + 40, 465, 720, 40), "You can play it later from Settings.", 28, Ui.Dim);
+            if (ui.Button(new Rect(x + 40, 540, 720, 84), "START THE TUTORIAL", true, 36)) StartTutorial();
+            else if (ui.Button(new Rect(x + 40, 638, 720, 70), "Skip it")) EndTutorial(false);
+        }
+
         static int Wrap(int v, int step, int n) => (v + step + n) % n;
 
         void DrawPause(float w)
         {
-            ui.Fill(new Rect(90, 230, 620, 420), Ui.Panel);
+            ui.Fill(new Rect(90, 230, 620, tutorial != null ? 480 : 420), Ui.Panel);
             ui.Text(new Rect(120, 250, 560, 90), "PAUSED", 60, Color.white);
             if (ui.Button(new Rect(120, 360, 560, 76), "RESUME", true, 34)) Show(Screen_.Playing);
             else if (ui.Button(new Rect(120, 450, 560, 70), "Settings")) OpenSettings();
-            else if (ui.Button(new Rect(120, 534, 560, 70), g.Config.Practice ? "Finish shooting" : "Leave game")) { if (g.Config.Practice) EndGame(); else NewGame(false); }
+            else if (ui.Button(new Rect(120, 534, 560, 70), tutorial != null ? "Leave the tutorial" : g.Config.Practice ? "Finish shooting" : "Leave game"))
+            {
+                if (tutorial != null) EndTutorial(false); else if (g.Config.Practice) EndGame(); else NewGame(false);
+            }
+            else if (tutorial != null && ui.Button(new Rect(120, 618, 560, 70), "Skip this lesson")) { tutorial.Skip(); Show(Screen_.Playing); FollowTutorial(); }
             else DrawControls(750, 230);
         }
 
@@ -295,8 +313,9 @@ namespace DH.Game
             }
             zoom = ui.Slider(new Rect(x + 40, 780, 650, 60), "Camera distance", Mathf.RoundToInt(zoom * 100) + "%", zoom, 0.7f, 1.4f, 0.05f);
             high = ui.Slider(new Rect(x + 710, 780, 650, 60), "Camera height", Mathf.RoundToInt(high * 100) + "%", high, 0.6f, 1.6f, 0.05f);
-            if (ui.Button(new Rect(x + 40, 900, 650, 76), "DONE", true, 34)) CloseSettings();
-            else if (ui.Button(new Rect(x + 710, 900, 650, 76), "Reset to defaults")) { Controls.Reset(); zoom = high = 1; }
+            if (ui.Button(new Rect(x + 40, 900, 430, 76), "DONE", true, 34)) CloseSettings();
+            else if (ui.Button(new Rect(x + 485, 900, 430, 76), "Play the tutorial")) { CloseSettings(); StartTutorial(); }
+            else if (ui.Button(new Rect(x + 930, 900, 430, 76), "Reset to defaults")) { Controls.Reset(); zoom = high = 1; }
         }
 
         // ------------------------------------------------------------ Locker
@@ -312,6 +331,7 @@ namespace DH.Game
 
         void CloseLocker()
         {
+            fresh = false;
             SaveRoster();
             if (doll != null) doll.Dispose();
             doll = null; dollIs = "";
@@ -364,6 +384,11 @@ namespace DH.Game
                 tab = 0;
             }
 
+            if (fresh)
+            {
+                ui.Fill(new Rect(480, 110, w - 1120, 60), Ui.Panel);
+                ui.Text(new Rect(500, 110, w - 1160, 60), "Now make your player, then press Done", 30, Ui.Accent, TextAnchor.MiddleCenter);
+            }
             float x = w - 610;
             ui.Fill(new Rect(x, 110, 580, tab == 1 ? 950 : 760), Ui.Panel);
             PlayerSpec p = roster.Slots[slot];

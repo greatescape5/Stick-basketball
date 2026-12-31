@@ -54,7 +54,7 @@ input[type=text] { font: inherit; color: inherit; height: 46px; width: 100%; bor
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; } .swatches button { width: 40px; height: 40px; margin: 0; border: 2px solid #0006; } .swatches button.on { outline: 3px solid #fff; }
 @media (max-width: 860px) { .side { width: 44vw; } .side.right { width: 50vw; } }
 .side .row { margin-bottom: 6px; } #settings .panel { padding-block: 14px; } #settings h1 { font-size: 32px; } #settings p { margin-bottom: 8px; } #settings .row { margin-bottom: 4px; }
-#leave { position: absolute; top: 58%; left: 50%; transform: translateX(-50%); width: 240px; pointer-events: auto; }
+#resume, #leave { position: absolute; top: 48%; left: 50%; transform: translateX(-50%); width: 240px; pointer-events: auto; }
 .xp { position: relative; height: 12px; border-radius: 4px; background: #0008; overflow: hidden; margin: 6px 0 12px; } .xp u { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
 .badge { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 16px; border-bottom: 1px solid var(--line); } .badge span { color: var(--dim); }
 #gain { margin-top: 12px; } #gain .badges { columns: 2 300px; column-gap: 28px; } #gain .badge { break-inside: avoid; } .new { color: var(--accent); font-weight: 700; }
@@ -64,3 +64,8 @@ input[type=text] { font: inherit; color: inherit; height: 46px; width: 100%; bor
 .mid { white-space: pre; } #over .panel { max-height: calc(100dvh - 32px); overflow: auto; }
 #box.tight td, #box.tight th { padding-block: 1px; font-size: 15px; }
 #chem { margin: 0 0 4px; font-size: 16px; }
+#lesson { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: 560px; max-width: calc(100% - 28px); padding: 12px 20px 14px; text-align: center; }
+#lesson small { display: block; color: var(--dim); font-size: 15px; } #lesson b { font-size: 28px; font-weight: 800; line-height: 1.1; } #lesson p { margin: 2px 0 8px; color: var(--ink); font-size: 19px; line-height: 1.25; } #lesson p kbd { font: inherit; font-weight: 700; color: var(--accent); }
+#lesson div { display: flex; gap: 8px; justify-content: center; } #lesson i { width: 34px; height: 8px; border-radius: 4px; background: #ffffff26; } #lesson i.on { background: var(--accent); }
+.teach #bug, .teach #keys { display: none; } .teach #say { top: 158px; } .teach #call { top: 30%; } #leave { top: calc(48% + 56px); } #skip { position: absolute; top: calc(48% + 112px); left: 50%; transform: translateX(-50%); width: 240px; pointer-events: auto; }
+#welcome button { margin-top: 8px; } .after { margin: 14px 0 0; }

@@ -39,6 +39,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Experience, levels and badges | `Progress.cs` |
 | 5v5 clocks, fouls and free throws | `GameSim.Full.cs` |
 | Team chemistry | `Chemistry.cs` |
+| Tutorial lessons | `Tutorial.cs` |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 
 After a change, run the checks. They play 60 CPU games of 2v2 24 of 3v3 and 16 of 5v5, and print a box score per build:

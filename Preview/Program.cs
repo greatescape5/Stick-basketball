@@ -11,6 +11,7 @@ public static partial class Bridge
 {
     static GameSim g = null!;
     static Seat seat = null!;
+    static Tutorial? tutorial;
     static Ragdoll[] dolls = null!;
     static readonly StringBuilder log = new();
 
@@ -23,11 +24,22 @@ public static partial class Bridge
         var c = new GameConfig { Seed = seed, Difficulty = (Difficulty)difficulty, Practice = size == 1, Full = size == 5, QuarterSeconds = quarter };
         Lineup.Fill(c, me.ToBuild(), mates.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(a => (Archetype)int.Parse(a)).ToArray(), size);
         if (c.Practice) c.Away = Array.Empty<Build>();
-        g = new GameSim(c);
+        tutorial = null; log.Clear();
+        return Load(new GameSim(c));
+    }
+
+    static string Load(GameSim game)
+    {
+        g = game;
         seat = new Seat(0);
         dolls = new Ragdoll[g.Players.Length];
         for (int i = 0; i < dolls.Length; i++) dolls[i] = new Ragdoll();
-        log.Clear();
+        return Players();
+    }
+
+    [JSExport]
+    internal static string Players()
+    {
         var s = new StringBuilder("[");
         foreach (Player p in g.Players)
         {
@@ -35,6 +47,38 @@ public static partial class Bridge
             Look(s, p.Build, p.Team);
         }
         return s.Append(']').ToString();
+    }
+
+    [JSExport]
+    internal static string Teach(string you)
+    {
+        tutorial = new Tutorial(PlayerSpec.Decode(you)!.ToBuild());
+        return Load(tutorial.Game);
+    }
+
+    [JSExport]
+    internal static void SkipLesson() { tutorial!.Skip(); Follow(); }
+
+    /// <summary>[step, count, passed, has mark, mark x, mark z, players in this lesson's game changed]. Step equals the number of lessons once it is over.</summary>
+    [JSExport]
+    internal static double[] Lesson()
+    {
+        Vector3? m = tutorial!.Mark;
+        bool changed = swapped; swapped = false;
+        return new double[] { tutorial.Step, tutorial.Count, tutorial.Passed ? 1 : 0, m.HasValue ? 1 : 0, m?.X ?? 0, m?.Z ?? 0, changed ? 1 : 0 };
+    }
+
+    [JSExport]
+    internal static string Lessons() => $"[{string.Join(",", Tutorial.Lessons.Select(l => $"{{\"title\":\"{l.Title}\",\"text\":\"{l.Text}\",\"need\":{l.Need}}}"))}]";
+
+    static bool swapped;
+
+    /// <summary>Some lessons start a game of their own.</summary>
+    static void Follow()
+    {
+        if (tutorial == null || tutorial.Game == g) return;
+        Load(tutorial.Game);
+        swapped = true;
     }
 
     /// <summary>Adds the finished game, or the shootaround, to the player and returns the new save text with what changed.</summary>
@@ -107,9 +151,12 @@ public static partial class Bridge
             Move = new Vector2((float)mx, (float)mz), Stick = new Vector2((float)sx, (float)sy), StickWorld = new Vector2((float)wx, (float)wz),
             Sprint = (b & 1) != 0, Stance = (b & 2) != 0, Shoot = (b & 4) != 0, Pass = (b & 8) != 0, Bounce = (b & 16) != 0, Lob = (b & 32) != 0, Screen = (b & 64) != 0, Icon = (b & 128) != 0
         });
+        tutorial?.Before();
         g.Tick();
+        tutorial?.After();
         for (int i = 0; i < dolls.Length; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt, g.Turned);
         foreach (SimEvent e in g.Events) log.Append((int)e.Type).Append('|').Append(e.Player).Append('|').Append(e.Power.ToString("0.0", CultureInfo.InvariantCulture)).Append('|').Append(e.Text).Append('\n');
+        Follow();
     }
 
     [JSExport]

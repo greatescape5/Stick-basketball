@@ -176,6 +176,16 @@ namespace DH.Game
         /// <summary>What to call a control on the device in the person's hands.</summary>
         public static string Label(Do a) => UsingPad && pad[(int)a] != None ? PadName(a) : KeyName(a);
 
+        /// <summary>Swap the words in braces for the keys or buttons on the controller in use.</summary>
+        public static string Fill(string text)
+        {
+            text = text.Replace("{move}", UsingPad ? "LS" : KeyName(Do.Up) + KeyName(Do.Left) + KeyName(Do.Down) + KeyName(Do.Right))
+                .Replace("{moves}", UsingPad ? "RS" : KeyName(Do.StickLeft) + ", " + KeyName(Do.StickDown) + " and " + KeyName(Do.StickRight))
+                .Replace("{up}", UsingPad ? "RS up" : KeyName(Do.StickUp));
+            foreach (Do a in new[] { Do.Sprint, Do.Stance, Do.Shoot, Do.Pass, Do.Bounce, Do.Lob }) text = text.Replace("{" + a.ToString().ToLowerInvariant() + "}", Label(a));
+            return text;
+        }
+
         public static string KeyName(Do a)
         {
             Key k = keys[(int)a];

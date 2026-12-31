@@ -10,7 +10,7 @@ namespace DH.Game
     /// </summary>
     public sealed partial class Match : MonoBehaviour
     {
-        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker }
+        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -21,10 +21,11 @@ namespace DH.Game
         readonly List<Figure> figures = new List<Figure>();
         GameSim g;
         Seat seat;
+        Tutorial tutorial;
         CageCourt court;
         Sfx sfx;
         Camera cam;
-        Transform ball, players;
+        Transform ball, players, mark;
         Vector3 ballWas, ballNow, look = new Vector3(0, 1.2f, 4.5f);
         Screen_ screen = Screen_.Menu;
         bool demo = true, behind;
@@ -52,8 +53,10 @@ namespace DH.Game
             Material leather = Kit.Lit(Color.white, 0.25f);
             leather.mainTexture = Leather();
             ball = Kit.Make("Ball", Kit.Ball(Court.BallR, Vector3.one), leather, transform).transform;
+            mark = Kit.Make("Marker", Kit.Lathe(new[] { new Vector2(0.62f, 0), new Vector2(0.8f, 0.0001f) }, 48, Vector3.one), Kit.Flat(Ui.Accent), transform, default, false).transform;
             LoadSaved();
             NewGame(false);
+            if (PlayerPrefs.GetInt("taught", 0) == 0) Show(Screen_.Welcome);
         }
 
         void NewGame(bool person, bool alone = false)
@@ -71,8 +74,18 @@ namespace DH.Game
             if (!alone && size > 2) mates.Add((Archetype)mate2);
             Lineup.Fill(c, roster.Slots[roster.Main].ToBuild(), mates, alone ? 1 : size);
             if (alone) c.Away = new Build[0];
-            g = new GameSim(c);
-            court.Full(c.Full);
+            tutorial = null;
+            Load(new GameSim(c));
+            behind = false;
+            // The demo behind the menus restarts by itself, which must not close what is open.
+            if (person) Show(Screen_.Playing);
+            else if (screen != Screen_.Settings && screen != Screen_.Menu && screen != Screen_.Welcome) Show(Screen_.Menu);
+        }
+
+        void Load(GameSim game)
+        {
+            g = game;
+            court.Full(g.Config.Full);
             seat = new Seat(0);
             foreach (Figure f in figures) f.Dispose();
             if (players != null) Destroy(players.gameObject);
@@ -82,10 +95,35 @@ namespace DH.Game
             foreach (Player p in g.Players) { Figure f = new Figure(p, players); f.Step(g); figures.Add(f); }
             ballWas = ballNow = Kit.U(g.World(g.Ball.Pos));
             court.Score(0, 0);
-            acc = 0; overAt = -1; callAt = -9; behind = false;
-            // The demo behind the menus restarts by itself, which must not close what is open.
-            if (person) Show(Screen_.Playing);
-            else if (screen != Screen_.Settings && screen != Screen_.Menu) Show(Screen_.Menu);
+            acc = 0; overAt = -1; callAt = -9;
+        }
+
+        // ------------------------------------------------------------ tutorial
+
+        void StartTutorial()
+        {
+            demo = behind = false;
+            award = null;
+            tutorial = new Tutorial(roster.Slots[roster.Main].ToBuild());
+            Load(tutorial.Game);
+            Show(Screen_.Playing);
+        }
+
+        /// <summary>Some lessons bring other players, so the figures are built again. The end leads to the first player.</summary>
+        void FollowTutorial()
+        {
+            if (tutorial.Finished) { EndTutorial(true); return; }
+            if (tutorial.Game != g) Load(tutorial.Game);
+        }
+
+        void EndTutorial(bool finished)
+        {
+            bool first = PlayerPrefs.GetInt("taught", 0) == 0;
+            PlayerPrefs.SetInt("taught", 1);
+            PlayerPrefs.Save();
+            Show(Screen_.Menu);
+            NewGame(false);
+            if (finished && first) { OpenLocker(); fresh = true; }
         }
 
         void Update()
@@ -117,6 +155,9 @@ namespace DH.Game
             ball.position = Vector3.Lerp(ballWas, ballNow, t);
             ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
             court.Draw(dt);
+            System.Numerics.Vector3? spot = tutorial != null ? tutorial.Mark : null;
+            mark.gameObject.SetActive(spot.HasValue);
+            if (spot.HasValue) mark.position = Kit.U(spot.Value) + Vector3.up * 0.02f;
             Aim(dt);
         }
 
@@ -125,7 +166,9 @@ namespace DH.Game
         void Tick(PlayerInput input)
         {
             if (!demo) seat.Apply(g, input);
+            if (tutorial != null) tutorial.Before();
             g.Tick();
+            if (tutorial != null) tutorial.After();
             foreach (Figure f in figures) f.Step(g);
             ballWas = ballNow;
             ballNow = Kit.U(g.World(g.Ball.Pos));
@@ -140,6 +183,7 @@ namespace DH.Game
                 if (e.Type == Ev.Block || e.Type == Ev.Knockdown) { shake = Mathf.Max(shake, 0.4f); Buzz(0.4f, 0.4f, 0.15f); }
                 if (!string.IsNullOrEmpty(e.Text)) { call = e.Text; callAt = Time.time; }
             }
+            if (tutorial != null) FollowTutorial();
         }
 
         void Buzz(float low, float high, float time) { Controls.Rumble(low, high); rumbleUntil = Time.time + time; }
@@ -205,7 +249,8 @@ namespace DH.Game
             Player me = g.Players[seat.Current];
             bool full = g.Config.Full, mine = g.Possession == me.Team, warn = mine && g.NeedsClear;
             float c = w / 2;
-            if (g.Config.Practice)
+            if (tutorial != null) DrawLesson(c);
+            else if (g.Config.Practice)
             {
                 ui.Fill(new Rect(c - 260, 24, 520, 76), Ui.Panel);
                 ui.Text(new Rect(c - 240, 24, 480, 76), "SHOOTAROUND   " + me.Stats.Fgm + " of " + me.Stats.Fga, 34, Color.white, TextAnchor.MiddleCenter);
@@ -228,12 +273,22 @@ namespace DH.Game
             ui.Fill(new Rect(50, 1022, 320, 10), new Color(1, 1, 1, 0.15f)); ui.Fill(new Rect(50, 1022, 320 * me.Stamina, 10), Ui.Accent);
 
             float age = g.Time - g.ShotFeedbackAt;
-            if (age < 1.2f) ui.Text(new Rect(0, 112, w, 50), g.ShotFeedback, 34, new Color(1, 1, 1, Mathf.Clamp01((1.2f - age) * 3)), TextAnchor.MiddleCenter);
+            if (age < 1.2f) ui.Text(new Rect(0, tutorial != null ? 200 : 112, w, 50), g.ShotFeedback, 34, new Color(1, 1, 1, Mathf.Clamp01((1.2f - age) * 3)), TextAnchor.MiddleCenter);
             float since = Time.time - callAt;
             if (since < 1.3f) ui.Text(new Rect(0, 230, w, 130), call, 110, new Color(1, 1, 1, Mathf.Clamp01((1.3f - since) * 3)), TextAnchor.MiddleCenter);
             if (me.Meter > 0) DrawMeter(me);
             DrawIcons(me);
             if (Controls.Held(Do.Box)) DrawTable(c - 620, 130);
+        }
+
+        void DrawLesson(float c)
+        {
+            Tutorial.Lesson l = tutorial.Now;
+            ui.Fill(new Rect(c - 520, 24, 1040, 168), Ui.Panel);
+            ui.Text(new Rect(c - 500, 30, 1000, 30), "Lesson " + (tutorial.Step + 1) + " of " + Tutorial.Lessons.Length, 22, Ui.Dim, TextAnchor.MiddleCenter);
+            ui.Text(new Rect(c - 500, 58, 1000, 52), tutorial.Passed ? "NICE" : l.Title.ToUpperInvariant(), 40, Color.white, TextAnchor.MiddleCenter);
+            ui.Text(new Rect(c - 500, 110, 1000, 44), Controls.Fill(l.Text), 28, Color.white, TextAnchor.MiddleCenter);
+            for (int i = 0; i < l.Need; i++) ui.Fill(new Rect(c - l.Need * 30 + i * 60 + 4, 166, 52, 10), i < tutorial.Count ? Ui.Accent : new Color(1, 1, 1, 0.15f));
         }
 
         void DrawMeter(Player me)

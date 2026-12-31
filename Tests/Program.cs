@@ -183,6 +183,40 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     Check("shootaround pays a little and stays off the record", new Progress().Practice(me) is { Xp: > 0 and <= 50 });
 }
 
+// --- tutorial: a scripted learner does what each lesson asks
+{
+    string Learn(Build b, bool idle, out float time)
+    {
+        var t = new Tutorial(b); var seat = new Seat(0); var g = t.Game; var took = new float[Tutorial.Lessons.Length]; time = 0; int swaps = 0;
+        for (int i = 0; !t.Finished && time < 900; i++, time += GameSim.Dt)
+        {
+            if (t.Game != g) { g = t.Game; seat = new Seat(0); swaps++; }
+            var me = g.Players[0]; bool mine = g.Holder == me; var inp = new PlayerInput(); took[t.Step] += GameSim.Dt;
+            Vector2 To(Vector3 v) { var d = v - me.Pos; d.Y = 0; return d.Length() < 0.3f ? default : new Vector2(d.X, d.Z) / MathF.Max(1, d.Length()); }
+            if (!idle) switch (t.Step)
+            {
+                case 0: inp.Move = To(t.Mark ?? me.Pos); break;
+                case 1: inp.Move = To(t.Mark ?? me.Pos); inp.Sprint = true; break;
+                case 2: if (i % 60 < 5) { inp.Stick = new Vector2(1, 0); inp.StickWorld = new Vector2(1, 0); } break;
+                case 3: inp.Move = me.Act == Act.Gather ? default : To(new Vector3(0, 0, 4.5f)); inp.Shoot = mine && (me.Act == Act.Gather ? me.Meter < 0.97f : inp.Move == default && i % 40 < 3); break;
+                case 4: inp.Move = To(mine ? new Vector3(0, 0, 1) : new Vector3(0, 0, 5)); if (mine && i % 30 < 5 && me.Pos.Z < 2.6f) inp.Stick = new Vector2(0, 1); break;
+                case 5: inp.Pass = mine && i % 60 < 5; break;
+                case 6: var o = g.Players[1]; inp.Move = To(o.Pos * 0.85f); inp.Lob = o.Act == Act.Gather && o.Meter > 0.75f || g.Holder == null; inp.Shoot = i % 70 < 4; break;
+                case 7: inp.Move = To(g.Ball.PredictAt(2.6f)); inp.Lob = g.Ball.State == BallState.Loose && g.Ball.Pos.Y < 3.1f; break;
+            }
+            seat.Apply(g, inp); t.Before(); g.Tick(); t.After();
+        }
+        return $"{(t.Finished ? "done" : "stuck at " + t.Now.Title)}, {swaps} new games, seconds per lesson {string.Join(" ", took.Select(x => $"{x:0}"))}";
+    }
+    var runs = Enumerable.Range(0, 8).Select(a => (Learn(Build.Create((Archetype)a), false, out float s), s)).ToArray();
+    foreach (var r in runs) Console.WriteLine("      " + r.Item1);
+    Check("every archetype can finish the tutorial", runs.All(r => r.Item1.StartsWith("done")));
+    Check("the tutorial waits for someone who does nothing", Learn(Build.Create(Archetype.Slasher), true, out _).StartsWith("stuck at Move"));
+    var skip = new Tutorial(Build.Create(Archetype.Slasher)); for (int i = 0; i < 8; i++) skip.Skip();
+    Check("every lesson can be skipped", skip.Finished);
+}
+if (args.Length > 0 && args[0] == "tutorial") return failed;
+
 // --- 3v3
 {
     int done = 0, shots = 0, makes = 0, catches = 0, helpers = 0, n = 0; float time = 0; var used = new int[3]; string bad = "";

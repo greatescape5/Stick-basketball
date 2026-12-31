@@ -344,26 +344,27 @@ function read() {
 }
 
 // ------------------------------------------------------------------ loop
-let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, last = 0, acc = 0, state = null, prevState = null, demo = true, practice = false, full = false, score = '';
+let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, last = 0, acc = 0, state = null, prevState = null, demo = true, practice = false, full = false, score = '', lesson = null, lessonIs = '', lessons = [], fresh = false;
 const look = new T.Vector3(0, 1.2, -4.5);
 court(); drawBoard(0, 0); cam.position.set(12, 6, -13);
 
-function start(person, alone = false) {
-  demo = !person; practice = alone; const size = +$('mode').value;
+function start(person, alone = false, teach = false) {
+  demo = !person; practice = alone; lesson = teach ? [0, 0, 0, 0, 0, 0, 0] : null; lessonIs = ''; const size = +$('mode').value;
   const spec = roster5.slots[roster5.main], mates = [+$('mate').value, +$('mate2').value].slice(0, size === 2 ? 1 : 2);
   full = !alone && size === 5; showCourt(full);
-  roster = JSON.parse(game.Start(Math.random() * 1e6 | 0, spec, alone ? 1 : size, alone ? '' : mates.join(), person ? +$('diff').value : 1, +$('quarter').value));
+  roster = JSON.parse(teach ? game.Teach(spec) : game.Start(Math.random() * 1e6 | 0, spec, alone ? 1 : size, alone ? '' : mates.join(), person ? +$('diff').value : 1, +$('quarter').value));
   figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p));
   state = prevState = game.State(); acc = 0; score = ''; overAt = 0; keys.clear();
-  // The demo behind the menus restarts by itself, which must not close Settings.
-  const inSettings = demo && !$('settings').hidden;
-  $('locker').hidden = true; $('settings').hidden = !inSettings; who();
+  // The demo behind the menus restarts by itself, which must not close Settings or the welcome.
+  const inSettings = demo && !($('settings').hidden && $('welcome').hidden);
+  $('locker').hidden = true; if (!demo) $('settings').hidden = $('welcome').hidden = true; who();
   for (const t of [0, 1]) $('n' + t).textContent = full ? ['Home', 'Away'][t] : roster.filter(p => p.team === t).map(p => p.name).join(' + ');
-  $('bug').classList.toggle('alone', alone); $('leave').hidden = true;
+  $('bug').classList.toggle('alone', alone); $('resume').hidden = $('leave').hidden = $('skip').hidden = true;
+  $('hud').classList.toggle('teach', teach); $('lesson').hidden = !teach; mark.visible = false;
   $('hud').hidden = demo; $('menu').hidden = person || inSettings; $('over').hidden = true; playing = person; paused = false; camMode = 0;
   if (!inSettings) document.activeElement?.blur?.();
 }
-function pause() { paused = !paused; $('leave').hidden = !paused; say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
+function pause() { paused = !paused; $('resume').hidden = $('leave').hidden = !paused; $('skip').hidden = !(paused && lesson); say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
 const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function boxTable() {
   const rows = JSON.parse(game.BoxScore()), head = ['Player', 'PTS', 'FG', full ? '3PT' : '2PT', ...(full ? ['FT'] : []), 'REB', 'AST', 'STL', 'BLK', 'TO', full ? 'PF' : 'DNK', '+/-'];
@@ -386,20 +387,45 @@ const xpBar = r => `<div class="xp"><u style="width:${r.need ? r.into / r.need *
 const badge = b => `<div class="badge"><b>${b.name}</b><span>${b.next ? `${b.have} of ${b.next} ${b.unit}` : `${b.have} ${b.unit}`}</span><i>${b.tier ? b.tierName : ''}</i></div>`;
 /** Leaving a game early pays nothing. Shootaround has no end, so leaving it is how it ends. */
 function leave() {
+  if (lesson) { taught(); start(false); return; }
   if (!practice) { start(false); return; }
   paused = false; playing = false; $('hud').hidden = true; $('over').hidden = false; $('boxwrap').hidden = true;
   const [, m, a] = JSON.parse(game.BoxScore())[0]; $('result').textContent = `Shootaround: ${m} of ${a}`; $('again').textContent = 'Keep shooting'; reward(); paused = true; $('again').focus();
 }
-$('leave').onclick = leave;
+$('leave').onclick = leave; $('resume').onclick = () => { document.activeElement.blur(); pause(); };
 function step() {
   const inp = read(); iconHeld = !!(inp[6] & 128); prevState = state; game.Tick(!demo, ...inp); state = game.State();
   const ev = game.Events(); if (ev) for (const line of ev.split('\n')) if (line) { const [t, p, w, x] = line.split('|'); if (!demo || EV[t] === 'Net') onEvent(+t, +p, +w, demo ? '' : x); }
+  if (lesson) follow();
   if (state[4] === 3 && !overAt) overAt = performance.now(); 
 }
+// ------------------------------------------------------------------ tutorial
+/** Read where the lesson is up to. Some lessons bring other players, so the figures may need building again. */
+function follow() {
+  lesson = game.Lesson();
+  if (lesson[6]) { roster = JSON.parse(game.Players()); figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p)); state = prevState = game.State(); }
+  mark.visible = !!lesson[3]; mark.position.set(lesson[4], 0.02, -lesson[5]);
+}
+function drawLesson() {
+  const [n, count, passed] = lesson, l = lessons[n]; if (!l) { endLessons(); return; }
+  const is = [n, count, usingPad, sony].join(); if (is === lessonIs) return; lessonIs = is;
+  const word = id => ({ move: usingPad ? 'LS' : K_('up') + K_('left') + K_('down') + K_('right'), moves: usingPad ? 'RS' : `${K_('sleft')} ${K_('sdown')} ${K_('sright')}`, up: usingPad ? 'RS up' : K_('sup') })[id] ?? hint(id), el = $('lesson').children;
+  el[0].textContent = `Lesson ${n + 1} of ${lessons.length}`; el[1].textContent = passed ? 'Nice' : l.title;
+  el[2].innerHTML = l.text.replace(/{(\w+)}/g, (_, id) => `<kbd>${esc(word(id))}</kbd>`); el[3].innerHTML = Array.from({ length: l.need }, (_, i) => `<i${i < count ? ' class="on"' : ''}></i>`).join('');
+}
+/** Remember that the tutorial was offered. True the first time. */
+function taught() { const first = !store.get('sb-taught', false); store.set('sb-taught', true); return first; }
+function endLessons() { const first = taught(); start(false); if (first) { fresh = true; openLocker(); } }
+$('skip').onclick = () => { game.SkipLesson(); follow(); pause(); };
+$('teach').onclick = $('reteach').onclick = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true, true, true); };
+$('noteach').onclick = () => { taught(); $('welcome').hidden = true; $('menu').hidden = false; $('play').focus(); };
+const mark = new T.Mesh(new T.RingGeometry(0.62, 0.8, 48), new T.MeshBasicMaterial({ color: 0xd8f23c, transparent: true, opacity: 0.95, depthWrite: false })); mark.rotation.x = -Math.PI / 2; mark.visible = false; scene.add(mark);
+
 let overAt = 0, iconHeld = false;
 function hud(q, w, h) {
   const s = `${state[7]}-${state[8]}`; if (s !== score) { score = s; $('s0').textContent = state[7]; $('s1').textContent = state[8]; drawBoard(state[7], state[8]); }
   if (demo) return;
+  if (lesson) { drawLesson(); if (demo) return; }
   const me = state[10], k = HEAD + PER * me, mine = state[5] === roster[me].team, warn = mine && state[6];
   const time = v => `${Math.floor(Math.ceil(v) / 60)}:${String(Math.ceil(v) % 60).padStart(2, '0')}`;
   const mid = full ? `${state[12] > 4 ? 'OT' : 'Q' + state[12]}  ${time(state[13])}   ${state[4] === 4 ? 'FREE THROW' : state[4] === 0 ? 'CHECK BALL' : Math.ceil(state[14])}` : practice ? 'SHOOTAROUND' : warn ? 'TAKE IT BACK' : state[4] === 0 ? 'CHECK BALL' : mine ? 'YOUR BALL' : 'DEFENSE'; $('mid').textContent = mid; $('mid').classList.toggle('warn', !!warn);
@@ -464,7 +490,7 @@ function drawLocker(keepOpts) {
   const s = roster5.slots[sel], f = s.split(';'), d = JSON.parse(game.Describe(s)), o = $('opts');
   const range = (id, label, [lo, hi], v, unit) => `<div class="row"><label for="r-${id}">${label}</label><span><b id="v-${id}">${v}${unit}</b><input type="range" id="r-${id}" data-f="${id}" data-u="${unit}" min="${lo}" max="${hi}" value="${v}"></span></div>`;
   const sw = (id, label, list) => `<div>${label}</div><div class="swatches">${list.map((c, i) => `<button data-s="${id}" data-v="${i}" class="${+f[F[id]] === i ? 'on' : ''}" style="background:${hex(c)}" aria-label="${label} ${i + 1}"></button>`).join('')}</div>`;
-  if (tab === 0) o.innerHTML = `<h2>Player</h2><div class="row"><label for="nm">Name</label><input type="text" id="nm" maxlength="14" value="${esc(f[1])}"></div>
+  if (tab === 0) o.innerHTML = `${fresh ? '<p class="new">Now make your player: choose a name, archetype and body. The other tabs change the build and the look.</p>' : ''}<h2>Player</h2><div class="row"><label for="nm">Name</label><input type="text" id="nm" maxlength="14" value="${esc(f[1])}"></div>
     <div class="row"><label for="ar">Archetype</label><select id="ar">${LABELS.map((l, i) => `<option value="${i}"${+f[2] === i ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="row"><label for="bt">Body</label><select id="bt"><option value="0">Male</option><option value="1"${f[3] === '1' ? ' selected' : ''}>Female</option></select></div>
     <p>Changing the archetype or body spends the points again. Level, badges and record stay.</p>
@@ -495,8 +521,9 @@ $('opts').onchange = e => {
 };
 [0, 1, 2, 3].forEach(i => $('t' + i).onclick = () => { tab = i; drawLocker(); });
 $('close').onclick = () => { zoomIn = true; }; $('full').onclick = () => { zoomIn = false; }; $('rot').onclick = () => { turning = !turning; };
-$('tolocker').onclick = () => { lockOn = true; tab = 0; sel = roster5.main; $('menu').hidden = true; $('locker').hidden = false; figs.forEach(f => f.g.visible = false); ballMesh.visible = false; drawLocker(); };
-$('lockdone').onclick = () => { lockOn = false; $('locker').hidden = true; doll?.dispose(); doll = null; dollSpec = ''; ballMesh.visible = true; start(false); };
+$('tolocker').onclick = () => openLocker();
+function openLocker() { lockOn = true; tab = 0; sel = roster5.main; $('menu').hidden = true; $('locker').hidden = false; figs.forEach(f => f.g.visible = false); ballMesh.visible = false; drawLocker(); }
+$('lockdone').onclick = () => { lockOn = fresh = false; $('locker').hidden = true; doll?.dispose(); doll = null; dollSpec = ''; ballMesh.visible = true; start(false); };
 function lockCam(now, dt) {
   const s = roster5.slots[sel]; if (s !== dollSpec) { dollSpec = s; doll?.dispose(); doll = new Figure(JSON.parse(game.Describe(s)).look); }
   if (turning) turn += dt * 1.4;
@@ -508,7 +535,8 @@ const begin = () => { ac ??= new (window.AudioContext || window.webkitAudioConte
 const shoot = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true, true); };
 $('play').onclick = begin; $('again').onclick = () => practice ? shoot() : begin(); $('shoot').onclick = () => shoot(); $('back').onclick = () => start(false);
 try {
-  game = await boot(); lists = JSON.parse(game.Lists()); loadRoster(store.get('sb-roster', ''));
+  game = await boot(); lists = JSON.parse(game.Lists()); lessons = JSON.parse(game.Lessons()); loadRoster(store.get('sb-roster', ''));
+  $('welcome').hidden = store.get('sb-taught', false);
   start(new URLSearchParams(location.search).has('play'));
   $('play').disabled = $('shoot').disabled = $('tolocker').disabled = false; $('play').textContent = 'Play';
   window.dh = { game, get state() { return state; }, keys, step };
