@@ -1,0 +1,790 @@
+{
+ "presets": [
+  {
+   "body": "M",
+   "name": "Default",
+   "keys": []
+  },
+  {
+   "body": "M",
+   "name": "Square",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 90
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 30
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_BrowHeight_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_LipFullness_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 10
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Lean",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 70
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 80
+    },
+    {
+     "key": "Face_NoseWidth_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_EyeSpacing_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_LipFullness_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 20
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Broad",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_Chin_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_BrowHeight_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 90
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Long",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_NoseWidth_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 90
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_EyeSpacing_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 60
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Round",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_Chin_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_Cheekbones_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 50
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 20
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Sharp",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_NoseWidth_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_BrowHeight_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_LipFullness_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 40
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Young",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_Chin_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_Cheekbones_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 60
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 90
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 30
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Heavy",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 80
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 70
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 60
+    },
+    {
+     "key": "Face_EyeSpacing_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_BrowHeight_Down",
+     "weight": 90
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 40
+    }
+   ]
+  },
+  {
+   "body": "M",
+   "name": "Wide-set",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 70
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 50
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Default",
+   "keys": []
+  },
+  {
+   "body": "F",
+   "name": "Heart",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 70
+    },
+    {
+     "key": "Face_NoseWidth_Down",
+     "weight": 30
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 50
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 20
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Strong",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 90
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_BrowHeight_Down",
+     "weight": 40
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Broad",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_Chin_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 90
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 100
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Long",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 90
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_NoseWidth_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 80
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_EyeSpacing_Down",
+     "weight": 30
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 30
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Round",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_Chin_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_Cheekbones_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 60
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 50
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 10
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Sharp",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_Chin_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_NoseWidth_Down",
+     "weight": 80
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_EyeSpacing_Down",
+     "weight": 10
+    },
+    {
+     "key": "Face_BrowHeight_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_LipFullness_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 40
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Young",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Down",
+     "weight": 40
+    },
+    {
+     "key": "Face_Chin_Down",
+     "weight": 50
+    },
+    {
+     "key": "Face_Cheekbones_Down",
+     "weight": 20
+    },
+    {
+     "key": "Face_NoseLength_Down",
+     "weight": 70
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_EarSize_Up",
+     "weight": 20
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "High-cheek",
+   "keys": [
+    {
+     "key": "Face_Chin_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_EyeSize_Down",
+     "weight": 30
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 40
+    },
+    {
+     "key": "Face_BrowHeight_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 70
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 30
+    }
+   ]
+  },
+  {
+   "body": "F",
+   "name": "Wide-set",
+   "keys": [
+    {
+     "key": "Face_JawWidth_Up",
+     "weight": 20
+    },
+    {
+     "key": "Face_Cheekbones_Up",
+     "weight": 50
+    },
+    {
+     "key": "Face_NoseWidth_Up",
+     "weight": 50
+    },
+    {
+     "key": "Face_NoseLength_Up",
+     "weight": 10
+    },
+    {
+     "key": "Face_EyeSize_Up",
+     "weight": 30
+    },
+    {
+     "key": "Face_EyeSpacing_Up",
+     "weight": 100
+    },
+    {
+     "key": "Face_LipFullness_Up",
+     "weight": 60
+    },
+    {
+     "key": "Face_EarSize_Down",
+     "weight": 50
+    }
+   ]
+  }
+ ]
+}

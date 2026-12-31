@@ -1,0 +1,728 @@
+"""Builds DH_Body_M and DH_Body_F from MakeHuman (MPFB) data. See README.md in this folder.
+
+    python build_bodies.py [M] [F]
+"""
+import gzip
+import importlib
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import body_config as cfg  # noqa: E402
+
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+OUT = os.path.join(REPO, "Assets", "Art", "Characters", "Base")
+MPFB = os.environ.get("MPFB_MODULE", "bl_ext.user_default.mpfb")
+P = "mixamorig:"
+TEX = 2048
+
+# MakeHuman vertex ranges, first and last. Everything else in its mesh is scaffolding.
+BODY, TONGUE, EYE_L, EYE_R = (0, 13379), (13380, 13605), (14598, 14669), (14670, 14741)
+TEETH_LOW, TEETH_UP = (14992, 15059), (15060, 15127)
+KEEP = (BODY, TONGUE, EYE_L, EYE_R, TEETH_LOW, TEETH_UP)
+
+MERGE = {"LeftBreast": "Spine2", "RightBreast": "Spine2", "LeftButtock": "LeftUpLeg", "RightButtock": "RightUpLeg",
+         "LeftOrbicularisTop": "Head", "RightOrbicularisTop": "Head", "LeftOrbicularisBottom": "Head", "RightOrbicularisBottom": "Head",
+         "Root": "Hips"}
+
+
+def service(name, cls):
+    return getattr(importlib.import_module(f"{MPFB}.services.{name}"), cls)
+
+
+# ---------------------------------------------------------------- MakeHuman targets
+
+class Targets:
+    """Target files as plain offsets on MakeHuman's full mesh, in Blender axes and metres."""
+
+    def __init__(self):
+        self.ts = service("targetservice", "TargetService")
+        self.root = service("locationservice", "LocationService").get_mpfb_data("targets")
+        self.cache = {}
+
+    def load(self, name):
+        if name not in self.cache:
+            d = np.zeros((19158, 3))
+            with gzip.open(os.path.join(self.root, name + ".target.gz"), "rt") as f:
+                for line in f:
+                    s = line.split()
+                    if len(s) == 4 and not line.startswith("#"):
+                        x, y, z = map(float, s[1:])
+                        d[int(s[0])] += (x * 0.1, -z * 0.1, y * 0.1)
+            self.cache[name] = d
+        return self.cache[name]
+
+    def mix(self, stack):
+        d = np.zeros((19158, 3))
+        for name, w in stack.items():
+            if name.startswith("lr:"):
+                folder, file = name[3:].split("/")
+                d += w * (self.load(f"{folder}/l-{file}") + self.load(f"{folder}/r-{file}"))
+            else:
+                d += w * self.load(name)
+        return d
+
+    def macro(self, values):
+        info = dict(values, race={"asian": 1 / 3, "caucasian": 1 / 3, "african": 1 / 3})
+        d = np.zeros((19158, 3))
+        for name, w in self.ts.calculate_target_stack_from_macro_info_dict(info, cutoff=0.0001):
+            d += w * self.load(name)
+        return d
+
+
+# ---------------------------------------------------------------- mesh helpers
+
+def coords(mesh):
+    a = np.zeros(len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", a)
+    return a.reshape(-1, 3)
+
+
+def set_coords(mesh, co):
+    mesh.vertices.foreach_set("co", co.ravel())
+    mesh.update()
+
+
+def activate(o):
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+
+
+def neighbours(mesh):
+    e = np.zeros(len(mesh.edges) * 2, "i")
+    mesh.edges.foreach_get("vertices", e)
+    return e.reshape(-1, 2)
+
+
+def smooth(co, edges, mask, steps):
+    """Laplacian smoothing, strongest where mask is 1."""
+    out, ids = co.copy(), np.unique(edges[(mask[edges] > 0).any(1)])
+    if not len(ids) or not np.any(co[ids]):
+        return out
+    edges = np.searchsorted(ids, edges[(mask[edges] > 0).any(1)])
+    co, mask = co[ids], mask[ids]
+    n = np.zeros(len(co))
+    np.add.at(n, edges[:, 0], 1)
+    np.add.at(n, edges[:, 1], 1)
+    for _ in range(steps):
+        s = np.zeros_like(co)
+        np.add.at(s, edges[:, 0], co[edges[:, 1]])
+        np.add.at(s, edges[:, 1], co[edges[:, 0]])
+        co += (s / np.maximum(n, 1)[:, None] - co) * mask[:, None] * 0.7
+    out[ids] = co
+    return out
+
+
+def loops_uv(mesh):
+    uv = np.zeros(len(mesh.loops) * 2)
+    mesh.uv_layers[0].data.foreach_get("uv", uv)
+    vi = np.zeros(len(mesh.loops), "i")
+    mesh.loops.foreach_get("vertex_index", vi)
+    return uv.reshape(-1, 2), vi
+
+
+def mask_image(name):
+    """One of MPFB's CC0 region masks, as a 0-1 array with row 0 at the bottom."""
+    root = service("locationservice", "LocationService").get_mpfb_data("textures")
+    im = bpy.data.images.load(os.path.join(root, name))
+    a = np.array(im.pixels[:], dtype="f").reshape(im.size[1], im.size[0], 4)[..., 0]
+    bpy.data.images.remove(im)
+    return a
+
+
+def sample(img, uv):
+    h, w = img.shape[:2]
+    return img[np.clip((uv[..., 1] * h).astype(int), 0, h - 1), np.clip((uv[..., 0] * w).astype(int), 0, w - 1)]
+
+
+def save_png(name, rgba):
+    path = os.path.join(OUT, name + ".png")
+    old = bpy.data.images.get(name)
+    if old:
+        bpy.data.images.remove(old)
+    im = bpy.data.images.new(name, rgba.shape[1], rgba.shape[0], alpha=True)
+    im.pixels.foreach_set(rgba.astype("f").ravel())
+    im.filepath_raw, im.file_format = path, "PNG"
+    im.save()
+    bpy.data.images.remove(im)
+    im = bpy.data.images.load(path)
+    im.name = name
+    return im
+
+
+# ---------------------------------------------------------------- weights and skeleton
+
+def weight_table(o, bones):
+    index = {g.index: g.name for g in o.vertex_groups}
+    slot = {b: i for i, b in enumerate(bones)}
+    w = np.zeros((len(o.data.vertices), len(bones)))
+    for v in o.data.vertices:
+        for g in v.groups:
+            name = index[g.group]
+            if not name.startswith(P):
+                continue
+            name = P + MERGE.get(name[len(P):], name[len(P):])
+            if name in slot:
+                w[v.index, slot[name]] += g.weight
+    return w
+
+
+def limit(w):
+    """Unity's default: four bones per vertex, adding up to 1."""
+    w = w.copy()
+    np.put_along_axis(w, np.argsort(w, axis=1)[:, :-4], 0, axis=1)
+    w[w < 0.004] = 0
+    total = w.sum(1, keepdims=True)
+    assert (total > 0).all(), f"{(total == 0).sum()} vertices have no bone"
+    return w / total
+
+
+def write_weights(o, w, bones):
+    o.vertex_groups.clear()
+    for i, b in enumerate(bones):
+        g = o.vertex_groups.new(name=b)
+        for v in np.nonzero(w[:, i])[0]:
+            g.add([int(v)], float(w[v, i]), "REPLACE")
+
+
+def add_sockets(arm, co, lobes):
+    """Attachment points for rigid items. Unity sees each one with Y up and Z forward when the body is at rest;
+    wrist sockets instead run Y down the forearm toward the hand, with Z out of the back of the wrist."""
+    eb = arm.data.edit_bones
+    head = eb[P + "Head"]
+    skull = co[:13380]
+    skull = skull[skull[:, 2] > head.head.z + 0.02]
+    top = skull[np.argmax(skull[:, 2])]
+    eye = {s: eb[P + s + "Eye"].head.copy() for s in ("Left", "Right")}
+    front = lambda x, z, r: skull[(np.abs(skull[:, 0] - x) < r) & (np.abs(skull[:, 2] - z) < r)][:, 1].min()
+    mid = skull[np.abs(skull[:, 0]) < 0.012]
+    nose = mid[np.argmin(np.where(mid[:, 2] < eye["Left"].z, mid[:, 1], 9))]
+    out = {"Socket_Head": ("Head", (0, (skull[:, 1].min() + skull[:, 1].max()) / 2, top[2])),
+           "Socket_Eyes": ("Head", (0, front(eye["Left"].x, eye["Left"].z, 0.02), eye["Left"].z)),
+           "Socket_Nose": ("Head", tuple(nose)),
+           "Socket_Neck": ("Spine2", tuple(eb[P + "Neck"].head))}
+    for side, s in (("Left", 1), ("Right", -1)):
+        t = "L" if s > 0 else "R"
+        e = eye[side]
+        out["Socket_Ear_" + t] = ("Head", tuple(lobes[side]))
+        bz = e.z + 0.024
+        out["Socket_Brow_" + t] = ("Head", (e.x + s * 0.016, front(e.x + s * 0.016, bz, 0.01), bz))
+        fore, shin, clav = eb[P + side + "ForeArm"], eb[P + side + "Leg"], eb[P + side + "Shoulder"]
+        out["Socket_Wrist_" + t] = (side + "ForeArm", tuple(fore.head.lerp(fore.tail, 0.93)))
+        out["Socket_Ankle_" + t] = (side + "Leg", tuple(shin.head.lerp(shin.tail, 0.95)))
+        mx = (clav.head.x + clav.tail.x) / 2
+        body = co[:13380]
+        over = body[(np.abs(body[:, 0] - mx) < 0.02) & (np.abs(body[:, 1] - clav.tail.y) < 0.03)]
+        out["Socket_Shoulder_" + t] = (side + "Shoulder", (mx, clav.tail.y, over[:, 2].max()))
+    for name, (parent, at) in out.items():
+        b = eb.new(name)
+        b.head, b.use_deform = Vector(at), False
+        y, z = Vector((0, 0, 1)), Vector((0, -1, 0))
+        if "Wrist" in name:
+            fore = eb[P + parent]
+            y = (fore.tail - fore.head).normalized()
+            z = Vector((1 if name.endswith("L") else -1, 0, 0))
+        b.tail = b.head + y * 0.04
+        b.align_roll(z)
+        b.parent = eb[P + parent]
+
+
+# ---------------------------------------------------------------- textures
+
+def rasterize(mesh, uv, vi, co, size):  # co may carry extra columns after x, y, z
+    """Where on the body each texel sits, and how many faces claim it."""
+    pos = np.zeros((size, size, co.shape[1]))
+    hits = np.zeros((size, size), "i")
+    mesh.calc_loop_triangles()
+    tri = np.zeros(len(mesh.loop_triangles) * 3, "i")
+    mesh.loop_triangles.foreach_get("loops", tri)
+    for t in tri.reshape(-1, 3):
+        if vi[t[0]] > BODY[1]:
+            continue
+        a = uv[t] * size - 0.5
+        lo, hi = np.maximum(np.floor(a.min(0)).astype(int), 0), np.minimum(np.ceil(a.max(0)).astype(int), size - 1)
+        x, y = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1))
+        (x0, y0), (x1, y1), (x2, y2) = a
+        d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        if abs(d) < 1e-9:
+            continue
+        u = ((y1 - y2) * (x - x2) + (x2 - x1) * (y - y2)) / d
+        v = ((y2 - y0) * (x - x2) + (x0 - x2) * (y - y2)) / d
+        w = 1 - u - v
+        inside = (u > 0) & (v > 0) & (w > 0)
+        hits[y[inside], x[inside]] += 1
+        near = (u >= -0.02) & (v >= -0.02) & (w >= -0.02)
+        c = co[vi[t]]
+        pos[y[near], x[near]] = u[near][:, None] * c[0] + v[near][:, None] * c[1] + w[near][:, None] * c[2]
+    return pos, hits
+
+
+def bleed(img, filled, steps=10):
+    """Grow the painted islands so seams do not show at lower mip levels."""
+    img, filled = img.copy(), filled.copy()
+    for _ in range(steps):
+        for ax, s in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            f, i = np.roll(filled, s, ax), np.roll(img, s, ax)
+            take = f & ~filled
+            img[take] = i[take]
+            filled |= take
+    return img
+
+
+def ramp(x, edge, soft):
+    return np.clip((x - edge) / soft + 0.5, 0, 1)
+
+
+def paint(kind, name, mesh, co, arm, sleeve):
+    uv, vi = loops_uv(mesh)
+    pos, hits = rasterize(mesh, uv, vi, np.column_stack([co, sleeve]), TEX)
+    filled = np.abs(pos).sum(2) > 0
+    x, y, z = np.abs(pos[..., 0]), pos[..., 1], pos[..., 2]
+    b = {k.name.replace(P, ""): k for k in arm.data.bones}
+    at = lambda n: b[n].head_local
+    s = cfg.BODIES[kind]["height"] / 1.98
+    g = (np.arange(TEX) + 0.5) / TEX
+    grid = np.stack(np.meshgrid(g, g), -1)
+
+    # Training kit, so the bare base is never undressed. Painted on, and hidden under any clothes.
+    torso = x < abs(at("LeftArm").x) * 1.35
+    crotch, waist = at("LeftUpLeg").z, at("Spine").z
+    kit = ramp(z, crotch - 0.20 * s, 0.003) * ramp(-z, -(waist + 0.075 * s), 0.003) * torso
+    if kind == "F":
+        chest, neck, shoulder = at("Spine2").z, at("Neck").z, abs(at("LeftArm").x)
+        front = y < at("LeftArm").y
+        scoop = np.where(front, neck - 0.085 * s + 6.5 * x ** 2 / s, neck - 0.05 * s + 5 * x ** 2 / s)
+        armhole = shoulder * 0.70 + np.clip(at("LeftArm").z - 0.01 * s - z, 0, 0.1) ** 2 * 14
+        top = ramp(z, chest + 0.015 * s, 0.003) * ramp(scoop, z, 0.003) * ramp(armhole, x, 0.003) * ramp(0.3, pos[..., 3], 0.03)
+        kit = np.maximum(kit, top * torso)
+
+    # Eyebrows follow the brow slider because they are part of the skin.
+    e = at("LeftEye")
+    t = np.clip((x - e.x + 0.019) / 0.044, 0, 1)
+    arch = e.z + (0.0205 if kind == "M" else 0.0235) + 0.006 * np.sin(t * math.pi * 0.85) - 0.003 * t
+    thick = (0.0052 if kind == "M" else 0.0038) * (1 - 0.65 * t ** 2)
+    brow = ramp(thick, np.abs(z - arch), 0.0028) * ramp(x, e.x - 0.017, 0.010) * ramp(e.x + 0.027, x, 0.004) * (y < e.y)
+
+    lips = sample(mask_image("mpfb_lips.jpg"), grid) * filled
+    nails = np.maximum(sample(mask_image("mpfb_fingernails.jpg"), grid), sample(mask_image("mpfb_toenails.jpg"), grid))
+    skin = np.ones((TEX, TEX, 3)) * 0.93
+    for mask, colour in ((lips, (0.80, 0.62, 0.60)), (nails, (1.0, 0.95, 0.93)), (brow, (0.9, 0.9, 0.9)), (kit, (0.72, 0.72, 0.72))):
+        skin += (np.array(colour) - skin) * np.clip(mask, 0, 1)[..., None]
+    trim = (kit > 0.02) & (kit < 0.98)
+    skin[trim] *= 0.9
+    ones = np.ones((TEX, TEX, 1))
+    base = save_png(name + "_BaseColor", np.concatenate([bleed(skin, filled), ones], 2))
+    tint = np.stack([kit, brow, np.clip(1 - kit - brow, 0, 1)], 2)
+    tint = save_png(name + "_TintMask", np.concatenate([bleed(tint, filled), ones], 2))
+    tint.colorspace_settings.name = "Non-Color"
+    return base, tint, float((hits > 1).sum() / max((hits > 0).sum(), 1))
+
+
+def paint_eyes():
+    """Shared by both bodies: eye on the left half, teeth and tongue on the right."""
+    n = 512
+    a = np.ones((n, n, 4))
+    y, x = np.mgrid[0:n, 0:n]
+    r = np.hypot((x - 128) / 128, (y - 256) / 128)
+    rgb = np.ones((n, n, 3)) * (0.9, 0.89, 0.87)
+    for edge, colour in ((0.41, (0.10, 0.06, 0.04)), (0.365, (0.30, 0.17, 0.09)), (0.185, (0.02, 0.02, 0.02))):
+        k = ramp(edge, r, 0.03)[..., None]
+        rgb = rgb * (1 - k) + np.array(colour) * k
+    glint = ramp(0.07, np.hypot((x - 128) / 128 - 0.13, (y - 256) / 128 - 0.15), 0.03)[..., None]
+    rgb = rgb * (1 - glint) + glint
+    rgb[:256, 256:] = (0.92, 0.90, 0.85)
+    rgb[256:, 256:] = (0.62, 0.30, 0.28)
+    a[..., :3] = rgb
+    return save_png("DH_Body_EyesMouth_BaseColor", a)
+
+
+def map_eyes(mesh, co):
+    """The eyes look out along -Y, so project the iris onto them from the front."""
+    layer = mesh.uv_layers[0].data
+    span = {}
+    for r in (EYE_L, EYE_R):
+        p = co[r[0]:r[1] + 1]
+        span[r] = ((p.min(0) + p.max(0)) / 2, (p.max(0) - p.min(0)).max() / 2)
+    for loop in mesh.loops:
+        v = loop.vertex_index
+        if v <= BODY[1]:
+            continue
+        for r, (c, rad) in span.items():
+            if r[0] <= v <= r[1]:
+                d = (co[v] - c) / rad
+                flat = d[[0, 2]] if d[1] < 0 else d[[0, 2]] / max(np.hypot(d[0], d[2]), 1e-6)
+                layer[loop.index].uv = (0.25 + flat[0] * 0.24, 0.5 + flat[1] * 0.24)
+                break
+        else:
+            layer[loop.index].uv = (0.75, 0.75) if TONGUE[0] <= v <= TONGUE[1] else (0.75, 0.25)
+
+
+def material(name, image, tint=None):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    n, l = m.node_tree.nodes, m.node_tree.links
+    bsdf = next(x for x in n if x.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Roughness"].default_value = 0.62 if tint else 0.25
+    t = n.new("ShaderNodeTexImage")
+    t.image = image
+    if not tint:
+        l.new(t.outputs[0], bsdf.inputs["Base Color"])
+        return m
+    # Preview of the DH_Skin shader: texture times kit, brow and skin colours, picked by the mask.
+    k = n.new("ShaderNodeTexImage")
+    k.image = tint
+    sep = n.new("ShaderNodeSeparateColor")
+    l.new(k.outputs[0], sep.inputs[0])
+    last = None
+    for label, out, colour in (("Skin", None, "7F5539"), ("Kit", 0, "8E9196"), ("Brow", 1, "2A1D17")):
+        c = n.new("ShaderNodeRGB")
+        c.name = c.label = label
+        c.outputs[0].default_value = [*linear(colour), 1]
+        if last is None:
+            last = c.outputs[0]
+            continue
+        mix = n.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        l.new(sep.outputs[out], mix.inputs["Factor"])
+        l.new(last, mix.inputs[6])
+        l.new(c.outputs[0], mix.inputs[7])
+        last = mix.outputs[2]
+    mul = n.new("ShaderNodeMix")
+    mul.data_type, mul.blend_type = "RGBA", "MULTIPLY"
+    mul.inputs["Factor"].default_value = 1
+    l.new(t.outputs[0], mul.inputs[6])
+    l.new(last, mul.inputs[7])
+    l.new(mul.outputs[2], bsdf.inputs["Base Color"])
+    return m
+
+
+def linear(hexa):
+    return [((int(hexa[i:i + 2], 16) / 255 + 0.055) / 1.055) ** 2.4 for i in (0, 2, 4)]
+
+
+# ---------------------------------------------------------------- the build
+
+def recentre(delta, joints, w, bones, rest):
+    """Take out the part of a slider that moves the skeleton, which stays put in the game."""
+    out = delta.copy()
+    for i, b in enumerate(bones):
+        head, tail = rest[b]
+        hd, td = joints[b]
+        ax = tail - head
+        t = np.clip(((w["co"] - head) @ ax) / (ax @ ax), 0, 1)[:, None]
+        out -= w["w"][:, i:i + 1] * (hd * (1 - t) + td * t)
+    return out
+
+
+def lod(src, level, ratio, deltas, w_names):
+    """A lighter copy: decimate, then carry the shape keys over from the nearest point on the full mesh."""
+    o = src.copy()
+    o.data = src.data.copy()
+    o.name = o.data.name = src.name[:-1] + str(level)
+    bpy.context.collection.objects.link(o)
+    o.shape_key_clear()
+    if level == 2:  # teeth and tongue are never seen from this far
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        first_eye = TONGUE[1] - TONGUE[0] + 1 + BODY[1] + 1
+        last_eye = first_eye + 143
+        bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index > last_eye or BODY[1] < v.index < first_eye], context="VERTS")
+        bm.to_mesh(o.data)
+        bm.free()
+    activate(o)
+    want = ratio * tris(src)
+    m = o.modifiers.new("Decimate", "DECIMATE")
+    m.ratio = want / tris(o)
+    m.use_symmetry, m.symmetry_axis = False, "X"
+    bpy.ops.object.modifier_move_to_index(modifier=m.name, index=0)
+    bpy.ops.object.modifier_apply(modifier=m.name)
+    co, base = coords(o.data), coords(src.data)
+    polys = [tuple(p.vertices) for p in src.data.polygons]
+    tree = BVHTree.FromPolygons([Vector(c) for c in base], polys)
+    who, how = [], []
+    for c in co:
+        at, _, f, _ = tree.find_nearest(Vector(c))
+        ids = polys[f]
+        who.append((list(ids) + [ids[0]] * 4)[:4])
+        how.append((list(poly_3d_calc([Vector(base[i]) for i in ids], at)) + [0] * 4)[:4])
+    who, how = np.array(who), np.array(how)[..., None]
+    add_keys(o, co, {k: (d[who] * how).sum(1) for k, d in deltas.items()})
+    write_weights(o, limit(weight_table(o, w_names)), w_names)
+    return o
+
+
+def tris(o):
+    return sum(len(p.vertices) - 2 for p in o.data.polygons)
+
+
+def add_keys(o, co, deltas):
+    o.shape_key_add(name="Basis", from_mix=False)
+    for k, d in deltas.items():
+        key = o.shape_key_add(name=k, from_mix=False)
+        key.data.foreach_set("co", (co + d).ravel())
+        key.value = 0
+
+
+def build(kind, targets):
+    spec, name = cfg.BODIES[kind], "DH_Body_" + kind
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.preferences.addon_enable(module=MPFB)
+    human = service("objectservice", "ObjectService").load_base_mesh(scale_factor=0.1, load_vertex_groups=True)
+    mesh = human.data
+    raw = coords(mesh)
+    full = raw + targets.macro(spec["macro"]) + targets.mix(spec["targets"])
+    lo, hi = full[:13380, 2].min(), full[:13380, 2].max()
+    k = spec["height"] / (hi - lo)
+    lift = np.array([0, 0, -lo * k])
+    full = full * k + lift
+
+    # Soften small anatomical detail, which would only read as noise through clothing.
+    uv, vi = loops_uv(mesh)
+    m = np.zeros(len(full))
+    np.maximum.at(m, vi, sample(mask_image("mpfb_aureolae.jpg"), uv))
+    spots = np.nonzero(m[:13380] > 0.5)[0]
+    edges = neighbours(mesh)
+    unit = spec["height"] / 1.98
+    m[:] = 0
+    skin = full[:13380]
+    low = skin[(np.abs(skin[:, 0]) < 0.004) & (skin[:, 2] > spec["height"] * 0.4)]
+    centres = [(full[spots[full[spots, 0] * side > 0]].mean(0), (0.05 if kind == "M" else 0.08) * unit) for side in (1, -1)]
+    centres.append((low[np.argmin(low[:, 2])] + (0, -0.03 * unit, 0.03 * unit), 0.06 * unit))
+    for c, reach in centres:
+        m[:13380] = np.maximum(m[:13380], np.clip(1 - np.linalg.norm(skin - c, axis=1) / reach, 0, 1) ** 0.7)
+    full = smooth(full, edges, m, 400)
+    # A rounder skull for hats and hair to sit on.
+    dome = np.zeros(len(full))
+    dome[:13380] = np.clip((full[:13380, 2] - spec["height"] + 0.115) / 0.03, 0, 1)
+    full = smooth(full, edges, dome, 6)
+    full[:, 2] *= spec["height"] / full[:13380, 2].max()
+    set_coords(mesh, full)
+
+    # Skeleton: MPFB's Mixamo rig fitted to this body, minus the bones Mixamo does not have.
+    arm = service("humanservice", "HumanService").add_builtin_rig(human, "mixamo_unity")
+    arm.name = arm.data.name = "DH_Rig"
+    activate(arm)
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    for b in eb:
+        b.use_connect = False
+    for b in MERGE:
+        eb.remove(eb[P + b])
+    bones = [b.name for b in eb]
+    rest = {b.name: (np.array(b.head), np.array(b.tail)) for b in eb}
+    lobes = {}
+    for side, t in (("Left", "l"), ("Right", "r")):
+        moved = np.linalg.norm(targets.load(f"ears/{t}-ear-lobe-incr"), axis=1)
+        lobes[side] = full[moved > moved.max() * 0.7].mean(0)
+    add_sockets(arm, full, lobes)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    keep = np.concatenate([np.arange(a, b + 1) for a, b in KEEP])
+    w = weight_table(human, bones)
+    for r, bone in ((EYE_L, "LeftEye"), (EYE_R, "RightEye"), (TEETH_LOW, "Jaw"), (TONGUE, "Jaw"), (TEETH_UP, "Head")):
+        w[r[0]:r[1] + 1] = 0
+        w[r[0]:r[1] + 1, bones.index(P + bone)] = 1
+    w = limit(w[keep])
+
+    # Shape keys, as offsets from this body. Joints are read from MakeHuman's joint markers via the rig definition.
+    with open(os.path.join(service("locationservice", "LocationService").get_mpfb_data("rigs"), "standard", "rig.mixamo_unity.json")) as f:
+        rig = json.load(f)
+    rig = rig.get("bones", rig)
+    joint = lambda d, end: d[end["vertex_indices"]].mean(0) if end["strategy"] == "MEAN" else np.zeros(3)
+    wide = {"w": w, "co": full[keep]}
+    deltas = {}
+
+    def key(label, d, fix):
+        d = smooth(d * k, edges, m, 200)
+        if fix:
+            joints = {b: (joint(d, rig[b]["head"]), joint(d, rig[b]["tail"])) for b in bones}
+            d = recentre(d[keep], joints, wide, bones, rest)
+        else:
+            d = d[keep]
+        d[np.abs(d) < 1e-6] = 0
+        deltas[label] = d
+
+    plain = targets.macro(spec["macro"])
+    for label, t in cfg.BODY_KEYS.items():
+        key("Body_" + label, (targets.macro({**spec["macro"], **t["macro"]}) - plain if "macro" in t else 0) + targets.mix({n: v for n, v in t.items() if n != "macro"}), True)
+    for label, (up, down) in cfg.FACE_KEYS.items():
+        key(f"Face_{label}_Up", targets.mix(up), False)
+        key(f"Face_{label}_Down", targets.mix(down), False)
+
+    # Drop MakeHuman's scaffolding. Vertex order is kept, so both bodies match vertex for vertex.
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    good = set(keep.tolist())
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index not in good], context="VERTS")
+    bm.to_mesh(mesh)
+    bm.free()
+    co = coords(mesh)
+    assert np.allclose(co, full[keep], atol=1e-5)
+    # After this the parts sit in one run: body, tongue, left eye, right eye, lower teeth, upper teeth.
+    renum = {}
+    at = 0
+    for r in KEEP:
+        renum[r] = (at, at + r[1] - r[0])
+        at += r[1] - r[0] + 1
+    globals().update(EYE_L=renum[KEEP[2]], EYE_R=renum[KEEP[3]], TEETH_LOW=renum[KEEP[4]], TEETH_UP=renum[KEEP[5]])
+    base, tint, overlap = paint(kind, name, mesh, co, arm, sum(w[:, bones.index(P + a + b)] for a in ("Left", "Right") for b in ("Arm", "ForeArm", "Hand")))
+    map_eyes(mesh, co)
+    mesh.uv_layers[0].name = "UVMap"
+    mesh.materials.clear()
+    mesh.materials.append(material("DH_Skin", base, tint))
+    mesh.materials.append(material("DH_EyesMouth", paint_eyes()))
+    for p in mesh.polygons:
+        p.material_index = 0 if p.vertices[0] <= BODY[1] else 1
+        p.use_smooth = True
+
+    for md in [m for m in human.modifiers if m.type != "ARMATURE"]:
+        human.modifiers.remove(md)
+    human.name = mesh.name = name + "_LOD0"
+    write_weights(human, w, bones)
+    add_keys(human, co, deltas)
+    for o in (human, arm):
+        for key_ in list(o.keys()):
+            del o[key_]
+    lods = [human, lod(human, 1, 0.5, deltas, bones), lod(human, 2, 0.25, deltas, bones)]
+
+    globals().update(EYE_L=KEEP[2], EYE_R=KEEP[3], TEETH_LOW=KEEP[4], TEETH_UP=KEEP[5])
+    poses(arm)
+    report = {"height": round(float(co[:13380, 2].max() - co[:13380, 2].min()), 3), "triangles": [tris(o) for o in lods],
+              "vertices": [len(o.data.vertices) for o in lods], "bones": len(arm.data.bones), "shape_keys": len(deltas), "uv_overlap": round(overlap, 5)}
+    j = {b.name.replace(P, ""): b.head_local for b in arm.data.bones}
+    span = 2 * (abs(j["LeftArm"].x) + (j["LeftForeArm"] - j["LeftArm"]).length + (j["LeftHand"] - j["LeftForeArm"]).length
+                + max((Vector(c) - j["LeftHand"]).length for c in co[:13380] if c[0] > j["LeftHand"].x))
+    foot = co[(co[:, 2] < 0.12) & (co[:, 0] > 0)]
+    report.update(wingspan=round(span, 3), inseam=round(j["LeftUpLeg"].z, 3), foot=round(float(np.ptp(foot[:, 1])), 3))
+    for s in ("Left", "Right"):
+        assert w[:, bones.index(P + s + "Hand")].any()
+    export(name, arm, lods)
+    print("REPORT", name, json.dumps(report))
+    return report
+
+
+def export(name, arm, lods):
+    for o in lods[1:]:
+        o.hide_set(True)
+        o.hide_render = True
+    for im in bpy.data.images:
+        if im.filepath:
+            im.filepath = "//" + os.path.basename(im.filepath)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, name + ".blend"), compress=True, relative_remap=False)
+    # Blender is Z-up and Unity is Y-up. Turn the data one way and the object the other,
+    # so the exporter's own turn lands on rotation 0, scale 1 in Unity.
+    for o in lods:
+        o.hide_set(False)
+    arm.animation_data_clear()
+    for b in arm.pose.bones:
+        b.matrix_basis = Matrix()
+    turn = Matrix.Rotation(math.radians(-90), 4, "X")
+    arm.data.transform(turn)
+    for o in lods:
+        o.parent, o.matrix_world = None, Matrix()
+        o.data.transform(turn, shape_keys=True)
+        o.parent, o.matrix_parent_inverse, o.matrix_basis = arm, Matrix(), Matrix()
+    arm.matrix_world = turn.inverted()
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in (arm, *lods):
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, name + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
+                             apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y", use_mesh_modifiers=False,
+                             add_leaf_bones=False, bake_anim=False, mesh_smooth_type="FACE", path_mode="STRIP")
+
+
+# ---------------------------------------------------------------- test poses
+
+# Which way each bone points, for the left side as (out, back, up). Right side is mirrored unless given.
+POSES = {
+    "TPose": {"Arm": (1, 0, 0), "ForeArm": (1, 0, 0), "Hand": (1, 0, 0), "UpLeg": (0.03, 0, -1), "Leg": (0.0, 0, -1)},
+    "Dribble": {"Spine": (0, -0.35, 1), "Spine1": (0, -0.4, 1), "Spine2": (0, -0.35, 1), "Neck": (0, -0.15, 1),
+                "UpLeg": (0.35, -0.75, -1), "Leg": (0.05, 0.55, -1), "Foot": (0.2, -1, -0.45),
+                "LeftArm": (0.5, -0.1, -1), "LeftForeArm": (0.15, -1, -0.35), "LeftHand": (0, -1, -0.25),
+                "RightArm": (0.8, -0.5, -0.7), "RightForeArm": (0.1, -1, 0.1), "RightHand": (0, -1, 0.1)},
+    "JumpShot": {"UpLeg": (0.1, -0.12, -1), "Leg": (0.02, 0.25, -1), "Foot": (0.1, -0.5, -1), "Head": (0, -0.1, 1),
+                 "RightShoulder": (1, 0, 0.45), "RightArm": (0.2, -0.45, 1), "RightForeArm": (-0.1, -0.15, 1), "RightHand": (0, -1, 0.35),
+                 "LeftShoulder": (1, 0, 0.35), "LeftArm": (0.4, -0.8, 0.8), "LeftForeArm": (-0.4, -0.2, 1), "LeftHand": (-0.2, -0.1, 1)},
+    "Dunk": {"Spine1": (0, 0.12, 1), "Spine2": (0, 0.15, 1), "RightShoulder": (1, 0, 0.6), "RightArm": (0.25, -0.1, 1), "RightForeArm": (0.05, -0.25, 1),
+             "RightHand": (0, -0.8, 0.7), "LeftArm": (1, 0.1, -0.35), "LeftForeArm": (0.8, -0.7, 0.1), "LeftHand": (0.7, -0.7, 0),
+             "LeftUpLeg": (0.15, -1, -0.35), "LeftLeg": (0.05, 0.6, -1), "RightUpLeg": (0.12, 0.15, -1), "RightLeg": (0.02, 0.8, -1), "Foot": (0.1, -0.5, -1)},
+    "DefensiveCrouch": {"Hips": (0, -0.35, 1), "Spine": (0, -0.35, 1), "Spine1": (0, -0.4, 1), "Spine2": (0, -0.4, 1), "Neck": (0, -0.1, 1), "Head": (0, 0.05, 1),
+                        "UpLeg": (0.65, -0.85, -0.65), "Leg": (0.05, 0.5, -1), "Foot": (0.35, -1, -0.5),
+                        "Arm": (1, -0.35, -0.35), "ForeArm": (0.7, -0.8, 0.3), "Hand": (0.4, -0.7, 0.6)},
+}
+
+
+def poses(arm):
+    """One action per test pose, marked as pose assets' cheap cousin: a single key on frame 1."""
+    order = [b for b in arm.pose.bones if b.name.startswith(P)]
+    order.sort(key=lambda b: len(b.parent_recursive))
+    arm.animation_data_create()
+    for name, want in POSES.items():
+        act = bpy.data.actions.new("DH_Test_" + name)
+        act.use_fake_user = True
+        arm.animation_data.action = act
+        for b in arm.pose.bones:
+            b.matrix_basis = Matrix()
+        bpy.context.view_layer.update()
+        for b in order:
+            short = b.name[len(P):]
+            side = "Left" if short.startswith("Left") else "Right" if short.startswith("Right") else ""
+            d = want.get(short) or want.get(short[len(side):])
+            if d is not None:
+                d = Vector((d[0] * (-1 if side == "Right" else 1), d[1], d[2])).normalized()
+                m = b.matrix
+                turn = m.to_3x3().col[1].normalized().rotation_difference(d)
+                at = m.translation.copy()
+                b.matrix = Matrix.Translation(at) @ turn.to_matrix().to_4x4() @ m.to_3x3().to_4x4()
+                bpy.context.view_layer.update()
+        # Stand on the floor, except in the air.
+        toes = min(b.tail.z for b in arm.pose.bones if "Foot" in b.name or "Toe" in b.name)
+        rest = min(b.tail_local.z for b in arm.data.bones if "Foot" in b.name or "Toe" in b.name)
+        hips = arm.pose.bones[P + "Hips"]
+        m = hips.matrix.copy()
+        m.translation.z += rest - toes + {"JumpShot": 0.35, "Dunk": 0.75}.get(name, 0)
+        hips.matrix = m
+        bpy.context.view_layer.update()
+        for b in order:
+            b.rotation_mode = "QUATERNION"
+            b.rotation_quaternion = b.matrix_basis.to_quaternion()
+            b.keyframe_insert("rotation_quaternion", frame=1)
+        hips.keyframe_insert("location", frame=1)
+    arm.animation_data.action = None
+    for b in arm.pose.bones:
+        b.matrix_basis = Matrix()
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    bpy.ops.preferences.addon_enable(module=MPFB)
+    targets = Targets()
+    kinds = [a for a in sys.argv[1:] if a in cfg.BODIES] or list(cfg.BODIES)
+    for kind in kinds:
+        build(kind, targets)
+    names = [f"Face_{n}" for n in cfg.FACE_ORDER]
+    presets = [{"body": b, "name": n, "keys": [{"key": f"{k}_{'Up' if v > 0 else 'Down'}", "weight": abs(v)} for k, v in zip(names, vals) if v]}
+               for b, rows in cfg.FACE_PRESETS.items() for n, vals in rows]
+    with open(os.path.join(OUT, "DH_FacePresets.json"), "w", newline="\n") as f:
+        json.dump({"presets": presets}, f, indent=1)
+        f.write("\n")
+
+
+if __name__ == "__main__":
+    main()
