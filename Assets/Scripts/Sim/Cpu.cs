@@ -256,7 +256,7 @@ namespace DH.Sim
         void Defend(Player p, Brain b, ref PlayerInput i)
         {
             Player man = null;
-            foreach (Player o in g.Opponents(p)) if (o.Slot == p.Slot) man = o;
+            foreach (Player o in g.Opponents(p)) if (o.Slot == p.Guards) man = o;
             if (man == null) return;
             Player h = g.Holder;
             b.Seen += (man.Pos + man.Vel * 0.12f - b.Seen) * M.Clamp01(GameSim.Dt / react * 1.6f);
@@ -274,7 +274,7 @@ namespace DH.Sim
             if (!on && h != null && Court.DistToRim(h.Pos) < 5.5f)
             {
                 Player first = null;
-                foreach (Player o in g.Players) if (o.Team == p.Team && o.Slot == h.Slot) first = o;
+                foreach (Player o in g.Players) if (o.Team == p.Team && o.Guards == h.Slot) first = o;
                 if (first == null || !first.OnFeet || Court.DistToRim(first.Pos) > Court.DistToRim(h.Pos) + 0.2f)
                 {
                     help = true;

@@ -44,6 +44,14 @@ namespace DH.Sim
             if (!p.CanAct) return;
             p.Post = i.Stance;
 
+            if (i.Icon)
+            {
+                int pick = Down(i.Pass, w.Pass) ? 0 : Down(i.Bounce, w.Bounce) ? 1 : Down(i.Shoot, w.Shoot) ? 2 : Down(i.Lob, w.Lob) ? 3 : -1;
+                Player t = pick < 0 ? null : MateAt(p, pick);
+                if (t != null) Pass(p, false, false, false, t);
+                return;
+            }
+
             // Lob and bounce wait a moment for a second tap, which turns them into an alley-oop or a special pass.
             if (Down(i.Lob, w.Lob))
             {
@@ -67,7 +75,23 @@ namespace DH.Sim
                 return;
             }
 
+            // Stick straight down: a flick is a step-back, holding it is a jump shot released with the stick.
+            if (p.StickDownAt >= 0)
+            {
+                bool still = i.Stick.Y < -0.6f;
+                if (still && Time - p.StickDownAt < 0.15f) return;
+                p.StickDownAt = -9;
+                if (still)
+                {
+                    if (Uncleared(p)) return;
+                    Gather(p);
+                    p.StickShot = true;
+                }
+                else if (p.MoveCooldown <= 0) Dribble(p, -1, 0, false);
+                return;
+            }
             if (!stickHit) return;
+            if (!i.Sprint && i.Stick.Y < -0.6f && MathF.Abs(i.Stick.X) < 0.45f) { p.StickDownAt = Time; return; }
             float d = Court.DistToRim(p.Pos);
             bool finish = d < MathF.Max(3.6f, DunkRange(p));
             if (finish && i.Sprint)
@@ -101,6 +125,7 @@ namespace DH.Sim
         {
             p.Set(Act.Gather, 99);
             p.Released = false;
+            p.StickShot = false;
             p.MeterDur = M.Lerp(0.68f, 0.56f, ShotRating(p) / 99f);
             p.FakeSpeed = p.Speed;
             p.GreenHalf = GreenWindow(p, Contest(p));
@@ -149,9 +174,9 @@ namespace DH.Sim
             }
         }
 
-        void Pass(Player p, bool lob, bool bounce, bool special)
+        void Pass(Player p, bool lob, bool bounce, bool special, Player to = null)
         {
-            Player t = Mate(p);
+            Player t = to ?? Mate(p);
             if (t == null) return;
             float dist = M.FlatDist(p.Pos, t.Pos);
             float speed = lob ? 8.5f : bounce ? 10.5f : special ? 13.5f : M.Lerp(12, 15.5f, p.Build.R.Passing / 99f);
@@ -388,7 +413,8 @@ namespace DH.Sim
             float contest = Contest(p);
             p.GreenHalf = GreenWindow(p, contest);
             float m = p.T / p.MeterDur;
-            if (p.In.Shoot && m < 1.32f) return;
+            bool held = p.StickShot ? p.In.Stick.Length() > 0.5f : p.In.Shoot;
+            if (held && m < 1.32f) return;
             if (m < 0.36f)
             {
                 p.LastFakeAt = Time;

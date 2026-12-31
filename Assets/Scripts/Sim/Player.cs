@@ -16,6 +16,7 @@ namespace DH.Sim
         public bool Sprint, Stance; // RT, LT
         public bool Shoot, Pass, Bounce, Lob; // X, A, B, Y (steal, switch, take charge, block on defense)
         public bool Screen;         // LB
+        public bool Icon;           // RB: hold, then press the receiver's button
     }
 
     public sealed class Stats
@@ -59,7 +60,12 @@ namespace DH.Sim
 
         internal bool Released;
         internal float LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
-        internal bool WaitShootUp;
+        internal bool WaitShootUp, StickShot;
+        internal float StickDownAt = -9;
+        internal Vector2 StickDownWorld;
+
+        /// <summary>Slot of the opponent this player guards. Swapped when a person switches matchups.</summary>
+        public int Guards;
 
         public Vector3 Forward => M.Dir(Facing);
         public Vector3 RightDir => M.Right(Facing);
@@ -75,6 +81,6 @@ namespace DH.Sim
         public float Meter => Act == Act.Gather && !Released ? T / MeterDur : 0;
         public float Speed => M.Flat(Vel).Length();
 
-        public void Set(Act a, float dur) { Act = a; T = 0; Dur = dur; }
+        public void Set(Act a, float dur) { StickDownAt = -9; Act = a; T = 0; Dur = dur; }
     }
 }

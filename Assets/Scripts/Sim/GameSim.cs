@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace DH.Sim
 {
-    public enum Ev { Bounce, Rim, Board, Fence, Net, Score, Dunk, Poster, Block, Steal, Rebound, Ankles, Knockdown, Hot, Clear, Release, Catch, Turnover, Check, GameOver }
+    public enum Ev { Bounce, Rim, Board, Fence, Net, Score, Dunk, Poster, Block, Steal, Rebound, Ankles, Knockdown, Hot, Clear, Release, Catch, Turnover, Check, GameOver, Switch }
     public enum Phase { Check, Live, Dead, Over }
     public enum Difficulty { Rookie, Pro, AllStar }
 
@@ -52,6 +52,7 @@ namespace DH.Sim
 
         readonly Cpu cpu;
         internal float PossessionStart;
+        internal Player PendingSwap;
         internal int ScreenFor = -1, CallFor = -1;
         internal float ScreenUntil, CallUntil;
         int assistFrom = -1, assistTo = -1;
@@ -68,7 +69,7 @@ namespace DH.Sim
             Players = new Player[n * 2];
             Human = new PlayerInput?[n * 2];
             for (int i = 0; i < n * 2; i++)
-                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
+                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
             cpu = new Cpu(this);
             Ball.Pos = new Vector3(0, 1, 8);
             foreach (Player p in Players) { p.Pos = Spot(p, 0); p.Facing = M.Yaw(-p.Pos); }
@@ -90,6 +91,23 @@ namespace DH.Sim
             return best;
         }
 
+        /// <summary>Teammates in slot order. The icon pass buttons A, B, X, Y point at them in this order.</summary>
+        public Player MateAt(Player p, int index)
+        {
+            foreach (Player o in Players)
+                if (o.Team == p.Team && o != p && index-- == 0) return o;
+            return null;
+        }
+
+        /// <summary>Trade defensive assignments with the nearest teammate.</summary>
+        public void SwapMatchups(Player p)
+        {
+            Player m = Mate(p);
+            if (m == null) return;
+            int g = p.Guards; p.Guards = m.Guards; m.Guards = g;
+            Emit(Ev.Switch, p.Id, 1, "SWITCH");
+        }
+
         internal void Emit(Ev e, int player = -1, float power = 1, string text = null) =>
             Events.Add(new SimEvent { Type = e, Player = player, Power = power, Text = text });
 
@@ -99,6 +117,7 @@ namespace DH.Sim
         public void Tick()
         {
             Events.Clear();
+            if (PendingSwap != null) { SwapMatchups(PendingSwap); PendingSwap = null; }
             Time += Dt;
             PhaseTime += Dt;
             if (Phase == Phase.Over) { foreach (Player p in Players) { p.In = default; Step(p); } return; }
@@ -147,6 +166,7 @@ namespace DH.Sim
             NeedsClear = false;
             checkBall = false;
             checker = -1;
+            foreach (Player p in Players) p.Guards = p.Slot;
             foreach (Player p in Players)
                 if (p.Team == team && (checker < 0 || Human[p.Id].HasValue && !Human[checker].HasValue ||
                     !Human[checker].HasValue && p.Build.R.Handles > Players[checker].Build.R.Handles)) checker = p.Id;

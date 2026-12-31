@@ -76,6 +76,34 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
     Check("a tap is a pump fake", tap.Item2 == Act.PumpFake);
 }
 
+// --- the rest of the controls
+{
+    GameSim Mine()
+    {
+        var g = new GameSim(new GameConfig { Seed = 3 });
+        g.Human[0] = default(PlayerInput);
+        for (int i = 0; i < 6000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0 && !g.NeedsClear && g.Players[0].CanAct); i++) g.Tick();
+        for (int i = 0; i < 3; i++) g.Tick();
+        g.Players[2].Pos = new Vector3(7, 0, 0); g.Players[3].Pos = new Vector3(-7, 0, 0);
+        return g;
+    }
+    var pull = new PlayerInput { Stick = -Vector2.UnitY, StickWorld = Vector2.UnitY };
+    var a = Mine(); var me = a.Players[0];
+    for (int i = 0; i < 120 && a.Ball.State != BallState.Shot; i++) { a.Human[0] = me.Act != Act.Gather || me.Meter < 0.985f ? pull : default; a.Tick(); }
+    Check("holding the stick down shoots and letting go releases", a.Ball.State == BallState.Shot && a.ShotFeedback.StartsWith("GREEN"), a.ShotFeedback);
+    var b = Mine(); var pb = b.Players[0]; bool back = false;
+    for (int i = 0; i < 20; i++) { b.Human[0] = i < 4 ? pull : default; b.Tick(); back |= pb.Act == Act.Dribble && pb.Move == DribbleMove.StepBack; }
+    Check("flicking the stick down is a step-back", back);
+    var c = Mine(); c.Human[0] = new PlayerInput { Icon = true }; c.Tick(); c.Human[0] = new PlayerInput { Icon = true, Pass = true }; c.Tick();
+    Check("icon pass goes to the chosen teammate", c.Ball.State == BallState.Pass && c.Ball.Target == 1);
+    var s = new Seat(0); var d = new GameSim(new GameConfig { Seed = 3 });
+    for (int i = 0; i < 20000 && !(d.Phase == Phase.Live && d.Possession == 1 && d.Holder != null && d.PhaseTime > 0.1f); i++) d.Tick();
+    s.Apply(d, new PlayerInput { Pass = true }); d.Tick(); s.Apply(d, default); d.Tick();
+    bool tapped = s.Current == 1;
+    for (int i = 0; i < 25; i++) { s.Apply(d, new PlayerInput { Pass = true }); d.Tick(); }
+    Check("tap switches player, hold trades matchups", tapped && d.Players[0].Guards == 1 && d.Players[1].Guards == 0);
+}
+
 // --- a person mashing every button: nothing may break or stall
 {
     bool ok = true; string why = "";
@@ -87,7 +115,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
             if (i % 9 == 0)
             {
                 var m = new Vector2(r.Range(-1, 1), r.Range(-1.3f, 0.9f)); var st = r.Chance(0.3f) ? new Vector2(r.Range(-1, 1), r.Range(-1, 1)) : Vector2.Zero;
-                inp = new PlayerInput { Move = m, Stick = st, StickWorld = st, Sprint = r.Chance(0.5f), Stance = r.Chance(0.1f), Shoot = r.Chance(0.3f), Pass = r.Chance(0.12f), Bounce = r.Chance(0.06f), Lob = r.Chance(0.12f), Screen = r.Chance(0.05f) };
+                inp = new PlayerInput { Move = m, Stick = st, StickWorld = st, Sprint = r.Chance(0.5f), Stance = r.Chance(0.1f), Shoot = r.Chance(0.3f), Pass = r.Chance(0.12f), Bounce = r.Chance(0.06f), Lob = r.Chance(0.12f), Screen = r.Chance(0.05f), Icon = r.Chance(0.05f) };
             }
             seat.Apply(g, inp); g.Tick();
             foreach (var e in g.Events) if (e.Type == Ev.Score) last = g.Time;
