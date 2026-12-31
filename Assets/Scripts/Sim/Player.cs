@@ -62,7 +62,6 @@ namespace DH.Sim
         internal float LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
         internal bool WaitShootUp, StickShot;
         internal float StickDownAt = -9;
-        internal Vector2 StickDownWorld;
 
         /// <summary>Slot of the opponent this player guards. Swapped when a person switches matchups.</summary>
         public int Guards;

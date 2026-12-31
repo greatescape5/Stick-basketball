@@ -124,7 +124,7 @@ namespace DH.Sim
             // The shoulders twist against the stride.
             float twist = speed > 1 && !has ? MathF.Sin(p.Stride * 2.6f) * 0.25f : 0;
             Vector3 shR = Vector3.Normalize(right - fwd * twist);
-            float shW = H * 0.118f, hipW = H * 0.055f;
+            float shW = H * 0.118f * (0.88f + p.Build.Shoulders * 0.0024f), hipW = H * 0.055f;
             Vector3 shC = pelvis + spine * H * 0.305f;
             o[J.ShL] = shC - shR * shW; o[J.ShR] = shC + shR * shW;
             o[J.HipL] = pelvis - right * hipW; o[J.HipR] = pelvis + right * hipW;

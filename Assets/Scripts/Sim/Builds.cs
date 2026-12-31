@@ -15,7 +15,7 @@ namespace DH.Sim
     {
         public string Name;
         public Archetype Archetype;
-        public float Height, Weight, Wingspan;
+        public float Height, Weight, Wingspan, Shoulders = 50;
         public Ratings R;
         public uint Skin, Top, Shorts, Shoes;
         public bool Headband;

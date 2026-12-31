@@ -104,6 +104,28 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
     Check("tap switches player, hold trades matchups", tapped && d.Players[0].Guards == 1 && d.Players[1].Guards == 0);
 }
 
+// --- made players
+{
+    bool legal = true, saved = true;
+    var r = new Rng(9);
+    for (int i = 0; i < 400; i++)
+    {
+        var s = PlayerSpec.New((Archetype)(i % 8), (BodyType)(i / 8 % 2));
+        s.HeightCm = (int)r.Range(100, 300); s.WeightKg = (int)r.Range(20, 300); s.WingspanCm = (int)r.Range(100, 300); s.Shoulders = (int)r.Range(-50, 200);
+        for (int k = 0; k < 16; k++) s.Points[k] = (int)r.Range(-20, 60);
+        s.Name = "a;b\nc" + i;
+        s.Fix();
+        for (int k = 0; k < 16; k++) legal &= s.Rating(k) <= s.Cap(k) && s.Rating(k) >= 20 && s.Rating(k) <= 99;
+        legal &= s.Left >= 0 && s.HeightCm >= s.MinHeight && s.HeightCm <= s.MaxHeight;
+        saved &= PlayerSpec.Decode(s.Encode())?.Encode() == s.Encode();
+    }
+    Check("an illegal player is always pulled back into the rules", legal);
+    Check("players survive saving and loading", saved && Roster.Decode("junk").Count == 1 && PlayerSpec.Decode("1;x") == null);
+    var tall = PlayerSpec.New(Archetype.TwoWay); var small = PlayerSpec.New(Archetype.TwoWay); tall.HeightCm += 12; small.HeightCm -= 12; tall.Fix(); small.Fix();
+    Check("height trades speed for rebounding", tall.Rating(11) > small.Rating(11) && tall.Rating(12) < small.Rating(12));
+    for (int a = 0; a < 8; a++) { var s = PlayerSpec.New((Archetype)a); Console.WriteLine($"      {Build.Labels[a],-14} new {s.Overall}, standard {(int)Build.Create((Archetype)a).R.Overall}, points left {s.Left}"); }
+}
+
 // --- a person mashing every button: nothing may break or stall
 {
     bool ok = true; string why = "";
