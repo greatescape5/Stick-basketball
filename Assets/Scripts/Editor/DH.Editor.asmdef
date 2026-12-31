@@ -1,0 +1,10 @@
+{
+    "name": "DH.Editor",
+    "rootNamespace": "DH.EditorTools",
+    "references": ["DH.Game"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true,
+    "noEngineReferences": false
+}

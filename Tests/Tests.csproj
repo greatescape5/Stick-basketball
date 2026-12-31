@@ -5,6 +5,7 @@
     <LangVersion>9.0</LangVersion>
     <RootNamespace>DH.Tests</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <DefaultItemExcludes>$(DefaultItemExcludes);UnityCheck/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Scripts/Sim/**/*.cs" LinkBase="Sim" />

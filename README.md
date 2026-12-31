@@ -1,0 +1,49 @@
+# Street Ball (working title)
+
+Arcade street basketball for Steam by Dirty Harry Studios. This is phase 1 of the build doc: one court, physics-driven players, dribbling, the shot meter, and 2v2 against the CPU.
+
+## Play it in Unity
+
+1. Install Unity 6.3 LTS from Unity Hub, with Windows Build Support.
+2. In the Hub, choose Add, then Add project from disk, and pick this folder. Any 6000.3 patch version is fine.
+3. Press Play. The game sets itself up in whatever scene is open.
+4. For a Windows build, use the menu Street Ball > Build for Windows.
+
+Commit the `.meta` files Unity creates the first time it opens the project.
+
+## Play it in a browser
+
+`Preview/build.sh` builds the same game rules into a web page in `Preview/dist`. It needs the .NET 8 SDK, Node, and `dotnet workload install wasm-tools`.
+
+## How it is laid out
+
+| Folder | What it is |
+| --- | --- |
+| `Assets/Scripts/Sim` | The whole game with no Unity code: rules, ball physics, contact, CPU players, poses and ragdoll. Fixed 60 Hz tick, and the same seed and inputs always give the same game, so a server can own it in phase 3 |
+| `Assets/Scripts/Game` | The Unity side: input, camera, court, player figures, sound, HUD |
+| `Assets/Scripts/Editor` | The Windows build menu |
+| `Preview` | The browser version |
+| `Tests` | Checks and simulated CPU games |
+
+## Tuning the feel
+
+| To change | Look at |
+| --- | --- |
+| Shot meter speed | `MeterDur` in `GameSim.Actions.cs`, `Gather` |
+| Green window and make chance | `GreenWindow`, `MakeChance` in `GameSim.cs` |
+| Run speed and acceleration | `Run` in `GameSim.Actions.cs` |
+| Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
+| Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
+| Builds and ratings | `Builds.cs` |
+| CPU skill | The three numbers at the top of `Cpu.cs` |
+
+After a change, run the checks. They play 60 CPU games and print a box score per build:
+
+```
+dotnet run -c Release --project Tests
+dotnet build Tests/UnityCheck
+```
+
+## Not in phase 1 yet
+
+URP and imported art, icon passes, shooting on the right stick, remapping, difficulty beyond three CPU levels, fouls, 3v3 and 5v5, the Locker, and anything online.

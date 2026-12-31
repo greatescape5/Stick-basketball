@@ -1,0 +1,10 @@
+{
+    "name": "DH.Game",
+    "rootNamespace": "DH.Game",
+    "references": ["DH.Sim", "Unity.InputSystem"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true,
+    "noEngineReferences": false
+}
