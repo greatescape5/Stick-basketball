@@ -4,9 +4,27 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>9.0</LangVersion>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Manifest>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../Packages/manifest.json'))</Manifest>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Assets/Scripts/Sim/**/*.cs;../../Assets/Scripts/Game/**/*.cs;InputSystemStub.cs" />
+    <Compile Include="../../Assets/Scripts/Game/**/*.cs;InputSystemStub.cs" />
+    <ProjectReference Include="Sim/DH.Sim.csproj" />
     <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" />
   </ItemGroup>
+  <!-- Unity only offers a built-in module the manifest asks for, so take away the ones it does not. -->
+  <Target Name="OnlyManifestModules" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Optional Include="AI;Animation;AssetBundle;Audio;Cloth;Director;ImageConversion;IMGUI;JSONSerialize;ParticleSystem;Physics;Physics2D;ScreenCapture;Terrain;TerrainPhysics;Tilemap;UI;UIElements;UnityAnalytics;UnityWebRequest;UnityWebRequestAudio;UnityWebRequestTexture;Vehicles;Video;VR;Wind;XR" />
+      <Absent Include="@(Optional)" Condition="!$(Manifest.Contains('com.unity.modules.$([System.String]::Copy(%(Identity)).ToLowerInvariant())&quot;'))" />
+      <AbsentDll Include="@(Absent->'UnityEngine.%(Identity)Module')" />
+    </ItemGroup>
+  </Target>
+  <Target Name="DropModules" AfterTargets="FindReferenceAssembliesForReferences" DependsOnTargets="OnlyManifestModules">
+    <PropertyGroup><AbsentList>;@(AbsentDll);</AbsentList></PropertyGroup>
+    <ItemGroup>
+      <Gone Include="@(ReferencePathWithRefAssemblies)" Condition="$(AbsentList.Contains(';%(Filename);'))" />
+      <ReferencePathWithRefAssemblies Remove="@(Gone)" />
+    </ItemGroup>
+    <Message Importance="high" Text="Left out: @(Gone->'%(Filename)', ' ')" />
+  </Target>
 </Project>

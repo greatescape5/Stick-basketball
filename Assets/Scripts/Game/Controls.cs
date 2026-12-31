@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.DualShock;
 using UnityEngine.InputSystem.LowLevel;
+using PlayerInput = DH.Sim.PlayerInput;   // the Input System has a type of the same name
 
 namespace DH.Game
 {

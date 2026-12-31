@@ -44,3 +44,15 @@ namespace UnityEngine.InputSystem
         public void SetMotorSpeeds(float low, float high) { }
     }
 }
+
+// Every other public name in those namespaces that a type of ours could clash with. Empty on purpose: a clash is a compile error in Unity.
+namespace UnityEngine.InputSystem
+{
+    public class PlayerInput { } public class PlayerInputManager { } public class InputAction { } public class InputActionAsset { } public class InputActionMap { } public class InputActionReference { }
+    public class InputBinding { } public class InputControl { } public class InputControlList { } public class InputControlPath { } public class InputControlScheme { } public class InputDevice { } public class InputSettings { }
+    public class InputSystem { } public class InputValue { } public class Joystick { } public class Pen { } public class Pointer { } public class Sensor { } public class Touchscreen { } public class TrackedDevice { }
+    public class Accelerometer { } public class Gyroscope { } public class CommonUsages { } public enum TouchPhase { } public enum PenButton { } public enum PlayerJoinBehavior { } public enum PlayerNotifications { }
+    public enum InputActionPhase { } public enum InputActionType { } public enum InputActionChange { } public enum InputDeviceChange { }
+}
+namespace UnityEngine.InputSystem.Controls { public class AxisControl { } public class DeltaControl { } public class DoubleControl { } public class IntegerControl { } public class QuaternionControl { } public class TouchControl { } public class Vector2Control { } public class Vector3Control { } }
+namespace UnityEngine.InputSystem.LowLevel { public class ActionEvent { } public class InputEvent { } public class InputState { } public class StateEvent { } public class TextEvent { } public enum MouseButton { } public class MouseState { } public class KeyboardState { } public class GamepadState { } public class TouchState { } }

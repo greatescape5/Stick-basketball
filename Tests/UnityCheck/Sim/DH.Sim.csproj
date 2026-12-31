@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The simulation as its own assembly, the way DH.Sim.asmdef builds it, so the game cannot lean on its internals. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup><Compile Include="../../../Assets/Scripts/Sim/**/*.cs" /></ItemGroup>
+</Project>
