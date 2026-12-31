@@ -8,13 +8,14 @@ BODIES moves the skin that clothes are fitted to.
 BODIES = {
     "M": {
         "height": 1.98,
-        "macro": {"gender": 1.0, "age": 0.5, "muscle": 0.88, "weight": 0.5, "proportions": 0.8, "height": 0.7, "cupsize": 0.5, "firmness": 0.5},
+        "macro": {"gender": 1.0, "age": 0.5, "muscle": 0.74, "weight": 0.5, "proportions": 0.8, "height": 0.7, "cupsize": 0.5, "firmness": 0.5},
         "targets": {
-            "arms/measure-upperarm-length-decr": 0.15,
+            "arms/measure-upperarm-length-decr": 0.2, "arms/measure-lowerarm-length-decr": 0.1,
+            "lr:arms/upperarm-scale-horiz-decr": 0.2, "lr:arms/upperarm-scale-depth-decr": 0.2, "lr:arms/lowerarm-scale-horiz-decr": 0.2, "lr:arms/lowerarm-scale-depth-decr": 0.2,
             "legs/measure-upperleg-height-incr": 0.35, "legs/measure-lowerleg-height-incr": 0.45,
-            "lr:hands/hand-scale-incr": 1.0, "lr:feet/foot-scale-incr": 0.6,
-            "torso/measure-shoulder-dist-incr": 0.6, "torso/torso-vshape-incr": 0.5, "hip/hip-scale-horiz-decr": 0.25,
-            "lr:arms/upperarm-shoulder-muscle-incr": 0.35, "lr:legs/lowerleg-muscle-incr": 0.3,
+            "lr:hands/hand-scale-incr": 0.15, "lr:feet/foot-scale-incr": 0.6,
+            "torso/measure-shoulder-dist-incr": 0.2, "torso/torso-vshape-decr": 0.35, "torso/torso-muscle-dorsi-decr": 0.5, "torso/measure-waist-circ-incr": 0.4,
+            "lr:legs/lowerleg-muscle-incr": 0.3,
             "chin/chin-bones-incr": 0.25, "lr:cheek/cheek-bones-incr": 0.25,
         },
     },
@@ -22,10 +23,10 @@ BODIES = {
         "height": 1.85,
         "macro": {"gender": 0.0, "age": 0.5, "muscle": 0.8, "weight": 0.5, "proportions": 0.8, "height": 0.7, "cupsize": 0.35, "firmness": 0.8},
         "targets": {
-            "arms/measure-upperarm-length-incr": 0.5, "arms/measure-lowerarm-length-incr": 0.6,
+            "arms/measure-upperarm-length-incr": 0.3, "arms/measure-lowerarm-length-incr": 0.35,
             "legs/measure-upperleg-height-incr": 0.3, "legs/measure-lowerleg-height-incr": 0.4,
-            "lr:hands/hand-scale-incr": 0.7, "lr:feet/foot-scale-incr": 0.45,
-            "torso/measure-shoulder-dist-incr": 0.35, "lr:arms/upperarm-shoulder-muscle-incr": 0.3,
+            "lr:hands/hand-scale-incr": 0.1, "lr:feet/foot-scale-incr": 0.45,
+            "torso/measure-shoulder-dist-incr": 0.35, "lr:arms/upperarm-shoulder-muscle-incr": 0.1,
             "lr:legs/lowerleg-muscle-incr": 0.2, "lr:cheek/cheek-bones-incr": 0.25,
         },
     },

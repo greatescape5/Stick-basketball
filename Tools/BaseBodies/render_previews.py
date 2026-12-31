@@ -1,4 +1,4 @@
-"""Renders check sheets from the built .blend files. Usage: python render_previews.py M turn|faces|sliders|poses|close|tones [out folder] [samples]"""
+"""Renders check sheets from the built .blend files. Usage: python render_previews.py M turn|faces|sliders|poses|build|close|tones [out folder] [samples]"""
 import json
 import math
 import os
@@ -9,7 +9,7 @@ import numpy as np
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE = os.path.abspath(os.path.join(HERE, "..", "..", "Assets", "Art", "Characters", "Base"))
+BASE = os.environ.get("BODIES") or os.path.abspath(os.path.join(HERE, "..", "..", "Assets", "Art", "Characters", "Base"))
 TONES = "3B2219 4A2C20 5C3A28 6E4630 7F5539 8F6443 A0724D B07F57 BE8E66 C99C74 D4AA84 DDB794 E5C3A4 EDD0B6 F3DCC8".split()
 
 
@@ -93,6 +93,14 @@ def main():
                 arm.animation_data.action = bpy.data.actions["DH_Test_" + n]
                 sc.frame_set(1)
                 shot(35, (0, -0.1, {"JumpShot": 1.5, "Dunk": 1.9}.get(n, 1.05)), 2.95, 480, 560)
+    elif sheet == "build":  # proportions: front, back, T-pose front and back, jump shot
+        shot(0, mid, 2.3, 700, 760)
+        shot(180, mid, 2.3, 700, 760)
+        for n, a in (("TPose", 0), ("TPose", 180), ("JumpShot", 20)):
+            arm.animation_data.action = bpy.data.actions["DH_Test_" + n]
+            sc.frame_set(1)
+            jump = n == "JumpShot"
+            shot(a, (0, -0.1, 1.5 if jump else mid[2]), 2.95 if jump else 2.3, 560 if jump else 760, 760)
     elif sheet == "close":  # eyes, mouth, ears, hands
         cols = 3
         hand = arm.data.bones["mixamorig:LeftHandMiddle1"].head_local
