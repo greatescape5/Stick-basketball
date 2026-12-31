@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using DH.Sim;
+
+// Plain console checks, so they run with nothing but the .NET SDK:  dotnet run -c Release --project Tests
+int failed = 0;
+void Check(string name, bool ok, string detail = "")
+{
+    Console.WriteLine($"{(ok ? "pass" : "FAIL")}  {name}  {detail}");
+    if (!ok) failed++;
+}
+
+static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
+{
+    var r = new Rng(seed * 7 + 3);
+    Archetype A() => (Archetype)(int)r.Range(0, 7.99f);
+    return new GameConfig { Seed = seed, Difficulty = d, Home = new[] { Build.Create(A()), Build.Create(A()) }, Away = new[] { Build.Create(A()), Build.Create(A()) } };
+}
+
+// --- ball physics
+{
+    int Drop(Vector3 aim)
+    {
+        var b = new Ball();
+        b.Launch(BallState.Shot, new Vector3(0, 2.5f, 6), Ball.Arc(new Vector3(0, 2.5f, 6), aim, 4.8f, out _));
+        int n = 0;
+        for (int i = 0; i < 240; i++) if (b.Fly(GameSim.Dt, (_, __) => { })) n++;
+        return n;
+    }
+    Check("a shot aimed at the middle of the rim drops once", Drop(Court.Rim) == 1);
+    Check("a shot aimed at the front iron stays out", Drop(Court.Rim + new Vector3(0, 0, 0.3f)) == 0);
+    var f = new Ball();
+    f.Launch(BallState.Loose, new Vector3(0, 1, 5), new Vector3(30, 4, 0));
+    bool inside = true;
+    for (int i = 0; i < 600; i++) { f.Fly(GameSim.Dt, (_, __) => { }); inside &= MathF.Abs(f.Pos.X) <= Court.FenceX && f.Pos.Y >= 0.1f; }
+    Check("the fence keeps the ball in play", inside);
+}
+
+// --- same seed, same game
+{
+    string Run()
+    {
+        var g = new GameSim(Cfg(5));
+        for (int i = 0; i < 6000; i++) g.Tick();
+        return $"{g.Score[0]}-{g.Score[1]} {g.Ball.Pos} {g.Players[2].Pos}";
+    }
+    Check("a game replays exactly from its seed", Run() == Run());
+}
+
+// --- a person's shot: release on the green, and tap for a pump fake
+{
+    (string, Act) Shot(float hold)
+    {
+        var g = new GameSim(new GameConfig { Seed = 3 });
+        g.Human[0] = default(PlayerInput);
+        for (int i = 0; i < 6000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0 && !g.NeedsClear && g.Players[0].CanAct); i++) g.Tick();
+        var p = g.Players[0];
+        for (int i = 0; i < 3; i++) g.Tick();
+        Act seen = Act.Free;
+        g.Players[2].Pos = new Vector3(7, 0, 0); g.Players[3].Pos = new Vector3(-7, 0, 0);
+        for (int i = 0; i < 90; i++)
+        {
+            bool held = i == 0 || p.Act == Act.Gather && !(p.Meter >= hold);
+            g.Human[0] = new PlayerInput { Shoot = held };
+            g.Tick();
+            if (p.Act == Act.PumpFake) seen = Act.PumpFake;
+            if (g.Ball.State == BallState.Shot) return (g.ShotFeedback, Act.Gather);
+        }
+        return ("", seen);
+    }
+    var good = Shot(0.985f); var early = Shot(0.6f); var tap = Shot(0.05f);
+    Check("releasing at the mark is green", good.Item1.StartsWith("GREEN"), good.Item1);
+    Check("releasing too soon is early", early.Item1.StartsWith("EARLY"), early.Item1);
+    Check("a tap is a pump fake", tap.Item2 == Act.PumpFake);
+}
+
+// --- whole games between CPU teams
+int games = args.Length > 0 ? int.Parse(args[0]) : 60;
+var tot = new Stats[8];
+for (int i = 0; i < 8; i++) tot[i] = new Stats();
+var count = new int[8];
+int finished = 0, stuck = 0, oops = 0, ank = 0, down = 0, charge = 0, hot = 0, pass = 0, layupish = 0;
+float mins = 0, worstLimb = 0; bool nan = false, clearRule = true;
+var feedback = new Dictionary<string, int>();
+for (int s = 0; s < games; s++)
+{
+    var g = new GameSim(Cfg(s));
+    var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
+    int ticks = 0; float lastScore = 0;
+    while (g.Phase != Phase.Over && ticks < 60 * 60 * 40)
+    {
+        g.Tick(); ticks++;
+        for (int k = 0; k < 4 && s < 8; k++)
+        {
+            dolls[k].Step(g.Players[k], g.Ball, g.Time, GameSim.Dt);
+            foreach (var v in dolls[k].Pos) nan |= float.IsNaN(v.X + v.Y + v.Z);
+            worstLimb = MathF.Max(worstLimb, (dolls[k].Pos[J.Head] - g.Players[k].Pos).Length());
+        }
+        foreach (var e in g.Events)
+        {
+            if (e.Type == Ev.Score) lastScore = g.Time;
+            if (e.Type == Ev.Release && g.NeedsClear && g.Players[e.Player].Team == g.Possession) clearRule = false;
+            if (e.Text == "ALLEY-OOP") oops++;
+            if (e.Type == Ev.Ankles) ank++;
+            if (e.Type == Ev.Knockdown) down++;
+            if (e.Text == "CHARGE") charge++;
+            if (e.Type == Ev.Hot) hot++;
+            if (e.Type == Ev.Catch) pass++;
+            if (e.Type == Ev.Release) { if (e.Power == 1 && g.Players[e.Player].Act == Act.Layup) layupish++; else feedback[g.ShotFeedback] = feedback.GetValueOrDefault(g.ShotFeedback) + 1; }
+        }
+        if (g.Time - lastScore > 150) { stuck++; Console.WriteLine($"stuck seed {s} t={g.Time:0} phase={g.Phase} ball={g.Ball.State} {g.Ball.Pos} holder={g.Ball.Holder} acts={string.Join(",", g.Players.Select(p => p.Act))}"); break; }
+    }
+    if (g.Phase == Phase.Over) finished++;
+    mins += g.Time / 60;
+    foreach (var p in g.Players)
+    {
+        var a = tot[(int)p.Build.Archetype]; var b = p.Stats; count[(int)p.Build.Archetype]++;
+        a.Pts += b.Pts; a.Fgm += b.Fgm; a.Fga += b.Fga; a.Twom += b.Twom; a.Twoa += b.Twoa; a.OReb += b.OReb; a.DReb += b.DReb; a.Ast += b.Ast; a.Stl += b.Stl; a.Blk += b.Blk; a.Tov += b.Tov; a.Dunks += b.Dunks;
+    }
+    if (g.Players.Where(p => p.Team == 0).Sum(p => p.Stats.Pts) != g.Score[0]) Check("points add up", false, $"seed {s}");
+}
+Console.WriteLine($"\n{games} games, {mins / games:0.0} min each");
+Console.WriteLine("build          pts  fg%   2pt% 2pa  reb  ast  stl  blk  tov  dunk");
+for (int i = 0; i < 8; i++)
+{
+    var t = tot[i]; float n = Math.Max(1, count[i]);
+    Console.WriteLine($"{Build.Labels[i],-14}{t.Pts / n,4:0.0} {100f * t.Fgm / Math.Max(1, t.Fga),4:0}% {100f * t.Twom / Math.Max(1, t.Twoa),4:0}% {t.Twoa / n,4:0.0} {t.Reb / n,4:0.0} {t.Ast / n,4:0.0} {t.Stl / n,4:0.0} {t.Blk / n,4:0.0} {t.Tov / n,4:0.0} {t.Dunks / n,4:0.0}");
+}
+float fg = 100f * tot.Sum(t => t.Fgm) / tot.Sum(t => t.Fga);
+Console.WriteLine($"per game: catches {pass / (float)games:0.0}, layups {layupish / (float)games:0.0}, oops {oops / (float)games:0.0}, ankles {ank / (float)games:0.0}, knockdowns {down / (float)games:0.0}, charges {charge / (float)games:0.0}, hot {hot / (float)games:0.0}, overall fg {fg:0}%");
+Console.WriteLine(string.Join("  ", feedback.OrderByDescending(k => k.Value).Select(k => $"{k.Key}:{k.Value}")));
+Check("every game reaches 21", finished == games, $"{finished}/{games}, stuck {stuck}");
+Check("nobody shoots before clearing the ball", clearRule);
+Check("overall shooting is believable (40 to 62%)", fg > 40 && fg < 62, $"{fg:0.0}%");
+Check("ragdolls stay finite and attached", !nan && worstLimb < 3.6f, $"furthest head {worstLimb:0.00} m");
+return failed == 0 ? 0 : 1;

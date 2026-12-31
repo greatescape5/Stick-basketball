@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace DH.Sim
+{
+    public enum Ev { Bounce, Rim, Board, Fence, Net, Score, Dunk, Poster, Block, Steal, Rebound, Ankles, Knockdown, Hot, Clear, Release, Catch, Turnover, Check, GameOver }
+    public enum Phase { Check, Live, Dead, Over }
+    public enum Difficulty { Rookie, Pro, AllStar }
+
+    public struct SimEvent
+    {
+        public Ev Type;
+        public int Player;
+        public float Power;
+        public string Text;
+    }
+
+    public sealed class GameConfig
+    {
+        public int Seed = 1, TargetScore = 21;
+        public bool MakeItTakeIt;
+        public Difficulty Difficulty = Difficulty.Pro;
+        public Build[] Home = { Build.Create(Archetype.Slasher), Build.Create(Archetype.StretchBig) };
+        public Build[] Away = { Build.Create(Archetype.Playmaker), Build.Create(Archetype.GlassCleaner) };
+    }
+
+    /// <summary>
+    /// The whole half-court game with no engine dependency: rules, movement, contact, ball and CPU players.
+    /// Runs on a fixed tick. Given the same seed and inputs it plays out the same way, so a server can own it later.
+    /// </summary>
+    public sealed partial class GameSim
+    {
+        public const float Dt = 1f / 60f;
+
+        public readonly GameConfig Config;
+        public readonly Player[] Players;
+        public readonly Ball Ball = new Ball();
+        public readonly int[] Score = new int[2];
+        public readonly List<SimEvent> Events = new List<SimEvent>();
+        public readonly PlayerInput?[] Human;   // set an entry to drive that player; null means CPU
+        public readonly Rng Rng;
+
+        public Phase Phase { get; private set; }
+        public float PhaseTime { get; private set; }
+        public float Time { get; private set; }
+        public int Possession { get; private set; }
+        public bool NeedsClear { get; private set; }
+        public string ShotFeedback { get; private set; } = "";
+        public float ShotFeedbackAt { get; private set; } = -9;
+        public int Winner => Phase == Phase.Over ? (Score[0] > Score[1] ? 0 : 1) : -1;
+
+        readonly Cpu cpu;
+        internal float PossessionStart;
+        internal int ScreenFor = -1, CallFor = -1;
+        internal float ScreenUntil, CallUntil;
+        int assistFrom = -1, assistTo = -1;
+        float assistAt = -9;
+        int checker = -1;
+        bool checkBall;
+        int nextPossession;
+
+        public GameSim(GameConfig config)
+        {
+            Config = config;
+            Rng = new Rng(config.Seed);
+            int n = config.Home.Length;
+            Players = new Player[n * 2];
+            Human = new PlayerInput?[n * 2];
+            for (int i = 0; i < n * 2; i++)
+                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
+            cpu = new Cpu(this);
+            Ball.Pos = new Vector3(0, 1, 8);
+            foreach (Player p in Players) { p.Pos = Spot(p, 0); p.Facing = M.Yaw(-p.Pos); }
+            StartCheck(Rng.Chance(0.5f) ? 0 : 1);
+        }
+
+        public Player Holder => Ball.State == BallState.Held && Ball.Holder >= 0 ? Players[Ball.Holder] : null;
+
+        public IEnumerable<Player> Opponents(Player p)
+        {
+            foreach (Player o in Players) if (o.Team != p.Team) yield return o;
+        }
+
+        public Player Mate(Player p)
+        {
+            Player best = null;
+            foreach (Player o in Players)
+                if (o.Team == p.Team && o != p && (best == null || M.FlatDist(o.Pos, p.Pos) < M.FlatDist(best.Pos, p.Pos))) best = o;
+            return best;
+        }
+
+        internal void Emit(Ev e, int player = -1, float power = 1, string text = null) =>
+            Events.Add(new SimEvent { Type = e, Player = player, Power = power, Text = text });
+
+        // ---------------------------------------------------------------- tick
+
+        /// <summary>Advance one fixed tick. Read Events after each call; they are cleared at the start of the next one.</summary>
+        public void Tick()
+        {
+            Events.Clear();
+            Time += Dt;
+            PhaseTime += Dt;
+            if (Phase == Phase.Over) { foreach (Player p in Players) { p.In = default; Step(p); } return; }
+
+            foreach (Player p in Players)
+            {
+                p.Prev = p.In;
+                if (Phase != Phase.Live) p.In = Phase == Phase.Check ? WalkToSpot(p) : HangOn(p);
+                else p.In = Human[p.Id] ?? cpu.Think(p);
+                if (Phase == Phase.Live) Buttons(p);
+                Step(p);
+            }
+            Contacts();
+            StepBall();
+            if (Phase == Phase.Live) Clearing();
+            if (Phase == Phase.Dead && PhaseTime > 1.1f) StartCheck(nextPossession);
+            if (Phase == Phase.Check) CheckUp();
+        }
+
+        // ---------------------------------------------------------------- phases
+
+        /// <summary>After a dunk the only input that still counts is holding on to the rim.</summary>
+        PlayerInput HangOn(Player p)
+        {
+            if (p.Act != Act.Hang) return default;
+            Vector2 stick = Human[p.Id].HasValue ? Human[p.Id].Value.Stick : p.T < 0.45f ? Vector2.UnitY : Vector2.Zero;
+            return new PlayerInput { Stick = stick };
+        }
+
+        Vector3 Spot(Player p, int offense)
+        {
+            float[] xs = { 0, 5.0f, -5.0f, 6.9f, -6.9f };
+            int slot = p.Slot;
+            if (checker >= 0 && p.Team == offense)
+                slot = p.Id == checker ? 0 : (p.Slot > Players[checker].Slot ? p.Slot : p.Slot + 1);
+            Vector3 at = new Vector3(xs[slot], 0, slot == 0 ? 8.4f : 5.6f - slot * 0.3f);
+            if (p.Team != offense) at -= M.Norm(at, Vector3.UnitZ) * 1.7f;
+            return at;
+        }
+
+        void StartCheck(int team)
+        {
+            Phase = Phase.Check;
+            PhaseTime = 0;
+            Possession = team;
+            NeedsClear = false;
+            checkBall = false;
+            checker = -1;
+            foreach (Player p in Players)
+                if (p.Team == team && (checker < 0 || Human[p.Id].HasValue && !Human[checker].HasValue ||
+                    !Human[checker].HasValue && p.Build.R.Handles > Players[checker].Build.R.Handles)) checker = p.Id;
+            Emit(Ev.Check, checker);
+        }
+
+        PlayerInput WalkToSpot(Player p)
+        {
+            Vector3 d = M.Flat(Spot(p, Possession) - p.Pos);
+            float l = d.Length();
+            if (l < 0.25f) return default;
+            Vector3 n = d / l * M.Clamp01(l);
+            return new PlayerInput { Move = new Vector2(n.X, n.Z), Sprint = l > 4 };
+        }
+
+        void CheckUp()
+        {
+            bool ready = true;
+            foreach (Player p in Players) if (!p.CanAct || M.FlatDist(p.Pos, Spot(p, Possession)) > 0.6f) ready = false;
+            Player c = Players[checker];
+            if (!checkBall && PhaseTime > 0.5f && c.CanAct && (M.FlatDist(c.Pos, Spot(c, Possession)) < 1.2f || PhaseTime > 4f))
+            {
+                checkBall = true;
+                Give(c);
+                c.Facing = M.Yaw(-c.Pos);
+            }
+            if (checkBall && PhaseTime > 1.4f && (ready || PhaseTime > 6f))
+            {
+                Phase = Phase.Live;
+                PhaseTime = 0;
+                PossessionStart = Time;
+                foreach (Player p in Players) { p.Stamina = MathF.Min(1, p.Stamina + 0.35f); p.WaitShootUp = true; }
+            }
+        }
+
+        void EndPlay(int next)
+        {
+            nextPossession = next;
+            Phase = Phase.Dead;
+            PhaseTime = 0;
+        }
+
+        void Clearing()
+        {
+            Player h = Holder;
+            if (NeedsClear && h != null && Court.BeyondArc(h.Pos)) { NeedsClear = false; Emit(Ev.Clear, h.Id); }
+        }
+
+        // ---------------------------------------------------------------- possession
+
+        void Give(Player p)
+        {
+            Ball.State = BallState.Held;
+            Ball.Holder = p.Id;
+            Ball.LastTouch = p.Id;
+            Ball.Target = -1;
+            Ball.ShotLive = false;
+            p.DribblePhase = 0;
+            p.DribblesSinceCatch = 0;
+            p.HandsUp = false;
+            p.LobAt = p.BounceAt = -9;
+            p.WaitShootUp = p.In.Shoot;
+        }
+
+        /// <summary>A live catch: rebound, steal, loose ball or pass. Works out who the ball belongs to now.</summary>
+        void Secure(Player p)
+        {
+            bool wasShot = Ball.Shooter >= 0;
+            int from = Ball.Passer;
+            bool flip = p.Team != Possession;
+            if (wasShot)
+            {
+                if (flip) p.Stats.DReb++; else p.Stats.OReb++;
+                Emit(Ev.Rebound, p.Id);
+            }
+            else if (flip && Ball.LastTouch >= 0)
+            {
+                foreach (Player o in Players) if (o.Id == (from >= 0 ? from : Ball.LastTouch) && o.Team != p.Team) o.Stats.Tov++;
+                p.Stats.Stl++;
+                Emit(Ev.Steal, p.Id, 1, "STEAL");
+            }
+            else
+            {
+                if (from >= 0 && from != p.Id) { assistFrom = from; assistTo = p.Id; assistAt = Time; }
+                Emit(Ev.Catch, p.Id);
+            }
+            if (flip)
+            {
+                Possession = p.Team;
+                NeedsClear = true;
+                assistFrom = -1;
+            }
+            if (flip || wasShot) PossessionStart = Time;
+            Ball.Shooter = Ball.Passer = -1;
+            Give(p);
+        }
+
+        void Loose(Vector3 vel)
+        {
+            Ball.Launch(BallState.Loose, Ball.Pos, vel);
+            Ball.Target = -1;
+        }
+
+        void Basket(Player p, int value, bool dunk)
+        {
+            Stats s = p.Stats;
+            s.Pts += value; s.Fgm++;
+            if (value == 2) s.Twom++;
+            if (dunk) s.Dunks++;
+            Score[p.Team] += value;
+            foreach (Player o in Players)
+            {
+                o.Stats.PlusMinus += o.Team == p.Team ? value : -value;
+                if (o.Team != p.Team) { o.Hot = false; }
+            }
+            // Assist: the pass came within about two seconds and no more than two dribbles before the shot went up.
+            if (assistFrom >= 0 && assistTo == p.Id) Players[assistFrom].Stats.Ast++;
+            assistFrom = -1;
+            p.Streak++;
+            Emit(Ev.Score, p.Id, value, dunk ? null : value == 2 ? "FROM DEEP" : null);
+            if (p.Streak >= 3 && !p.Hot) { p.Hot = true; Emit(Ev.Hot, p.Id, 1, p.Build.Name.ToUpperInvariant() + " IS HOT"); }
+            Ball.Shooter = -1; Ball.ShotLive = false;
+            if (Score[p.Team] >= Config.TargetScore)
+            {
+                Phase = Phase.Over; PhaseTime = 0;
+                Emit(Ev.GameOver, p.Id);
+                foreach (Player o in Players) if (o.Team == p.Team && o.OnFeet && !o.Airborne) o.Set(Act.Cheer, 99);
+                return;
+            }
+            EndPlay(Config.MakeItTakeIt ? p.Team : 1 - p.Team);
+        }
+
+        void Attempt(Player p, int value)
+        {
+            p.Stats.Fga++;
+            if (value == 2) p.Stats.Twoa++;
+            if (assistFrom >= 0 && (assistTo != p.Id || Time - assistAt > 2.4f || p.DribblesSinceCatch > 2)) assistFrom = -1;
+            Ball.Shooter = p.Id;
+            Ball.Passer = -1;
+            Ball.ShotValue = value;
+            Ball.ShotLive = true;
+            Ball.LastTouch = p.Id;
+        }
+
+        void Missed()
+        {
+            if (!Ball.ShotLive) return;
+            Ball.ShotLive = false;
+            Players[Ball.Shooter].Streak = 0;
+            assistFrom = -1;
+        }
+
+        // ---------------------------------------------------------------- ball
+
+        void StepBall()
+        {
+            Player h = Holder;
+            if (h != null) { CarryBall(h); return; }
+
+            Vector3 before = Ball.Pos;
+            bool through = Ball.Fly(Dt, (e, v) =>
+            {
+                Emit(e, -1, v);
+                if (e == Ev.Rim || e == Ev.Board) Ball.Rolled |= 1 << 30;
+                if (Ball.State == BallState.Shot && (e == Ev.Bounce || e == Ev.Fence)) { Missed(); Ball.State = BallState.Loose; }
+                if (Ball.State == BallState.Pass && (e == Ev.Fence || e == Ev.Rim || e == Ev.Board)) Ball.State = BallState.Loose;
+            });
+            if (Phase != Phase.Live) return;
+            if (through && Ball.ShotLive) { Basket(Players[Ball.Shooter], Ball.ShotValue, false); return; }
+
+            if (Ball.State == BallState.Shot)
+            {
+                TryBlock();
+                bool touched = (Ball.Rolled & (1 << 30)) != 0;
+                if (Ball.State == BallState.Shot && (touched && Ball.Pos.Y < Court.RimY - 0.12f || Ball.Pos.Y < 2.2f && Ball.Vel.Y < 0))
+                { Missed(); Ball.State = BallState.Loose; }
+                // A miss can be fought for once it is off the rim and above everyone's normal reach.
+                if (Ball.State != BallState.Loose) return;
+            }
+            if (Ball.State == BallState.Pass) FlyPass(before);
+            if (Ball.State == BallState.Loose) TryCatch();
+        }
+
+        void FlyPass(Vector3 before)
+        {
+            Player t = Ball.Target >= 0 ? Players[Ball.Target] : null;
+            foreach (Player o in Players)
+            {
+                if (o.Id == Ball.Passer || o.Team == Players[Ball.Passer].Team || !o.OnFeet || (Ball.Rolled & (1 << o.Id)) != 0) continue;
+                if (M.SegDist(o.Pos, before, Ball.Pos, out _) > 0.62f || Ball.Pos.Y > o.Reach) continue;
+                Ball.Rolled |= 1 << o.Id;
+                float p = 0.16f + o.Build.R.Steal / 99f * 0.34f + (o.HandsUp || o.Act == Act.Jump ? 0.15f : 0) - Players[Ball.Passer].Build.R.Passing / 99f * 0.16f;
+                if (Ball.Age < 0.08f) p *= 0.4f;
+                if (!Rng.Chance(p)) continue;
+                if (Rng.Chance(0.6f)) { Secure(o); return; }
+                Ball.LastTouch = Ball.Passer;
+                Loose(Ball.Vel * 0.25f + new Vector3(Rng.Range(-2, 2), 1.5f, Rng.Range(-2, 2)));
+                return;
+            }
+            if (t == null) { Ball.State = BallState.Loose; return; }
+            if (t.Act == Act.Dunk && t.Oop) return;    // the finish is resolved by the dunk itself
+            Vector3 chest = t.Pos + new Vector3(0, t.Build.Height * 0.7f, 0);
+            if (Ball.Age > 0.06f && t.OnFeet && M.FlatDist(Ball.Pos, chest) < 0.75f && Ball.Pos.Y < t.Reach) { Secure(t); return; }
+            if (Ball.Age > Ball.PassTime + 0.35f) Ball.State = BallState.Loose;
+        }
+
+        void TryCatch()
+        {
+            Player best = null;
+            float score = 99;
+            foreach (Player p in Players)
+            {
+                if (!p.OnFeet || Time < p.NoCatchUntil || p.Act == Act.Layup || p.Act == Act.Dunk || p.Act == Act.Hang || p.Act == Act.Gather) continue;
+                float d = M.FlatDist(p.Pos, Ball.Pos);
+                float range = p.Act == Act.Jump ? 0.85f : 0.7f;
+                if (d > range || Ball.Pos.Y > p.Reach) continue;
+                float reb = p.Team == Possession ? p.Build.R.OffReb : p.Build.R.DefReb;
+                float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0);
+                if (s < score) { score = s; best = p; }
+            }
+            if (best == null) return;
+            if (Ball.Vel.Length() > 9 && !Rng.Chance(0.25f)) return;
+            Secure(best);
+        }
+
+        void TryBlock()
+        {
+            if (Ball.Age > 0.45f || Ball.Shooter < 0) return;
+            Player s = Players[Ball.Shooter];
+            foreach (Player o in Players)
+            {
+                if (o.Team == s.Team || o.Act != Act.Jump || (Ball.Rolled & (1 << o.Id)) != 0) continue;
+                Vector3 hand = o.Pos + o.Forward * 0.35f;
+                if (M.FlatDist(hand, Ball.Pos) > 0.6f || Ball.Pos.Y > o.Reach + 0.12f) continue;
+                Ball.Rolled |= 1 << o.Id;
+                if (!Rng.Chance(0.08f + o.Build.R.Block / 99f * 0.34f)) continue;
+                Blocked(o, s);
+                return;
+            }
+        }
+
+        void Blocked(Player o, Player s)
+        {
+            Missed();
+            o.Stats.Blk++;
+            bool chase = o.Speed > 3.5f;
+            if (chase) o.Stats.Highlights++;
+            Vector3 away = M.Norm(M.Flat(s.Pos - o.Pos), Vector3.UnitZ);
+            Loose(away * Rng.Range(3, 6) + M.Right(Rng.Range(0, 6)) * 1.5f + new Vector3(0, Rng.Range(1, 3), 0));
+            s.NoCatchUntil = Time + 0.5f;
+            Emit(Ev.Block, o.Id, 1, chase ? "CHASE-DOWN BLOCK" : "BLOCKED");
+        }
+
+        void CarryBall(Player h)
+        {
+            Vector3 was = Ball.Pos;
+            bool dribbling = Body.IsDribbling(h, Phase == Phase.Live);
+            if (dribbling)
+            {
+                float rate = h.Act == Act.Dribble ? 2.6f : M.Lerp(1.55f, 2.3f, h.Speed / 6f);
+                float p0 = h.DribblePhase;
+                h.DribblePhase += rate * Dt;
+                if (p0 % 1f < 0.5f && h.DribblePhase % 1f >= 0.5f) { h.DribblesSinceCatch++; Emit(Ev.Bounce, h.Id, 3); }
+            }
+            else h.DribblePhase = 0;
+            Vector3 target = Body.BallPoint(h, dribbling);
+            // Hands pull the ball in, so catches do not teleport it.
+            Vector3 d = target - was;
+            float max = 14f * Dt + h.Speed * Dt;
+            Ball.Pos = d.Length() > max && !h.Released ? was + d / d.Length() * max : target;
+            Ball.Vel = (Ball.Pos - was) / Dt;
+        }
+
+        // ---------------------------------------------------------------- shot quality
+
+        /// <summary>0 wide open, 1 smothered.</summary>
+        public float Contest(Player p)
+        {
+            float worst = 0;
+            Vector3 toRim = M.Norm(M.Flat(-p.Pos), Vector3.UnitZ);
+            foreach (Player o in Players)
+            {
+                if (o.Team == p.Team || !o.OnFeet) continue;
+                Vector3 d = M.Flat(o.Pos - p.Pos);
+                float dist = d.Length();
+                float close = M.Clamp01(1 - (dist - 0.6f) / 1.35f);
+                if (close <= 0) continue;
+                float front = dist < 0.1f ? 1 : M.Lerp(0.45f, 1, Vector3.Dot(d / dist, toRim) * 0.5f + 0.6f);
+                float hands = o.Act == Act.Jump ? 1 : o.HandsUp ? 0.8f : 0.5f;
+                float def = Court.DistToRim(p.Pos) < 3 ? o.Build.R.Interior : o.Build.R.Perimeter;
+                float size = M.Clamp(1 + (o.StandReach - p.StandReach) * 0.5f, 0.75f, 1.25f);
+                worst = MathF.Max(worst, close * front * hands * size * M.Lerp(0.75f, 1.1f, def / 99f));
+            }
+            return M.Clamp01(worst);
+        }
+
+        public float ShotRating(Player p)
+        {
+            float r = Court.BeyondArc(p.Pos) ? p.Build.R.Three : p.Build.R.Mid;
+            return M.Clamp(r + (p.Hot ? 12 : 0), 0, 99);
+        }
+
+        public float GreenWindow(Player p, float contest)
+        {
+            float far = M.Clamp01((Court.DistToRim(p.Pos) - 7.4f) / 3f);
+            return M.Lerp(0.014f, 0.062f, ShotRating(p) / 99f) * (1 - 0.65f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1);
+        }
+
+        /// <summary>Chance that a shot outside the green window still falls.</summary>
+        public float MakeChance(Player p, float contest, float err)
+        {
+            float d = Court.DistToRim(p.Pos);
+            float basePct = M.Lerp(0.26f, 0.60f, ShotRating(p) / 99f) * (1 - 0.55f * M.Clamp01((d - 7.6f) / 4f));
+            if (Court.BeyondArc(p.Pos)) basePct *= 0.85f;
+            return basePct * MathF.Pow(M.Clamp01(1 - err / 0.42f), 1.1f) * (1 - 0.62f * contest) * (0.8f + 0.2f * p.Stamina);
+        }
+
+        public float FinishChance(Player p, float contest) =>
+            M.Lerp(0.55f, 0.90f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 - (p.Euro ? 0.42f : 0.62f) * contest);
+
+        public float DunkRange(Player p) => M.Lerp(1.9f, 4.1f, (p.Build.R.Dunk + p.Build.R.Vertical) / 198f);
+
+        public bool CanDunk(Player p) =>
+            p.Build.R.Dunk >= 40 && p.StandReach + p.Leap + 0.12f > Court.RimY && Court.DistToRim(p.Pos) < DunkRange(p) && p.Pos.Z > -0.9f && p.Stamina > 0.08f;
+
+        /// <summary>No defender between the player and the rim.</summary>
+        public bool OpenLane(Player p)
+        {
+            foreach (Player o in Players)
+                if (o.Team != p.Team && o.OnFeet && M.SegDist(o.Pos, p.Pos, Vector3.Zero, out float t) < 0.95f && t > 0.05f) return false;
+            return true;
+        }
+    }
+}

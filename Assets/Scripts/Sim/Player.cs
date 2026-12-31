@@ -1,0 +1,80 @@
+using System;
+using System.Numerics;
+
+namespace DH.Sim
+{
+    public enum Act { Free, Gather, PumpFake, Layup, Dunk, Hang, Dribble, Pass, Steal, Jump, Charge, Stagger, Down, GetUp, Cheer }
+    public enum DribbleMove { Crossover, BehindBack, Spin, StepBack, Hesi }
+    public enum DunkStyle { TwoHand, Tomahawk, Reverse, Windmill, Spin360, BetweenLegs }
+
+    /// <summary>One tick of controller state. The same struct is meant to be what clients send to the server later.</summary>
+    public struct PlayerInput
+    {
+        public Vector2 Move;        // world X/Z, length 0 to 1
+        public Vector2 Stick;       // right stick as pushed: x right, y up
+        public Vector2 StickWorld;  // right stick turned into world X/Z by the camera
+        public bool Sprint, Stance; // RT, LT
+        public bool Shoot, Pass, Bounce, Lob; // X, A, B, Y (steal, switch, take charge, block on defense)
+        public bool Screen;         // LB
+    }
+
+    public sealed class Stats
+    {
+        public int Pts, Fgm, Fga, Twom, Twoa, OReb, DReb, Ast, Stl, Blk, Tov, Dunks, PlusMinus, Highlights;
+        public int Reb => OReb + DReb;
+    }
+
+    public sealed class Player
+    {
+        public int Id, Team, Slot;
+        public Build Build;
+        public Vector3 Pos, Vel;
+        public float Facing;
+        public Act Act;
+        public float T, Dur;
+        public float Stamina = 1;
+        public bool Hot;
+        public int Streak;
+        public readonly Stats Stats = new Stats();
+        public PlayerInput In, Prev;
+
+        // Dribbling
+        public float DribblePhase, Stride;
+        public int Hand = 1;                 // 1 right, -1 left
+        public DribbleMove Move;
+        public int MoveSide;
+        public int DribblesSinceCatch;
+
+        // Shooting and finishing
+        public float MeterDur = 0.6f, GreenHalf = 0.05f;
+        public DunkStyle Dunk;
+        public bool Euro, Oop, HandsUp, Stance, Sprinting, Post;
+        public float FollowThrough;
+        public Vector3 From, To;
+        public float JumpH, Spin;
+
+        // Contact, read by the ragdoll. Seq goes up once per hit.
+        public Vector3 Impact;
+        public int ImpactSeq;
+
+        internal bool Released;
+        internal float LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
+        internal bool WaitShootUp;
+
+        public Vector3 Forward => M.Dir(Facing);
+        public Vector3 RightDir => M.Right(Facing);
+        public bool Airborne => Pos.Y > 0.02f;
+        public float Mass => Build.Weight;
+        public float Arm => Build.Wingspan * 0.44f;
+        public float StandReach => Build.Height * 0.82f + Arm;
+        public float Reach => Pos.Y + StandReach;
+        public float Leap => M.Lerp(0.55f, 1.0f, Build.R.Vertical / 99f);
+        public bool CanAct => Act == Act.Free;
+        public bool OnFeet => Act != Act.Down && Act != Act.GetUp && Act != Act.Stagger;
+        /// <summary>0 at the start of the shot, 1 at the perfect release.</summary>
+        public float Meter => Act == Act.Gather && !Released ? T / MeterDur : 0;
+        public float Speed => M.Flat(Vel).Length();
+
+        public void Set(Act a, float dur) { Act = a; T = 0; Dur = dur; }
+    }
+}
