@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Street Ball prototype</title>
-<meta name="claude:search" content="A playable 3D 2v2 and 3v3 street basketball prototype on a fenced park court at night. Pick a build and a teammate, then play CPU opponents to 21 with a timed shot meter, dribble moves, dunks, blocks and steals. Works with a keyboard or a game controller. Also called half-court hoops or an arcade basketball game.">
+<meta name="claude:search" content="A playable 3D 2v2, 3v3 and 5v5 street basketball prototype on a fenced park court at night. Pick a build and a teammate, then play CPU opponents to 21 with a timed shot meter, dribble moves, dunks, blocks and steals. Works with a keyboard or a game controller. Also called half-court hoops or an arcade basketball game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -30,11 +30,12 @@
 <main id="menu">
   <section class="panel">
     <h1>Street Ball</h1>
-    <p>Half court, first to 21. Threes count 2, everything else counts 1. Take the ball back past the arc after every change of possession.</p>
+    <p id="rules"></p>
     <div class="row"><span>Playing as</span><b id="who"></b></div>
-    <div class="row"><label for="mode">Mode</label><select id="mode"><option value="2">2v2</option><option value="3">3v3</option></select></div>
+    <div class="row"><label for="mode">Mode</label><select id="mode"><option value="2">2v2</option><option value="3">3v3</option><option value="5">5v5</option></select></div>
     <div class="row"><label for="mate">Teammate</label><select id="mate"></select></div>
     <div class="row" id="row2" hidden><label for="mate2">Teammate 2</label><select id="mate2"></select></div>
+    <div class="row" id="rowq" hidden><label for="quarter">Quarters</label><select id="quarter"><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300" selected>5 minutes</option></select></div>
     <div class="row"><label for="diff">CPU level</label><select id="diff"><option value="0">Rookie</option><option value="1" selected>Pro</option><option value="2">All-Star</option></select></div>
     <button id="play" disabled>Loading</button>
     <button id="shoot" class="quiet" disabled>Shootaround</button>

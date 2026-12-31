@@ -60,3 +60,6 @@ input[type=text] { font: inherit; color: inherit; height: 46px; width: 100%; bor
 #gain { margin-top: 12px; } #gain .badges { columns: 2 300px; column-gap: 28px; } #gain .badge { break-inside: avoid; } .new { color: var(--accent); font-weight: 700; }
 #slots table { font-size: 16px; }
 .alone .away { display: none; } #bug.alone .mid { font-size: 16px; }
+#menu h1 { font-size: 36px; } #menu .row { margin-bottom: 7px; } #menu select { height: 40px; } #rules { margin-bottom: 10px; font-size: 16px; line-height: 1.3; min-height: 63px; }
+.mid { white-space: pre; } #over .panel { max-height: calc(100dvh - 32px); overflow: auto; }
+#box.tight td, #box.tight th { padding-block: 1px; font-size: 15px; }

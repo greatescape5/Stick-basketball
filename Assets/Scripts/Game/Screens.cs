@@ -43,7 +43,8 @@ namespace DH.Game
             try { if (File.Exists(RosterFile)) text = File.ReadAllText(RosterFile); }
             catch (Exception e) { Debug.LogWarning("Could not read the roster: " + e.Message); }
             roster = Roster.Decode(text);
-            size = PlayerPrefs.GetInt("size", 2) == 3 ? 3 : 2;
+            size = PlayerPrefs.GetInt("size", 2);
+            if (size != 3 && size != 5) size = 2;
             ui.Focus(PlayAt);
         }
 
@@ -54,8 +55,8 @@ namespace DH.Game
             catch (Exception e) { Debug.LogWarning("Could not save the roster: " + e.Message); }
         }
 
-        /// <summary>Where the Play button sits in the menu's order; 3v3 has one more row above it.</summary>
-        int PlayAt => size == 3 ? 4 : 3;
+        /// <summary>Where the Play button sits in the menu's order; bigger modes have more rows above it.</summary>
+        int PlayAt => size == 5 ? 5 : size == 3 ? 4 : 3;
 
         void Show(Screen_ s)
         {
@@ -115,19 +116,26 @@ namespace DH.Game
 
         // ------------------------------------------------------------ main menu, pause, box score
 
+        static readonly int[] Sizes = { 2, 3, 5 };
+
         void DrawMenu()
         {
             PlayerSpec me = roster.Slots[roster.Main];
-            float y = 150;
-            ui.Fill(new Rect(90, y, 620, 800), Ui.Panel);
-            ui.Text(new Rect(120, y + 20, 560, 90), "STREET BALL", 60, Color.white);
-            ui.Text(new Rect(120, y + 105, 560, 40), "Half court, first to 21 by 1s and 2s", 26, Ui.Dim);
-            ui.Text(new Rect(136, y + 155, 180, 60), "Playing as", 28, Ui.Dim);
-            ui.Text(new Rect(322, y + 155, 350, 60), me.Name + ", " + Build.Labels[(int)me.Archetype], 32, Color.white);
-            if (ui.Stepper(new Rect(120, y + 225, 560, 64), "Mode", size + "v" + size) != 0) { size = 5 - size; PlayerPrefs.SetInt("size", size); }
-            mate = Wrap(mate, ui.Stepper(new Rect(120, y + 297, 560, 64), size == 3 ? "Teammate 1" : "Teammate", Build.Labels[mate]), 8);
-            if (size == 3) mate2 = Wrap(mate2, ui.Stepper(new Rect(120, y + 369, 560, 64), "Teammate 2", Build.Labels[mate2]), 8);
-            level = Wrap(level, ui.Stepper(new Rect(120, y + 441, 560, 64), "CPU level", Levels[level]), 3);
+            float y = 130;
+            ui.Fill(new Rect(90, y, 620, 860), Ui.Panel);
+            ui.Text(new Rect(120, y + 15, 560, 80), "STREET BALL", 60, Color.white);
+            ui.Text(new Rect(120, y + 95, 560, 40), size == 5 ? "Full court, four quarters, 2s and 3s" : "Half court, first to 21 by 1s and 2s", 26, Ui.Dim);
+            ui.Text(new Rect(136, y + 140, 180, 60), "Playing as", 28, Ui.Dim);
+            ui.Text(new Rect(322, y + 140, 350, 60), me.Name + ", " + Build.Labels[(int)me.Archetype], 32, Color.white);
+            Rect Next() { y += 72; return new Rect(120, y + 133, 560, 64); }
+            float top = y;
+            int turn = ui.Stepper(Next(), "Mode", size + "v" + size);
+            if (turn != 0) { size = Sizes[Wrap(Array.IndexOf(Sizes, size), turn, Sizes.Length)]; PlayerPrefs.SetInt("size", size); }
+            mate = Wrap(mate, ui.Stepper(Next(), size > 2 ? "Teammate 1" : "Teammate", Build.Labels[mate]), 8);
+            if (size > 2) mate2 = Wrap(mate2, ui.Stepper(Next(), "Teammate 2", Build.Labels[mate2]), 8);
+            if (size == 5) minutes = Mathf.Clamp(minutes + ui.Stepper(Next(), "Quarters", minutes + " minutes"), 2, 10);
+            level = Wrap(level, ui.Stepper(Next(), "CPU level", Levels[level]), 3);
+            y = top + 60;
             if (ui.Button(new Rect(120, y + 520, 560, 80), "PLAY", true, 40)) { NewGame(true); return; }
             if (ui.Button(new Rect(120, y + 612, 560, 56), "Shootaround")) { NewGame(true, true); return; }
             if (ui.Button(new Rect(120, y + 678, 274, 56), "Locker")) { OpenLocker(); return; }
@@ -195,7 +203,7 @@ namespace DH.Game
             ui.Fill(new Rect(x, y, 1240, 920), Ui.Panel);
             ui.Text(new Rect(x + 40, y + 15, 1100, 90), alone ? "SHOOTAROUND  " + mine.Fgm + " of " + mine.Fga : (g.Winner == 0 ? "YOU WIN " : "YOU LOSE ") + g.Score[0] + "-" + g.Score[1], 64, Color.white);
             y += 105;
-            if (!alone) { DrawTable(x, y); y += 70 + g.Players.Length * 60; }
+            if (!alone) { DrawTable(x, y); y += 70 + g.Players.Length * RowHeight; }
             string up = award.LevelAfter > award.LevelBefore ? "   Level up: " + award.Points + " attribute points to spend in the Locker" : "";
             ui.Text(new Rect(x + 40, y, 1160, 50), "+" + award.Xp + " XP, level " + p.Level + up, 32, up == "" ? Color.white : Ui.Accent);
             DrawXp(p, new Rect(x + 40, y + 58, 1160, 14));
@@ -228,21 +236,30 @@ namespace DH.Game
             if (t > 0) ui.Text(new Rect(r.x + r.width * 0.75f, r.y, r.width * 0.25f, r.height), Progress.Tiers[t], 22, Ui.Accent, TextAnchor.MiddleRight);
         }
 
+        /// <summary>Ten players need shorter rows than four.</summary>
+        float RowHeight => g.Players.Length > 6 ? 40 : 60;
+
         void DrawTable(float x, float y)
         {
-            ui.Fill(new Rect(x, y, 1240, 70 + g.Players.Length * 60), Ui.Panel);
+            bool full = g.Config.Full;
+            float h = RowHeight;
+            ui.Fill(new Rect(x, y, 1240, 70 + g.Players.Length * h), Ui.Panel);
             Player mvp = g.Winner >= 0 ? g.Mvp() : null;
-            string[] head = { "PTS", "FG", "2PT", "REB", "AST", "STL", "BLK", "TO", "DNK", "+/-" };
-            for (int j = 0; j < head.Length; j++) ui.Text(new Rect(x + 380 + j * 82, y + 10, 80, 40), head[j], 26, Ui.Dim, TextAnchor.MiddleRight);
+            string[] head = { "PTS", "FG", full ? "3PT" : "2PT", full ? "FT" : "DNK", "REB", "AST", "STL", "BLK", "TO", full ? "PF" : "", "+/-" };
+            for (int j = 0; j < head.Length; j++) ui.Text(new Rect(x + 370 + j * 76, y + 10, 74, 40), head[j], 25, Ui.Dim, TextAnchor.MiddleRight);
             for (int i = 0; i < g.Players.Length; i++)
             {
                 Player p = g.Players[i];
                 Stats s = p.Stats;
-                float at = y + 58 + i * 60;
-                ui.Fill(new Rect(x + 24, at + 12, 6, 36), Figure.Team[p.Team]);
-                ui.Text(new Rect(x + 44, at, 350, 60), p.Build.Name + ", " + p.Build.Label + (i == 0 ? " (you)" : "") + (p == mvp ? "  MVP" : ""), 26, Color.white);
-                object[] v = { s.Pts, s.Fgm + "/" + s.Fga, s.Twom + "/" + s.Twoa, s.Reb, s.Ast, s.Stl, s.Blk, s.Tov, s.Dunks, s.PlusMinus };
-                for (int j = 0; j < v.Length; j++) ui.Text(new Rect(x + 380 + j * 82, at, 80, 60), v[j].ToString(), 28, Color.white, TextAnchor.MiddleRight);
+                float at = y + 58 + i * h;
+                ui.Fill(new Rect(x + 24, at + h * 0.2f, 6, h * 0.6f), Figure.Team[p.Team]);
+                ui.Text(new Rect(x + 44, at, 330, h), p.Build.Name + ", " + p.Build.Label + (i == 0 ? " (you)" : "") + (p == mvp ? "  MVP" : ""), 25, Color.white);
+                object[] v =
+                {
+                    s.Pts, s.Fgm + "/" + s.Fga, s.Twom + "/" + s.Twoa, full ? s.Ftm + "/" + s.Fta : s.Dunks.ToString(), s.Reb, s.Ast, s.Stl, s.Blk, s.Tov,
+                    full ? s.Fouls.ToString() : "", s.PlusMinus
+                };
+                for (int j = 0; j < v.Length; j++) ui.Text(new Rect(x + 370 + j * 76, at, 74, h), v[j].ToString(), 26, Color.white, TextAnchor.MiddleRight);
             }
         }
 
@@ -416,12 +433,12 @@ namespace DH.Game
             ui.Text(new Rect(x, 240, 540, 44), "Record against the CPU", 28, Color.white);
             string[] head = { "Mode", "W-L", "PTS", "REB", "AST" };
             for (int j = 0; j < head.Length; j++) ui.Text(new Rect(x + j * 108, 284, 100, 36), head[j], 23, Ui.Dim);
-            for (int m = 0; m < 2; m++)
+            for (int m = 0; m < Progress.Modes; m++)
             {
                 int at = m * Progress.RecordSize, n = p.Record[at] + p.Record[at + 1];
                 string Per(int k) => n == 0 ? "-" : (p.Record[at + k] / (float)n).ToString("0.0");
                 string[] v = { Progress.ModeNames[m], p.Record[at] + "-" + p.Record[at + 1], Per(2), Per(3), Per(4) };
-                for (int j = 0; j < v.Length; j++) ui.Text(new Rect(x + j * 108, 322 + m * 38, 100, 36), v[j], 25, Color.white);
+                for (int j = 0; j < v.Length; j++) ui.Text(new Rect(x + j * 108, 318 + m * 34, 100, 33), v[j], 25, Color.white);
             }
             ui.Text(new Rect(x, 420, 540, 44), "Badges", 28, Color.white);
             for (int i = 0; i < Progress.Badges.Length; i++) DrawBadge(p, i, new Rect(x, 466 + i * 42, 540, 40));

@@ -241,8 +241,16 @@ namespace DH.Sim
         int seen;
         float muscle = 1;
 
-        public void Step(Player p, Ball ball, float time, float dt)
+        bool turned;
+
+        /// <summary>Pass GameSim.Turned, so the body comes along when the simulation swaps ends.</summary>
+        public void Step(Player p, Ball ball, float time, float dt, bool turn = false)
         {
+            if (turn != turned)
+            {
+                turned = turn;
+                for (int i = 0; i < J.Count; i++) { Pos[i] = Court.Turn(Pos[i]); prev[i] = Court.Turn(prev[i]); }
+            }
             Body.Solve(p, ball, time, target);
             if (!started)
             {

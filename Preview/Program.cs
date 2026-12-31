@@ -17,15 +17,13 @@ public static partial class Bridge
     public static void Main() { }
 
     [JSExport]
-    internal static string Start(int seed, string you, string mates, string foes, int difficulty, int target)
+    internal static string Start(int seed, string you, int size, string mates, int difficulty, int quarter)
     {
-        Build[] Cpus(string list) => list.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(a => Build.Create((Archetype)int.Parse(a))).ToArray();
-        g = new GameSim(new GameConfig
-        {
-            Seed = seed, TargetScore = target, Difficulty = (Difficulty)difficulty, Practice = foes == "",
-            Home = Cpus(mates).Prepend((PlayerSpec.Decode(you) ?? PlayerSpec.New(Archetype.Slasher)).ToBuild()).ToArray(),
-            Away = Cpus(foes)
-        });
+        PlayerSpec me = PlayerSpec.Decode(you) ?? PlayerSpec.New(Archetype.Slasher);
+        var c = new GameConfig { Seed = seed, Difficulty = (Difficulty)difficulty, Practice = size == 1, Full = size == 5, QuarterSeconds = quarter };
+        Lineup.Fill(c, me.ToBuild(), mates.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(a => (Archetype)int.Parse(a)).ToArray(), size);
+        if (c.Practice) c.Away = Array.Empty<Build>();
+        g = new GameSim(c);
         seat = new Seat(0);
         dolls = new Ragdoll[g.Players.Length];
         for (int i = 0; i < dolls.Length; i++) dolls[i] = new Ragdoll();
@@ -108,29 +106,31 @@ public static partial class Bridge
             Sprint = (b & 1) != 0, Stance = (b & 2) != 0, Shoot = (b & 4) != 0, Pass = (b & 8) != 0, Bounce = (b & 16) != 0, Lob = (b & 32) != 0, Screen = (b & 64) != 0, Icon = (b & 128) != 0
         });
         g.Tick();
-        for (int i = 0; i < dolls.Length; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt);
+        for (int i = 0; i < dolls.Length; i++) dolls[i].Step(g.Players[i], g.Ball, g.Time, GameSim.Dt, g.Turned);
         foreach (SimEvent e in g.Events) log.Append((int)e.Type).Append('|').Append(e.Player).Append('|').Append(e.Power.ToString("0.0", CultureInfo.InvariantCulture)).Append('|').Append(e.Text).Append('\n');
     }
 
     [JSExport]
     internal static string Events() { string s = log.ToString(); log.Clear(); return s; }
 
-    /// <summary>[ball xyz, holder, phase, possession, needsClear, score0, score1, feedbackAge, controlled] then per player [facing, act, stamina, meter, green, hot, 16 joints].</summary>
+    /// <summary>[ball xyz, holder, phase, possession, needsClear, score0, score1, feedbackAge, controlled, turned, quarter, clock, shot clock, fouls0, fouls1] then per player [facing, act, stamina, meter, green, hot, 16 joints].</summary>
     [JSExport]
     internal static double[] State()
     {
-        const int head = 11, per = 6 + J.Count * 3;
+        const int head = 17, per = 6 + J.Count * 3;
         var o = new double[head + per * g.Players.Length];
-        o[0] = g.Ball.Pos.X; o[1] = g.Ball.Pos.Y; o[2] = g.Ball.Pos.Z;
+        Vector3 ball = g.World(g.Ball.Pos);
+        o[0] = ball.X; o[1] = ball.Y; o[2] = ball.Z;
+        o[11] = g.Turned ? 1 : 0; o[12] = g.Quarter; o[13] = g.GameClock; o[14] = g.ShotClock; o[15] = g.TeamFouls[0]; o[16] = g.TeamFouls[1];
         o[3] = g.Holder?.Id ?? -1; o[4] = (int)g.Phase; o[5] = g.Possession; o[6] = g.NeedsClear ? 1 : 0;
         o[7] = g.Score[0]; o[8] = g.Score[1]; o[9] = g.Time - g.ShotFeedbackAt; o[10] = seat.Current;
         foreach (Player p in g.Players)
         {
             int k = head + per * p.Id;
-            o[k] = p.Facing + p.Spin; o[k + 1] = (int)p.Act; o[k + 2] = p.Stamina; o[k + 3] = p.Meter; o[k + 4] = p.GreenHalf; o[k + 5] = p.Hot ? 1 : 0;
+            o[k] = g.WorldFacing(p); o[k + 1] = (int)p.Act; o[k + 2] = p.Stamina; o[k + 3] = p.Meter; o[k + 4] = p.GreenHalf; o[k + 5] = p.Hot ? 1 : 0;
             for (int j = 0; j < J.Count; j++)
             {
-                Vector3 v = dolls[p.Id].Pos[j];
+                Vector3 v = g.World(dolls[p.Id].Pos[j]);
                 o[k + 6 + j * 3] = v.X; o[k + 7 + j * 3] = v.Y; o[k + 8 + j * 3] = v.Z;
             }
         }
@@ -147,7 +147,7 @@ public static partial class Bridge
         foreach (Player p in g.Players)
         {
             Stats t = p.Stats;
-            s.Append(p.Id > 0 ? "," : "").Append($"[{t.Pts},{t.Fgm},{t.Fga},{t.Twom},{t.Twoa},{t.Reb},{t.Ast},{t.Stl},{t.Blk},{t.Tov},{t.Dunks},{t.PlusMinus}]");
+            s.Append(p.Id > 0 ? "," : "").Append($"[{t.Pts},{t.Fgm},{t.Fga},{t.Twom},{t.Twoa},{t.Reb},{t.Ast},{t.Stl},{t.Blk},{t.Tov},{t.Dunks},{t.PlusMinus},{t.Ftm},{t.Fta},{t.Fouls}]");
         }
         return s.Append(']').ToString();
     }

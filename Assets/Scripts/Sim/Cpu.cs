@@ -56,13 +56,71 @@ namespace DH.Sim
             i.StickWorld = new Vector2(world.X, world.Z);
         }
 
+        /// <summary>The simulation swapped ends: remembered spots move with it and old plans are dropped.</summary>
+        public void Turn()
+        {
+            foreach (Brain b in brains)
+            {
+                b.SpotAt = Court.Turn(b.SpotAt); b.Seen = Court.Turn(b.Seen);
+                b.SpotUntil = b.CutUntil = b.DriveUntil = 0;
+            }
+        }
+
+        public PlayerInput Inbound(Player p)
+        {
+            PlayerInput i = default;
+            Go(p, GameSim.InboundSpot, ref i, 2);
+            float wait = g.Time - g.InboundAt;
+            if (wait < 0.9f || M.FlatDist(p.Pos, GameSim.InboundSpot) > 0.6f && wait < 5 || !p.CanAct) return i;
+            Player best = null;
+            float most = -99;
+            for (int k = 0; g.MateAt(p, k) is Player m; k++)
+            {
+                float v = MathF.Min(Open(m), 3) - M.FlatDist(m.Pos, p.Pos) * 0.15f + (m.Id == g.Outlet ? 2 : 0) - (LaneClear(p, m) ? 0 : 3);
+                if (m.OnFeet && v > most) { most = v; best = m; }
+            }
+            if (best != null && (most > 1 || wait > 3.5f)) PassTo(p, best, ref i);
+            return i;
+        }
+
+        public PlayerInput FreeThrow(Player p, float held)
+        {
+            Brain b = brains[p.Id];
+            if (p.Act == Act.Gather) return new PlayerInput { Shoot = p.Meter + 1.5f * GameSim.Dt / p.MeterDur < b.ReleaseAt };
+            if (held < 0.9f || p.Prev.Shoot || !p.CanAct) return default;
+            b.ReleaseAt = 1 + g.Rng.Gauss() * timing * 1.1f;
+            return new PlayerInput { Shoot = true };
+        }
+
+        /// <summary>Bringing the ball up. Returns false once it is time to run the offense.</summary>
+        bool BringUp(Player p, Brain b, ref PlayerInput i)
+        {
+            if (!g.Config.Full || p.Pos.Z < 10.5f || g.Time < b.DriveUntil) return false;
+            g.PossessionStart = g.Time;
+            int back = 0;
+            foreach (Player o in g.Opponents(p)) if (o.Pos.Z < p.Pos.Z + 0.5f && o.OnFeet) back++;
+            if (back == 0) { b.DriveUntil = g.Time + 5; return false; }   // nobody home
+            Go(p, new Vector3(p.Pos.X * 0.7f, 0, 7.4f), ref i, 0.5f);
+            if (g.Time < b.NextThink) return true;
+            b.NextThink = g.Time + 0.35f;
+            for (int k = 0; g.MateAt(p, k) is Player m; k++)
+            {
+                float ahead = p.Pos.Z - m.Pos.Z;
+                if (ahead < 5 || M.FlatDist(m.Pos, p.Pos) > 15 || Open(m) < 2.5f || !LaneClear(p, m) || !g.Rng.Chance(0.5f)) continue;
+                PassTo(p, m, ref i);
+                return true;
+            }
+            if (Open(p) < 1.6f && p.MoveCooldown <= 0 && g.Rng.Chance(0.4f)) Move(p, b, ref i);
+            return true;
+        }
+
         // ---------------------------------------------------------------- with the ball
 
         float ShotValue(Player p, float contest)
         {
             float green = g.GreenWindow(p, contest);
             float pGreen = M.Clamp01(green / timing * 0.8f);
-            return (pGreen + (1 - pGreen) * g.MakeChance(p, contest, timing * 0.6f)) * Court.ShotValue(p.Pos);
+            return (pGreen + (1 - pGreen) * g.MakeChance(p, contest, timing * 0.6f)) * g.Points(p.Pos) / (g.Config.Full ? 2f : 1f);
         }
 
         void Offense(Player p, Brain b, ref PlayerInput i)
@@ -86,6 +144,7 @@ namespace DH.Sim
                 return;
             }
 
+            if (BringUp(p, b, ref i)) return;
             float contest = g.Contest(p);
             bool driving = g.Time < b.DriveUntil;
             if (driving)
@@ -119,6 +178,7 @@ namespace DH.Sim
             if (g.Time < b.NextThink || clock < 0.6f) return;
             b.NextThink = g.Time + g.Rng.Range(0.22f, 0.45f);
             float need = M.Lerp(1.02f, 0.45f, (clock - 2) / 11f);
+            if (g.Config.Full && g.ShotClock < 4 || g.Config.Full && g.GameClock < 3) need = 0.15f;
 
             float shot = ShotValue(p, contest);
             Player t = null;
@@ -210,6 +270,7 @@ namespace DH.Sim
             if (ball.State == BallState.Pass && ball.Target == p.Id) { if (ball.Age > 0.12f) Go(p, ball.PassTo, ref i, 2); return; }
             Player h = g.Holder;
             if (h == null || !p.CanAct) return;
+            if (h.Id == g.Inbounder && p.Id == g.Outlet) { Go(p, new Vector3(p.Pos.X * 0.3f, 0, Court.Length - 3.5f), ref i, 2); return; }
 
             if (g.ScreenFor == h.Id && g.Time < g.ScreenUntil && g.Mate(h) == p)
             {
@@ -282,6 +343,12 @@ namespace DH.Sim
 
         // ---------------------------------------------------------------- defense
 
+        bool Press(Player p)
+        {
+            int behind = g.Score[1 - p.Team] - g.Score[p.Team];
+            return g.Quarter >= 4 && g.GameClock < 75 && behind > 0 && behind < 13;
+        }
+
         void Defend(Player p, Brain b, ref PlayerInput i)
         {
             Player man = null;
@@ -297,6 +364,9 @@ namespace DH.Sim
             float gap = on ? (manD > 7.8f ? 1.7f : 1.35f + (99 - man.Build.R.Three) / 110f) : M.Clamp(manD * 0.32f, 0.9f, 2.4f);
             Vector3 at = b.Seen + toRim * MathF.Min(gap, manD * 0.7f);
             if (!on && h != null) at += M.Norm(M.Flat(h.Pos - at), Vector3.Zero) * 0.5f;
+
+            // Fall back and pick the ball up near half court, unless the game is slipping away.
+            if (g.Config.Full && b.Seen.Z > 11 && !Press(p)) at = new Vector3(b.Seen.X * 0.6f, 0, on ? 9.5f : 6);
 
             // Help: the ball handler has beaten their own defender.
             bool help = false;
@@ -315,7 +385,7 @@ namespace DH.Sim
             }
             Go(p, at, ref i, on ? 1.5f : help ? 0.8f : 2.2f);
             i.Stance = on && M.FlatDist(p.Pos, man.Pos) < 3 && !i.Sprint;
-            if (h == null || !p.CanAct) return;
+            if (h == null || !p.CanAct || h.Id == g.Inbounder) return;
             float dist = M.FlatDist(p.Pos, h.Pos);
 
             // Contest a jump shot or meet a finish at the rim.

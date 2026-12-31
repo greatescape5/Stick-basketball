@@ -30,7 +30,7 @@ namespace DH.Game
         bool demo = true, behind;
         float acc, shake, overAt = -1, callAt = -9, rumbleUntil;
         string call = "";
-        int size = 2, mate = (int)Archetype.StretchBig, mate2 = (int)Archetype.Lockdown, level = (int)Difficulty.Pro;
+        int size = 2, minutes = 5, mate = (int)Archetype.StretchBig, mate2 = (int)Archetype.Lockdown, level = (int)Difficulty.Pro;
 
         void Awake()
         {
@@ -60,25 +60,19 @@ namespace DH.Game
         {
             demo = !person;
             int seed = System.Environment.TickCount & 0xFFFFF;
-            System.Random r = new System.Random(seed);
-            List<Build> home = new List<Build> { roster.Slots[roster.Main].ToBuild() }, away = new List<Build>();
-            if (!alone)
-            {
-                home.Add(Build.Create((Archetype)mate));
-                if (size == 3) home.Add(Build.Create((Archetype)mate2));
-                List<int> left = new List<int>();
-                for (int a = 0; a < 8; a++) if (!home.Exists(b => (int)b.Archetype == a)) left.Add(a);
-                while (away.Count < size) { int k = r.Next(left.Count); away.Add(Build.Create((Archetype)left[k])); left.RemoveAt(k); }
-            }
             award = null;
-            g = new GameSim(new GameConfig
+            GameConfig c = new GameConfig
             {
-                Seed = seed,
-                Practice = alone,
-                Difficulty = person ? (Difficulty)level : Difficulty.Pro,
-                Home = home.ToArray(),
-                Away = away.ToArray()
-            });
+                Seed = seed, Practice = alone, Full = !alone && size == 5, QuarterSeconds = minutes * 60,
+                Difficulty = person ? (Difficulty)level : Difficulty.Pro
+            };
+            List<Archetype> mates = new List<Archetype>();
+            if (!alone) mates.Add((Archetype)mate);
+            if (!alone && size > 2) mates.Add((Archetype)mate2);
+            Lineup.Fill(c, roster.Slots[roster.Main].ToBuild(), mates, alone ? 1 : size);
+            if (alone) c.Away = new Build[0];
+            g = new GameSim(c);
+            court.Full(c.Full);
             seat = new Seat(0);
             foreach (Figure f in figures) f.Dispose();
             if (players != null) Destroy(players.gameObject);
@@ -86,7 +80,7 @@ namespace DH.Game
             players.SetParent(transform, false);
             figures.Clear();
             foreach (Player p in g.Players) { Figure f = new Figure(p, players); f.Step(g); figures.Add(f); }
-            ballWas = ballNow = Kit.U(g.Ball.Pos);
+            ballWas = ballNow = Kit.U(g.World(g.Ball.Pos));
             court.Score(0, 0);
             acc = 0; overAt = -1; callAt = -9; behind = false;
             // The demo behind the menus restarts by itself, which must not close what is open.
@@ -134,11 +128,11 @@ namespace DH.Game
             g.Tick();
             foreach (Figure f in figures) f.Step(g);
             ballWas = ballNow;
-            ballNow = Kit.U(g.Ball.Pos);
+            ballNow = Kit.U(g.World(g.Ball.Pos));
             foreach (SimEvent e in g.Events)
             {
                 if (!demo) sfx.On(e);
-                if (e.Type == Ev.Net) court.Swish(e.Power);
+                if (e.Type == Ev.Net) court.Swish(e.Power, g.Turned);
                 if (e.Type == Ev.Score) court.Score(g.Score[0], g.Score[1]);
                 if (e.Type == Ev.GameOver) overAt = Time.time;
                 if (demo) continue;
@@ -155,6 +149,12 @@ namespace DH.Game
             Vector3 b = ball.position, at, to;
             bool locker = screen == Screen_.Locker;
             if (locker) LockerView(out at, out to);
+            else if (!behind && g.Config.Full)
+            {
+                float z = Mathf.Clamp(b.z, 2.5f, Court.Length - 2.5f);
+                at = new Vector3(13.2f, 6.4f, z);
+                to = new Vector3(-0.6f + b.x * 0.25f, 1, z);
+            }
             else if (!behind)
             {
                 at = new Vector3(9.4f + b.x * 0.12f, 4.7f, 10.4f + b.z * 0.16f);
@@ -162,11 +162,13 @@ namespace DH.Game
             }
             else
             {
-                Vector3 p = figures[seat.Current].HipsAt, d = new Vector3(p.x, 0, p.z);
-                d = d.sqrMagnitude > 0.01f ? d.normalized : Vector3.forward;
+                // Behind the player, looking at the basket the offense is attacking.
+                Vector3 p = Kit.U(g.World(Kit.S(figures[seat.Current].HipsAt))), d = new Vector3(p.x, 0, p.z);
+                float l = Mathf.Max(d.magnitude, 0.01f), keep = 1 - 0.65f * Mathf.Min(1, 9 / l);
+                d /= l;
                 d.z = Mathf.Max(0.25f, d.z);
-                at = new Vector3(p.x, 0, p.z) + d * 5.2f + Vector3.up * 3.1f;
-                to = new Vector3(p.x * 0.35f, 1.7f, p.z * 0.35f);
+                at = Kit.U(g.World(Kit.S(new Vector3(p.x, 0, p.z) + d * 5.2f + Vector3.up * 3.1f)));
+                to = Kit.U(g.World(Kit.S(new Vector3(p.x * keep, 1.7f, p.z * keep))));
             }
             if (!locker)
             {
@@ -183,8 +185,16 @@ namespace DH.Game
 
         // ------------------------------------------------------------ HUD
 
+        string ClockText()
+        {
+            int t = Mathf.CeilToInt(g.GameClock);
+            string left = g.Phase == Phase.FreeThrow ? "FREE THROW" : g.Phase == Phase.Check ? "CHECK" : Mathf.CeilToInt(g.ShotClock).ToString();
+            return (g.Quarter > 4 ? "OT" : "Q" + g.Quarter) + "  " + t / 60 + ":" + (t % 60).ToString("00") + "   " + left;
+        }
+
         string TeamName(int team)
         {
+            if (g.Config.Full) return team == 0 ? "Home" : "Away";
             string n = "";
             foreach (Player p in g.Players) if (p.Team == team) n += (n == "" ? "" : " + ") + p.Build.Name;
             return n;
@@ -193,7 +203,7 @@ namespace DH.Game
         void DrawHud(float w)
         {
             Player me = g.Players[seat.Current];
-            bool mine = g.Possession == me.Team, warn = mine && g.NeedsClear;
+            bool full = g.Config.Full, mine = g.Possession == me.Team, warn = mine && g.NeedsClear;
             float c = w / 2;
             if (g.Config.Practice)
             {
@@ -210,7 +220,7 @@ namespace DH.Game
                 ui.Text(new Rect(c - 210, 24, 90, 76), g.Score[0].ToString(), 56, Color.white, TextAnchor.MiddleCenter);
                 ui.Text(new Rect(c + 120, 24, 90, 76), g.Score[1].ToString(), 56, Color.white, TextAnchor.MiddleCenter);
                 ui.Fill(new Rect(c - 120, 24, 240, 76), warn ? Ui.Accent : new Color(0, 0, 0, 0.4f));
-                ui.Text(new Rect(c - 120, 24, 240, 76), warn ? "TAKE IT BACK" : g.Phase == Phase.Check ? "CHECK BALL" : mine ? "YOUR BALL" : "DEFENSE", 28, warn ? Color.black : Ui.Dim, TextAnchor.MiddleCenter);
+                ui.Text(new Rect(c - 120, 24, 240, 76), full ? ClockText() : warn ? "TAKE IT BACK" : g.Phase == Phase.Check ? "CHECK BALL" : mine ? "YOUR BALL" : "DEFENSE", 28, warn ? Color.black : Ui.Dim, TextAnchor.MiddleCenter);
             }
 
             ui.Fill(new Rect(30, 950, 360, 100), Ui.Panel);

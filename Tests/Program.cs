@@ -131,7 +131,8 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     bool ok = true; string why = "";
     for (int s = 0; s < 12 && ok; s++)
     {
-        var g = new GameSim(Cfg(100 + s, Difficulty.Pro, 2 + s % 2)); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
+        var cfg = Cfg(100 + s, Difficulty.Pro, 2 + s % 2); if (s % 3 == 2) { cfg.Full = true; cfg.QuarterSeconds = 60; Lineup.Fill(cfg, cfg.Home[0], new Archetype[0], 5); }
+        var g = new GameSim(cfg); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
         for (int i = 0; i < 60 * 60 * 15 && g.Phase != Phase.Over; i++)
         {
             if (i % 9 == 0)
@@ -201,6 +202,38 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     }
     Check("every 3v3 game reaches 21", done == many, $"{done}/{many}{bad}, {time / many:0.0} min each");
     Check("3v3 shooting is believable", 100f * makes / shots is > 40 and < 62, $"{100f * makes / shots:0.0}%, catches {catches / (float)many:0.0} per game, shots by slot {string.Join("/", used)}, teammates bunched {100f * helpers / n:0}% of the time");
+}
+
+// --- 5v5
+{
+    GameSim Five(int s) { var c = new GameConfig { Seed = s, Full = true, QuarterSeconds = 120 }; Lineup.Fill(c, Build.Create((Archetype)(s % 8)), new Archetype[0], 5); return new GameSim(c); }
+    int many = args.Length > 2 ? int.Parse(args[2]) : 16, done = 0, ot = 0, clocks = 0, fouls = 0, jumps = 0, breaks = 0; string bad = ""; float real = 0; var t = new Stats(); int pts = 0; bool sums = true, names = true;
+    for (int s = 0; s < many; s++)
+    {
+        var g = Five(s); float last = 0; var was = g.World(g.Ball.Pos); var at = g.Players.Select(p => g.World(p.Pos)).ToArray(); int inb = 0; float got = -9;
+        names &= g.Players.Select(p => p.Build.Name).Distinct().Count() == 10;
+        while (g.Phase != Phase.Over && g.Time - last < 120 && g.Time < 3600)
+        {
+            g.Tick();
+            foreach (var e in g.Events) { if (e.Type == Ev.Score) { last = g.Time; if (g.Time - got < 6 && e.Power > 1) breaks++; } if (e.Text == "SHOT CLOCK") clocks++; if (e.Type == Ev.Foul) fouls++; if (e.Type == Ev.Steal || e.Type == Ev.Rebound) got = g.Time; }
+            // swapping ends must not be visible from outside
+            var b = g.World(g.Ball.Pos); if ((b - was).Length() > 2.5f) jumps++; was = b;
+            foreach (var p in g.Players) { var w = g.World(p.Pos); if ((w - at[p.Id]).Length() > 0.6f && g.Phase != Phase.FreeThrow) jumps++; at[p.Id] = w; if (float.IsNaN(w.X)) bad += " nan"; }
+            if (g.Inbounder >= 0) inb++;
+        }
+        if (g.Phase == Phase.Over) done++; else bad += $" {s}:{g.Phase}/{g.Ball.State}/q{g.Quarter}/{g.GameClock:0}";
+        if (g.Quarter > 4) ot++;
+        real += g.Time / 60; pts += g.Score[0] + g.Score[1];
+        for (int k = 0; k < 2; k++) sums &= g.Players.Where(p => p.Team == k).Sum(p => p.Stats.Pts) == g.Score[k];
+        foreach (var p in g.Players) { var x = p.Stats; sums &= x.Pts == 2 * x.Fgm + x.Twom + x.Ftm && x.Fgm <= x.Fga && x.Ftm <= x.Fta; t.Fga += x.Fga; t.Fgm += x.Fgm; t.Twoa += x.Twoa; t.Twom += x.Twom; t.Fta += x.Fta; t.Ftm += x.Ftm; t.Tov += x.Tov; t.Ast += x.Ast; t.Stl += x.Stl; t.Dunks += x.Dunks; t.OReb += x.OReb; t.DReb += x.DReb; }
+    }
+    float M_(int v) => v / (float)many;
+    Console.WriteLine($"      5v5, 2 minute quarters: {M_(pts) / 2:0} points a team, {real / many:0.0} real minutes, fg {100f * t.Fgm / t.Fga:0}% of {M_(t.Fga):0}, threes {100f * t.Twom / t.Twoa:0}% of {M_(t.Twoa):0}, free throws {100f * t.Ftm / Math.Max(1, t.Fta):0}% of {M_(t.Fta):0}, fouls {M_(fouls):0.0}, turnovers {M_(t.Tov):0}, steals {M_(t.Stl):0}, assists {M_(t.Ast):0}, dunks {M_(t.Dunks):0}, boards {M_(t.OReb):0}+{M_(t.DReb):0}, quick scores {M_(breaks):0.0}, shot clocks {M_(clocks):0.0}, overtimes {ot}");
+    Check("every 5v5 game finishes", done == many && bad == "", $"{done}/{many}{bad}");
+    Check("5v5 points add up", sums);
+    Check("swapping ends never makes anything jump", jumps == 0, $"{jumps}");
+    Check("no two players share a name", names);
+    Check("5v5 shooting is believable", 100f * t.Fgm / t.Fga is > 38 and < 62 && t.Fta > 0);
 }
 
 // --- whole games between CPU teams

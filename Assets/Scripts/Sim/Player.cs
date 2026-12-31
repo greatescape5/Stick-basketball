@@ -21,7 +21,7 @@ namespace DH.Sim
 
     public sealed class Stats
     {
-        public int Pts, Fgm, Fga, Twom, Twoa, OReb, DReb, Ast, Stl, Blk, Tov, Dunks, PlusMinus, Highlights, Layups, Ankles;
+        public int Pts, Fgm, Fga, Twom, Twoa, OReb, DReb, Ast, Stl, Blk, Tov, Dunks, PlusMinus, Highlights, Layups, Ankles, Ftm, Fta, Fouls;
         public int Reb => OReb + DReb;
     }
 

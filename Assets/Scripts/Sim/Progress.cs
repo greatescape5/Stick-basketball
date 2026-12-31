@@ -87,7 +87,7 @@ namespace DH.Sim
         {
             Stats s = p.Stats;
             bool won = g.Winner == p.Team;
-            float raw = (won ? 150 : 50) + s.Pts * 15 + s.Ast * 20 + (s.Stl + s.Blk) * 18 + s.Reb * 8 + s.Highlights * 25;
+            float raw = (won ? 150 : 50) + s.Pts * (g.Config.Full ? 8 : 15) + s.Ast * 20 + (s.Stl + s.Blk) * 18 + s.Reb * 8 + s.Highlights * 25;
             float share = g.Config.Difficulty == Difficulty.Rookie ? 0.4f : g.Config.Difficulty == Difficulty.Pro ? 0.6f : 0.75f;
             int size = g.Config.Home.Length, at = (size == 2 ? 0 : size == 3 ? 1 : 2) * RecordSize;
             Record[at + (won ? 0 : 1)]++;

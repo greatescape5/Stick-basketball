@@ -380,7 +380,7 @@ namespace DH.Sim
             }
             if (p.Act != Act.Layup && p.Act != Act.Dunk && p.Act != Act.Hang) p.Pos += M.Flat(p.Vel) * Dt;
             p.Pos.X = M.Clamp(p.Pos.X, -Court.FenceX + 0.35f, Court.FenceX - 0.35f);
-            p.Pos.Z = M.Clamp(p.Pos.Z, -1.9f, Court.FenceFrontZ - 0.35f);
+            p.Pos.Z = Config.Full ? M.Clamp(p.Pos.Z, -2.4f, Court.Length + 2.4f) : M.Clamp(p.Pos.Z, -1.9f, Court.FenceFrontZ - 0.35f);
             p.Stride += p.Speed * Dt;
             float drain = p.Sprinting && p.Speed > 4 ? M.Lerp(0.12f, 0.065f, p.Build.R.Stamina / 99f) : -0.075f;
             p.Stamina = M.Clamp01(p.Stamina - drain * Dt);
@@ -458,9 +458,11 @@ namespace DH.Sim
             string word = green ? "GREEN" : m < 0.9f ? "EARLY" : m < 1 ? "SLIGHTLY EARLY" : m > 1.1f ? "LATE" : "SLIGHTLY LATE";
             ShotFeedback = contest > 0.55f ? word + " / SMOTHERED" : contest > 0.25f ? word + " / CONTESTED" : word;
             ShotFeedbackAt = Time;
-            Attempt(p, Court.ShotValue(p.Pos));
+            Attempt(p, Phase == Phase.FreeThrow ? 1 : Points(p.Pos));
+            RollFoul(p);
             Shoot(p, make, Ball.Pos, 0.95f + Court.DistToRim(p.Pos) * 0.14f);
             Emit(Ev.Release, p.Id, green ? 2 : 1);
+            if (ftShot) FreeThrowUp();
         }
 
         /// <summary>The roll picks a line that will drop or one that will catch iron; the ball's own physics does the rest.</summary>
@@ -496,7 +498,8 @@ namespace DH.Sim
                 float contest = Contest(p);
                 p.Released = true;
                 p.FollowThrough = 0.4f;
-                Attempt(p, 1);
+                Attempt(p, Inside);
+                RollFoul(p);
                 Shoot(p, Rng.Chance(FinishChance(p, contest)), Ball.Pos, 0.42f);
                 Emit(Ev.Release, p.Id);
             }
@@ -522,9 +525,10 @@ namespace DH.Sim
             Player d = null;
             foreach (Player o in Players)
                 if (o.Team != p.Team && o.OnFeet && M.FlatDist(o.Pos, p.Pos) < 1.35f && (d == null || o.Pos.Y > d.Pos.Y)) d = o;
-            Attempt(p, 1);
+            Attempt(p, Inside);
+            RollFoul(p);
             Ratings r = p.Build.R;
-            if (d != null && d.Act == Act.Jump)
+            if (d != null && d.Act == Act.Jump && fouler == null)
             {
                 float block = M.Clamp(0.28f + (d.Build.R.Interior + d.Build.R.Block - r.Dunk - r.Strength) / 260f, 0.06f, 0.5f);
                 if (Rng.Chance(block)) { Ball.Pos = Court.Rim + Approach(p) * 0.5f; Blocked(d, p); Drop(p); return; }
@@ -551,7 +555,7 @@ namespace DH.Sim
             p.Released = true;
             p.Spin = 0;
             p.Set(Act.Hang, 0);
-            Basket(p, 1, true);
+            Basket(p, Inside, true);
         }
 
         /// <summary>Come down from wherever the jump ended.</summary>
@@ -561,7 +565,7 @@ namespace DH.Sim
         {
             // Released marks a fall from a height (after a dunk); otherwise this is a normal two-foot jump.
             Slow(p, 1.5f);
-            if (p.Released) p.Pos.Y -= M.G * p.T * Dt;
+            if (p.Released) p.Pos.Y = MathF.Max(0, p.Pos.Y - M.G * p.T * Dt);
             else
             {
                 const float crouch = 0.07f;
@@ -581,7 +585,7 @@ namespace DH.Sim
             {
                 p.Released = true;
                 Player h = Holder;
-                if (h != null && h.Team != p.Team && !h.Airborne && M.FlatDist(p.Pos + p.Forward * 0.4f, Ball.Pos) < 0.85f)
+                if (h != null && h.Team != p.Team && h.Id != Inbounder && !h.Airborne && M.FlatDist(p.Pos + p.Forward * 0.4f, Ball.Pos) < 0.85f)
                 {
                     float chance = 0.10f + (p.Build.R.Steal - h.Build.R.Handles) / 380f;
                     if (h.Act == Act.Dribble) chance += 0.08f;
@@ -593,6 +597,7 @@ namespace DH.Sim
                         if (h.Act == Act.Gather) h.Set(Act.Free, 0);
                         Fumble(h, M.Norm(M.Flat(p.Pos - h.Pos), Vector3.UnitZ) * 3);
                     }
+                    else if (Config.Full && Rng.Chance(0.1f)) Foul(p, h, 0, "REACH-IN");
                 }
             }
             if (p.T > p.Dur) p.Set(Act.Free, 0);
@@ -609,6 +614,7 @@ namespace DH.Sim
         void Contact(Player a, Player b)
         {
             const float r = 0.68f;
+            if (a.Id == Inbounder || b.Id == Inbounder) return;
             if (a.Act == Act.Down || b.Act == Act.Down || MathF.Abs(a.Pos.Y - b.Pos.Y) > 1.2f) return;
             Vector3 d = M.Flat(b.Pos - a.Pos);
             float l = d.Length();
@@ -631,6 +637,7 @@ namespace DH.Sim
             {
                 Knock(other, away * MathF.Min(close, 5) * 0.6f, 1.2f);
                 runner.Stats.Tov++;
+                if (Config.Full) runner.Stats.Fouls++;
                 other.Stats.Highlights++;
                 Ball.Shooter = Ball.Passer = -1;
                 Emit(Ev.Turnover, other.Id, 1, "CHARGE");

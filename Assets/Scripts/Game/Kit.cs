@@ -11,6 +11,7 @@ namespace DH.Game
         static Shader flat;
 
         public static Vector3 U(SV3 v) => new Vector3(v.X, v.Y, v.Z);
+        public static SV3 S(Vector3 v) => new SV3(v.x, v.y, v.z);
         public static Color Hex(uint c) => new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255);
 
         /// <summary>A matte copy of the default material of whichever render pipeline is active.</summary>

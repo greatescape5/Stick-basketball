@@ -13,6 +13,7 @@ namespace DH.Sim
         public float Age;
         public int ShotValue;
         public bool ShotLive, Layup;
+        internal float MaxZ = Court.FenceFrontZ;
         internal bool Lob;
         internal int Rolled;           // bit per player: already had a chance to deflect this flight
         internal Vector3 PassTo;
@@ -42,7 +43,7 @@ namespace DH.Sim
             float disc = Vel.Y * Vel.Y + 2 * M.G * (Pos.Y - y);
             float t = disc > 0 ? (Vel.Y + MathF.Sqrt(disc)) / M.G : 0;
             Vector3 p = Pos + Vel * t;
-            return new Vector3(M.Clamp(p.X, -Court.FenceX, Court.FenceX), y, M.Clamp(p.Z, Court.FenceBackZ, Court.FenceFrontZ));
+            return new Vector3(M.Clamp(p.X, -Court.FenceX, Court.FenceX), y, M.Clamp(p.Z, Court.FenceBackZ, MaxZ));
         }
 
         /// <summary>One flight step. Returns true when the ball drops through the rim.</summary>
@@ -108,7 +109,7 @@ namespace DH.Sim
             }
             if (MathF.Abs(Pos.X) > Court.FenceX - r) Fence(ref Pos.X, ref Vel.X, MathF.Sign(Pos.X) * (Court.FenceX - r), hit);
             if (Pos.Z < Court.FenceBackZ + r) Fence(ref Pos.Z, ref Vel.Z, Court.FenceBackZ + r, hit);
-            if (Pos.Z > Court.FenceFrontZ - r) Fence(ref Pos.Z, ref Vel.Z, Court.FenceFrontZ - r, hit);
+            if (Pos.Z > MaxZ - r) Fence(ref Pos.Z, ref Vel.Z, MaxZ - r, hit);
         }
 
         static void Fence(ref float p, ref float v, float at, Action<Ev, float> hit)

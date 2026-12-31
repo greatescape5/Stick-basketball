@@ -15,13 +15,20 @@ namespace DH.Sim
         // The Cage: the fence is in play, so there is no out of bounds on the half court.
         public const float FenceX = 8.4f, FenceBackZ = -3.0f, FenceFrontZ = 13.4f;
 
+        /// <summary>Rim to rim on the full court.</summary>
+        public const float Length = HalfLineZ * 2;
+        public const float LineZ = 4.225f;   // free throw line
+
+        /// <summary>The same spot seen from the other basket: half a turn about the middle of the full court.</summary>
+        public static Vector3 Turn(Vector3 p) => new Vector3(-p.X, p.Y, Length - p.Z);
+        public static Vector3 TurnDir(Vector3 d) => new Vector3(-d.X, d.Y, -d.Z);
+
         public static readonly Vector3 Rim = new Vector3(0, RimY, 0);
 
         public static float DistToRim(Vector3 p) => MathF.Sqrt(p.X * p.X + p.Z * p.Z);
 
         public static bool BeyondArc(Vector3 p) => DistToRim(p) > ArcR || MathF.Abs(p.X) > CornerX;
 
-        public static int ShotValue(Vector3 p) => BeyondArc(p) ? 2 : 1;
     }
 
     public static class M

@@ -6,7 +6,10 @@ namespace DH.Game
     /// <summary>The Cage: a fenced park court at night. Everything is code-made greybox at real sizes.</summary>
     sealed class CageCourt
     {
-        readonly Transform root, net;
+        Transform root;
+        readonly Transform net, far, farNet, side;
+        GameObject front;
+        bool kickFar;
         readonly TextMesh board;
         float kick;
 
@@ -18,6 +21,7 @@ namespace DH.Game
             Lights();
 
             Kit.Box("Grass", Kit.Lit(Kit.Hex(0x3B4A39)), root, new Vector3(0, -0.08f, 0), new Vector3(160, 0.1f, 160), false);
+            int from = root.childCount;
             Kit.Box("Slab", Kit.Lit(Kit.Hex(0x5D6163)), root, new Vector3(0, -0.06f, 5.2f), new Vector3(17.4f, 0.1f, 17), false);
             Material paint = Kit.Lit(Color.white, 0.05f);
             paint.mainTexture = Floor();
@@ -33,6 +37,7 @@ namespace DH.Game
             Kit.Make("Rim", Kit.Ring(Court.RimR, 0.014f), Kit.Lit(Kit.Hex(0xE2561F), 0.4f), root, new Vector3(0, Court.RimY, 0));
             Kit.Box("Bracket", red, root, new Vector3(0, 3.03f, -0.3f), new Vector3(0.1f, 0.05f, 0.16f));
             net = Net();
+            int to = root.childCount;
 
             Fence(steel);
             Park(steel);
@@ -46,16 +51,51 @@ namespace DH.Game
             board.anchor = TextAnchor.MiddleCenter;
             board.fontSize = 96; board.characterSize = 0.085f; board.fontStyle = FontStyle.Bold;
             Score(0, 0);
+
+            // The other half, shown only for full-court games: this end turned half way round, and the left side carried on.
+            far = new GameObject("Far end").transform;
+            far.SetParent(root, false);
+            for (int i = from; i < to; i++) Copy(root.GetChild(i));
+            foreach (Transform t in ends) Copy(t);
+            farNet = far.Find("Net");
+            far.localRotation = Quaternion.Euler(0, 180, 0);
+            far.localPosition = new Vector3(0, 0, Court.Length);
+            side = new GameObject("Far side").transform;
+            Transform keep = root;
+            side.SetParent(root, false);
+            root = side;
+            Side(steel);
+            root = keep;
+            Full(false);
+        }
+
+        readonly System.Collections.Generic.List<Transform> ends = new System.Collections.Generic.List<Transform>();
+
+        void Copy(Transform t)
+        {
+            Transform c = Object.Instantiate(t.gameObject, far).transform;
+            c.name = t.name;
+            c.localPosition = t.localPosition; c.localRotation = t.localRotation; c.localScale = t.localScale;
+        }
+
+        public void Full(bool on)
+        {
+            far.gameObject.SetActive(on);
+            side.gameObject.SetActive(on);
+            front.SetActive(!on);
         }
 
         public void Score(int a, int b) => board.text = $"<color=#5AA0FF>{a}</color> <color=#D8F23C>:</color> <color=#FF9D42>{b}</color>";
-        public void Swish(float power) => kick = Mathf.Max(kick, power);
+        public void Swish(float power, bool farEnd) { kick = Mathf.Max(kick, power); kickFar = farEnd; }
 
         public void Draw(float dt)
         {
             kick *= Mathf.Exp(-dt * 6);
-            net.localScale = new Vector3(1 - kick * 0.12f, 1 + kick * 0.14f, 1 - kick * 0.12f);
+            Stretch(net, kickFar ? 0 : kick);
+            Stretch(farNet, kickFar ? kick : 0);
         }
+
+        static void Stretch(Transform t, float k) => t.localScale = new Vector3(1 - k * 0.12f, 1 + k * 0.14f, 1 - k * 0.12f);
 
         void Lights()
         {
@@ -81,10 +121,11 @@ namespace DH.Game
             l.type = LightType.Directional; l.color = c; l.intensity = power; l.shadows = shadows;
         }
 
-        void Pole(Material m, Vector3 at, float r, float h)
+        Transform Pole(Material m, Vector3 at, float r, float h)
         {
             Transform t = Kit.Make("Pole", Kit.Tube(r, r), m, root, at).transform;
             t.localScale = new Vector3(1, h, 1);
+            return t;
         }
 
         void Fence(Material steel)
@@ -99,36 +140,45 @@ namespace DH.Game
                 }
             wire.SetPixels32(px); wire.Apply();
             float midZ = (Court.FenceBackZ + Court.FenceFrontZ) / 2, len = Court.FenceFrontZ - Court.FenceBackZ, w = Court.FenceX * 2;
-            Wire(wire, new Vector3(0, 2, Court.FenceBackZ), new Vector3(w, 4, 0.005f), w, 0.5f);
+            mesh = wire;
+            ends.Add(Wire(wire, new Vector3(0, 2, Court.FenceBackZ), new Vector3(w, 4, 0.005f), w, 0.5f));
             Wire(wire, new Vector3(-Court.FenceX, 2, midZ), new Vector3(0.005f, 4, len), len, 0.5f);
             // The two sides nearest the camera are almost clear so they never hide the play.
             Wire(wire, new Vector3(Court.FenceX, 2, midZ), new Vector3(0.005f, 4, len), len, 0.035f);
-            Wire(wire, new Vector3(0, 2, Court.FenceFrontZ), new Vector3(w, 4, 0.005f), w, 0.035f);
-            for (float x = -Court.FenceX; x < Court.FenceX + 0.1f; x += 4.2f) Pole(steel, new Vector3(x, 2, Court.FenceBackZ), 0.04f, 4);
+            front = Wire(wire, new Vector3(0, 2, Court.FenceFrontZ), new Vector3(w, 4, 0.005f), w, 0.035f).gameObject;
+            for (float x = -Court.FenceX; x < Court.FenceX + 0.1f; x += 4.2f) ends.Add(Pole(steel, new Vector3(x, 2, Court.FenceBackZ), 0.04f, 4));
             for (float z = Court.FenceBackZ; z < Court.FenceFrontZ + 0.1f; z += 4.1f) Pole(steel, new Vector3(-Court.FenceX, 2, z), 0.04f, 4);
-            Kit.Box("Rail", steel, root, new Vector3(0, 4, Court.FenceBackZ), new Vector3(w, 0.06f, 0.06f));
+            ends.Add(Kit.Box("Rail", steel, root, new Vector3(0, 4, Court.FenceBackZ), new Vector3(w, 0.06f, 0.06f)).transform);
             Kit.Box("Rail", steel, root, new Vector3(-Court.FenceX, 4, midZ), new Vector3(0.06f, 0.06f, len));
         }
 
-        void Wire(Texture2D tex, Vector3 at, Vector3 size, float len, float alpha)
+        Texture2D mesh;
+
+        void Side(Material steel)
+        {
+            float z0 = Court.FenceFrontZ, z1 = Court.Length - Court.FenceBackZ, mid = (z0 + z1) / 2, len = z1 - z0;
+            Wire(mesh, new Vector3(-Court.FenceX, 2, mid), new Vector3(0.005f, 4, len), len, 0.5f);
+            Wire(mesh, new Vector3(Court.FenceX, 2, mid), new Vector3(0.005f, 4, len), len, 0.035f);
+            Kit.Box("Rail", steel, root, new Vector3(-Court.FenceX, 4, mid), new Vector3(0.06f, 0.06f, len));
+            for (float z = 17.5f; z < z1; z += 4.1f) Pole(steel, new Vector3(-Court.FenceX, 2, z), 0.04f, 4);
+            System.Random r = new System.Random(12);
+            foreach (Vector3 t in new[] { new Vector3(-12, 1.15f, 19), new Vector3(-13, 0.95f, 24), new Vector3(-12, 1.1f, 30), new Vector3(-5, 1, 31.5f), new Vector3(2, 1.15f, 32), new Vector3(8, 1, 31.5f) }) Tree(r, t);
+            Block(r, new Vector3(-28, 20, 30), 13, 0x75503F, 90); Block(r, new Vector3(-27, 16, 44), 13, 0x6D4438, 90);
+            Block(r, new Vector3(-12, 18, 45), 12, 0x8B6A52, 0); Block(r, new Vector3(2, 15, 46), 12, 0x7A4A3B, 0);
+            Bench(steel, 18); Bench(steel, 22.4f);
+        }
+
+        Transform Wire(Texture2D tex, Vector3 at, Vector3 size, float len, float alpha)
         {
             Material m = Kit.Flat(new Color(1, 1, 1, alpha), tex, true);
             m.mainTextureScale = new Vector2(len * 6, 24);
-            Kit.Box("Wire", m, root, at, size, false);
+            return Kit.Box("Wire", m, root, at, size, false).transform;
         }
 
         void Park(Material steel)
         {
             System.Random r = new System.Random(11);
-            Material[] leaf = { Kit.Lit(Kit.Hex(0x4C6B3C)), Kit.Lit(Kit.Hex(0x5D7A41)), Kit.Lit(Kit.Hex(0x3F5B3A)) };
-            Material bark = Kit.Lit(Kit.Hex(0x4A382C)), wood = Kit.Lit(Kit.Hex(0x8A6238));
-            foreach (Vector3 t in new[] { new Vector3(-12, 1.1f, -5), new Vector3(-7, 0.95f, -7), new Vector3(-1.5f, 1.15f, -8), new Vector3(5, 1, -7.2f), new Vector3(10.5f, 1.2f, -6), new Vector3(-13, 1, 1.5f), new Vector3(-12.4f, 1.2f, 8), new Vector3(-13, 1, 14) })
-            {
-                float s = t.y;
-                Pole(bark, new Vector3(t.x, 1.2f * s, t.z), 0.18f * s, 2.4f * s);
-                Kit.Box("Leaves", leaf[r.Next(3)], root, new Vector3(t.x, 3.1f * s, t.z), new Vector3(2.4f, 2, 2.3f) * s).transform.Rotate(0, r.Next(90), 0);
-                Kit.Box("Leaves", leaf[r.Next(3)], root, new Vector3(t.x + 0.3f, 4.6f * s, t.z), new Vector3(1.5f, 1.3f, 1.5f) * s).transform.Rotate(0, r.Next(90), 0);
-            }
+            foreach (Vector3 t in new[] { new Vector3(-12, 1.1f, -5), new Vector3(-7, 0.95f, -7), new Vector3(-1.5f, 1.15f, -8), new Vector3(5, 1, -7.2f), new Vector3(10.5f, 1.2f, -6), new Vector3(-13, 1, 1.5f), new Vector3(-12.4f, 1.2f, 8), new Vector3(-13, 1, 14) }) Tree(r, t);
             Block(r, new Vector3(-15, 17, -19), 12, 0x7A4A3B, 0); Block(r, new Vector3(-1, 22, -22), 13, 0x8B6A52, 0); Block(r, new Vector3(13, 15, -20), 12, 0x6D4438, 0);
             Block(r, new Vector3(-27, 19, 0), 13, 0x75503F, 90); Block(r, new Vector3(-28, 14, 15), 13, 0x8A6350, 90);
             Material lamp = Kit.Flat(Kit.Hex(0xFFF4D6));
@@ -138,11 +188,31 @@ namespace DH.Game
                 Kit.Box("Lamp head", steel, root, new Vector3(p.x, 8.4f, p.y), new Vector3(1.5f, 0.5f, 0.2f));
                 Kit.Box("Lamp", lamp, root, new Vector3(p.x, 8.4f, p.y + 0.11f), new Vector3(1.35f, 0.36f, 0.04f), false);
             }
-            foreach (float z in new[] { 2f, 6.4f })
+            Bench(steel, 2); Bench(steel, 6.4f);
+        }
+
+        Material[] leaf;
+        Material bark, wood;
+
+        /// <summary>At x and z, with y as the size.</summary>
+        void Tree(System.Random r, Vector3 t)
+        {
+            if (leaf == null)
             {
-                Kit.Box("Bench", wood, root, new Vector3(-7.95f, 0.46f, z), new Vector3(0.42f, 0.07f, 1.8f));
-                foreach (float d in new[] { -0.7f, 0.7f }) Kit.Box("Leg", steel, root, new Vector3(-7.95f, 0.22f, z + d), new Vector3(0.36f, 0.44f, 0.07f));
+                leaf = new[] { Kit.Lit(Kit.Hex(0x4C6B3C)), Kit.Lit(Kit.Hex(0x5D7A41)), Kit.Lit(Kit.Hex(0x3F5B3A)) };
+                bark = Kit.Lit(Kit.Hex(0x4A382C));
             }
+            float s = t.y;
+            Pole(bark, new Vector3(t.x, 1.2f * s, t.z), 0.18f * s, 2.4f * s);
+            Kit.Box("Leaves", leaf[r.Next(3)], root, new Vector3(t.x, 3.1f * s, t.z), new Vector3(2.4f, 2, 2.3f) * s).transform.Rotate(0, r.Next(90), 0);
+            Kit.Box("Leaves", leaf[r.Next(3)], root, new Vector3(t.x + 0.3f, 4.6f * s, t.z), new Vector3(1.5f, 1.3f, 1.5f) * s).transform.Rotate(0, r.Next(90), 0);
+        }
+
+        void Bench(Material steel, float z)
+        {
+            if (wood == null) wood = Kit.Lit(Kit.Hex(0x8A6238));
+            Kit.Box("Bench", wood, root, new Vector3(-7.95f, 0.46f, z), new Vector3(0.42f, 0.07f, 1.8f));
+            foreach (float d in new[] { -0.7f, 0.7f }) Kit.Box("Leg", steel, root, new Vector3(-7.95f, 0.22f, z + d), new Vector3(0.36f, 0.44f, 0.07f));
         }
 
         void Block(System.Random r, Vector3 at, float width, uint brick, float turn)

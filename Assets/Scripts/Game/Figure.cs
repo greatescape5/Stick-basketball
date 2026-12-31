@@ -84,10 +84,10 @@ namespace DH.Game
         public void Step(GameSim g)
         {
             bool first = now[J.Pelvis] == Vector3.zero;
-            doll.Step(player, g.Ball, g.Time, GameSim.Dt);
-            for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(doll.Pos[i]); if (first) was[i] = now[i]; }
+            doll.Step(player, g.Ball, g.Time, GameSim.Dt, g.Turned);
+            for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(g.World(doll.Pos[i])); if (first) was[i] = now[i]; }
             yawWas = yaw;
-            yaw = (player.Facing + player.Spin) * Mathf.Rad2Deg;
+            yaw = g.WorldFacing(player) * Mathf.Rad2Deg;
             if (first) yawWas = yaw;
         }
 
