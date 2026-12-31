@@ -195,8 +195,8 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
             Vector2 To(Vector3 v) { var d = v - me.Pos; d.Y = 0; return d.Length() < 0.3f ? default : new Vector2(d.X, d.Z) / MathF.Max(1, d.Length()); }
             if (!idle) switch (t.Step)
             {
-                case 0: inp.Move = To(t.Mark ?? me.Pos); break;
-                case 1: inp.Move = To(t.Mark ?? me.Pos); inp.Sprint = true; break;
+                case 0: inp.Move = new Vector2(MathF.Sin(time), MathF.Cos(time)); break;
+                case 1: inp.Move = new Vector2(MathF.Sin(time), MathF.Cos(time)); inp.Sprint = true; break;
                 case 2: if (i % 60 < 5) { inp.Stick = new Vector2(1, 0); inp.StickWorld = new Vector2(1, 0); } break;
                 case 3: inp.Move = me.Act == Act.Gather ? default : To(new Vector3(0, 0, 4.5f)); inp.Shoot = mine && (me.Act == Act.Gather ? me.Meter < 0.97f : inp.Move == default && i % 40 < 3); break;
                 case 4: inp.Move = To(mine ? new Vector3(0, 0, 1) : new Vector3(0, 0, 5)); if (mine && i % 30 < 5 && me.Pos.Z < 2.6f) inp.Stick = new Vector2(0, 1); break;

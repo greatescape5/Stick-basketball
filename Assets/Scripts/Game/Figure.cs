@@ -64,7 +64,7 @@ namespace DH.Game
             torso = Part("Shirt", Kit.Lathe(shirt, 18, Vector3.one), Kit.Lathe(shirt, 18, new Vector3(1.1f, 1.02f, 1.16f), 0, true), top);
 
             Material me = Kit.Flat(new Color(0.85f, 0.95f, 0.24f, 0.9f));
-            ring = Kit.Make("You", Kit.Lathe(new[] { new Vector2(0.42f, 0), new Vector2(0.5f, 0.0001f) }, 40, Vector3.one), me, root, default, false).transform;
+            ring = Kit.Make("You", Kit.Lathe(new[] { new Vector2(0.5f, 0), new Vector2(0.42f, 0.0001f) }, 40, Vector3.one), me, root, default, false).transform;
             me.SetFloat("_Cull", 0);
         }
 

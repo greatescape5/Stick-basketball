@@ -20,8 +20,8 @@ namespace DH.Sim
 
         public static readonly Lesson[] Lessons =
         {
-            new Lesson { Title = "Move", Need = 3, Text = "Use {move} to get to the marker." },
-            new Lesson { Title = "Sprint", Need = 2, Text = "Hold {sprint} as you run to the marker. Sprinting uses up the bar at the bottom left." },
+            new Lesson { Title = "Move", Need = 3, Text = "Use {move} to move around." },
+            new Lesson { Title = "Sprint", Need = 2, Text = "Hold {sprint} while you move. Sprinting uses up the bar at the bottom left." },
             new Lesson { Title = "Dribble moves", Need = 3, Text = "Use {moves} to cross over and step back." },
             new Lesson { Title = "Jump shot", Need = 2, Text = "Hold {shoot} and let go in the green. Make two from away from the rim." },
             new Lesson { Title = "Layup or dunk", Need = 2, Text = "Drive at the rim and press {up} for a layup. Hold {sprint} as well to dunk, if your player can." },
@@ -30,11 +30,9 @@ namespace DH.Sim
             new Lesson { Title = "Rebound", Need = 2, Text = "Get under the miss and press {lob} to jump. Grab it before it hits the ground." }
         };
 
-        static readonly Vector3[] Marks = { new Vector3(-4, 0, 7), new Vector3(4, 0, 8), new Vector3(0, 0, 4), new Vector3(-6, 0, 9), new Vector3(6, 0, 2) };
-
         readonly Build you;
         int seed = 5, before;
-        float wait = -1, mateHeld, ballIdle;
+        float wait = -1, mateHeld, ballIdle, run;
         bool bounced;
         Act was;
 
@@ -45,9 +43,6 @@ namespace DH.Sim
         public Lesson Now => Lessons[Math.Min(Step, Lessons.Length - 1)];
         /// <summary>True for a moment between lessons.</summary>
         public bool Passed => !Finished && Count >= Now.Need;
-
-        /// <summary>Where to run, in the first two lessons.</summary>
-        public Vector3? Mark => Passed || Finished ? (Vector3?)null : Is(Id.Move) ? Marks[Count] : Is(Id.Sprint) ? Marks[3 + Count] : (Vector3?)null;
 
         public Tutorial(Build you) { this.you = you; Setup(); }
 
@@ -64,7 +59,7 @@ namespace DH.Sim
 
         void Setup()
         {
-            Count = 0; wait = -1; mateHeld = ballIdle = 0;
+            Count = 0; wait = -1; mateHeld = ballIdle = run = 0;
             bool solo = Step <= (int)Id.Finish;
             // The first five lessons carry on in the same game.
             if (Game == null || !solo)
@@ -126,8 +121,8 @@ namespace DH.Sim
             int had = Count;
             switch ((Id)Step)
             {
-                case Id.Move: if (At(Marks[Count])) Count++; break;
-                case Id.Sprint: if (At(Marks[3 + Count]) && Me.Sprinting) Count++; break;
+                case Id.Move: Run(Me.Speed, 1.5f); break;
+                case Id.Sprint: Run(Me.Sprinting ? Me.Speed : 0, 4); break;
                 case Id.Dribble: if (Me.Act == Act.Dribble && was != Act.Dribble) Count++; break;
                 case Id.Pass:
                     foreach (SimEvent e in Game.Events) if (e.Type == Ev.Catch && e.Player == 1) Count++;
@@ -152,6 +147,13 @@ namespace DH.Sim
             if (Count > had && Passed) wait = 0;
         }
 
-        bool At(Vector3 mark) => M.FlatDist(Me.Pos, mark) < 0.8f;
+        /// <summary>One step of the lesson for every few metres covered, in any direction.</summary>
+        void Run(float speed, float metres)
+        {
+            run += speed * GameSim.Dt;
+            if (run < metres) return;
+            run = 0;
+            Count++;
+        }
     }
 }

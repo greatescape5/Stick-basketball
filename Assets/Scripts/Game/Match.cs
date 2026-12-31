@@ -25,7 +25,7 @@ namespace DH.Game
         CageCourt court;
         Sfx sfx;
         Camera cam;
-        Transform ball, players, mark;
+        Transform ball, players;
         Vector3 ballWas, ballNow, look = new Vector3(0, 1.2f, 4.5f);
         Screen_ screen = Screen_.Menu;
         bool demo = true, behind;
@@ -53,7 +53,6 @@ namespace DH.Game
             Material leather = Kit.Lit(Color.white, 0.25f);
             leather.mainTexture = Leather();
             ball = Kit.Make("Ball", Kit.Ball(Court.BallR, Vector3.one), leather, transform).transform;
-            mark = Kit.Make("Marker", Kit.Lathe(new[] { new Vector2(0.62f, 0), new Vector2(0.8f, 0.0001f) }, 48, Vector3.one), Kit.Flat(Ui.Accent), transform, default, false).transform;
             LoadSaved();
             NewGame(false);
             if (PlayerPrefs.GetInt("taught", 0) == 0) Show(Screen_.Welcome);
@@ -161,9 +160,6 @@ namespace DH.Game
                 ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
             }
             court.Draw(dt);
-            System.Numerics.Vector3? spot = tutorial != null ? tutorial.Mark : null;
-            mark.gameObject.SetActive(spot.HasValue);
-            if (spot.HasValue) mark.position = Kit.U(spot.Value) + Vector3.up * 0.02f;
             Aim(dt);
         }
 

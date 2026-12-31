@@ -350,7 +350,7 @@ const look = new T.Vector3(0, 1.2, -4.5);
 court(); drawBoard(0, 0); cam.position.set(12, 6, -13);
 
 function start(person, alone = false, teach = false) {
-  demo = !person; practice = alone; lesson = teach ? [0, 0, 0, 0, 0, 0, 0] : null; lessonIs = ''; const size = +$('mode').value;
+  demo = !person; practice = alone; lesson = teach ? [0, 0, 0, 0] : null; lessonIs = ''; const size = +$('mode').value;
   const spec = roster5.slots[roster5.main], mates = [+$('mate').value, +$('mate2').value].slice(0, size === 2 ? 1 : 2);
   full = !alone && size === 5; showCourt(full);
   roster = JSON.parse(teach ? game.Teach(spec) : game.Start(Math.random() * 1e6 | 0, spec, alone ? 1 : size, alone ? '' : mates.join(), person ? +$('diff').value : 1, +$('quarter').value));
@@ -361,7 +361,7 @@ function start(person, alone = false, teach = false) {
   $('locker').hidden = true; if (!demo) $('settings').hidden = $('welcome').hidden = true; who();
   for (const t of [0, 1]) $('n' + t).textContent = full ? ['Home', 'Away'][t] : roster.filter(p => p.team === t).map(p => p.name).join(' + ');
   $('bug').classList.toggle('alone', alone); $('pmenu').hidden = true;
-  $('hud').classList.toggle('teach', teach); $('lesson').hidden = !teach; mark.visible = false;
+  $('hud').classList.toggle('teach', teach); $('lesson').hidden = !teach;
   $('hud').hidden = demo; $('menu').hidden = person || inSettings; $('over').hidden = true; playing = person; paused = false; camMode = 0;
   if (!inSettings) document.activeElement?.blur?.();
 }
@@ -409,7 +409,7 @@ function openTape(i) {
   const [name, star] = i < 0 ? ['Last play', -1] : JSON.parse(game.Clips())[i];
   tape = { data, size, n, star, at: 0, on: true, yaw: 2.4, pitch: 0.42, dist: 7.5, x: 0, z: 0, y: 0, from: $('hud').hidden ? 'over' : 'hud' };
   $('ttip').textContent = TIP; keys.clear(); $('tapename').textContent = name; $('scrub').max = n - 1; $('tplay').textContent = 'Pause'; $('tfilter').value = 'none'; $('view').style.filter = ''; $('tspeed').value = i < 0 ? '1' : '0.5';
-  $('hud').hidden = $('over').hidden = true; $('tape').hidden = false; $('tape').classList.remove('bare'); mark.visible = false; $('tplay').focus();
+  $('hud').hidden = $('over').hidden = true; $('tape').hidden = false; $('tape').classList.remove('bare'); $('tplay').focus();
 }
 function closeTape() { const from = tape.from; tape = null; keys.clear(); $('tape').hidden = true; $('view').style.filter = ''; $(from).hidden = false; $(from === 'hud' ? 'replay' : 'again').focus({ preventScroll: true }); }
 function tapeKey(e) {
@@ -454,8 +454,7 @@ $('tsnap').onclick = async () => {
 /** Read where the lesson is up to. Some lessons bring other players, so the figures may need building again. */
 function follow() {
   lesson = game.Lesson();
-  if (lesson[6]) { roster = JSON.parse(game.Players()); figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p)); state = prevState = game.State(); }
-  mark.visible = !!lesson[3]; mark.position.set(lesson[4], 0.02, -lesson[5]);
+  if (lesson[3]) { roster = JSON.parse(game.Players()); figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p)); state = prevState = game.State(); }
 }
 function drawLesson() {
   const [n, count, passed] = lesson, l = lessons[n]; if (!l) { endLessons(); return; }
@@ -470,7 +469,6 @@ function endLessons() { const first = taught(); start(false); if (first) { fresh
 $('skip').onclick = () => { game.SkipLesson(); follow(); pause(); };
 $('teach').onclick = $('reteach').onclick = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(true, true, true); };
 $('noteach').onclick = () => { taught(); $('welcome').hidden = true; $('menu').hidden = false; $('play').focus(); };
-const mark = new T.Mesh(new T.RingGeometry(0.62, 0.8, 48), new T.MeshBasicMaterial({ color: 0xd8f23c, transparent: true, opacity: 0.95, depthWrite: false })); mark.rotation.x = -Math.PI / 2; mark.visible = false; scene.add(mark);
 
 let overAt = 0, iconHeld = false;
 function hud(q, w, h) {

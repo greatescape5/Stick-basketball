@@ -61,13 +61,12 @@ public static partial class Bridge
     [JSExport]
     internal static void SkipLesson() { tutorial!.Skip(); Follow(); }
 
-    /// <summary>[step, count, passed, has mark, mark x, mark z, players in this lesson's game changed]. Step equals the number of lessons once it is over.</summary>
+    /// <summary>[step, count, passed, players in this lesson's game changed]. Step equals the number of lessons once it is over.</summary>
     [JSExport]
     internal static double[] Lesson()
     {
-        Vector3? m = tutorial!.Mark;
         bool changed = swapped; swapped = false;
-        return new double[] { tutorial.Step, tutorial.Count, tutorial.Passed ? 1 : 0, m.HasValue ? 1 : 0, m?.X ?? 0, m?.Z ?? 0, changed ? 1 : 0 };
+        return new double[] { tutorial!.Step, tutorial.Count, tutorial.Passed ? 1 : 0, changed ? 1 : 0 };
     }
 
     [JSExport]
