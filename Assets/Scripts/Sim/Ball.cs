@@ -12,7 +12,7 @@ namespace DH.Sim
         public int Holder = -1, Target = -1, LastTouch = -1, Passer = -1, Shooter = -1;
         public float Age;
         public int ShotValue;
-        public bool ShotLive;
+        public bool ShotLive, Layup;
         internal bool Lob;
         internal int Rolled;           // bit per player: already had a chance to deflect this flight
         internal Vector3 PassTo;

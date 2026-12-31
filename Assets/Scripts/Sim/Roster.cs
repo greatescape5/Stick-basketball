@@ -11,7 +11,7 @@ namespace DH.Sim
     public sealed class PlayerSpec
     {
         public const int Attributes = 16, StartBelow = 12, CapAbove = 4;
-        /// <summary>Points a new player can spend. Levels will add more in stage 21.</summary>
+        /// <summary>Points a new player can spend. Each level adds more.</summary>
         public const int StartPoints = 120;
 
         public static readonly string[] Names =
@@ -35,6 +35,9 @@ namespace DH.Sim
         public bool Headband;
         public readonly int[] Points = new int[Attributes];
 
+        /// <summary>Experience, badge counts and win-loss records. See Progress.cs.</summary>
+        public Progress Progress = new Progress();
+
         public int MinHeight => Body == BodyType.Male ? 175 : 165;
         public int MaxHeight => Body == BodyType.Male ? 221 : 203;
         public const int MinWeight = 60, MaxWeight = 145;
@@ -49,6 +52,16 @@ namespace DH.Sim
                 Name = b.Name, Archetype = a, Body = body, HeightCm = Cm(b.Height), WeightKg = (int)b.Weight, WingspanCm = Cm(b.Wingspan), Headband = b.Headband,
                 Skin = Math.Max(0, Array.IndexOf(Skins, b.Skin))
             };
+            s.AutoSpend();
+            s.Fix();
+            return s;
+        }
+
+        /// <summary>The same person as a different archetype or body. Points are spent again; name, look, level and badges stay.</summary>
+        public PlayerSpec Rebuild(Archetype a, BodyType body)
+        {
+            PlayerSpec s = New(a, body);
+            s.Name = Name; s.Skin = Skin; s.Top = Top; s.Shorts = Shorts; s.Shoes = Shoes; s.Headband = Headband; s.Progress = Progress;
             s.AutoSpend();
             s.Fix();
             return s;
@@ -90,7 +103,8 @@ namespace DH.Sim
         static int Limit(float v) => (int)M.Clamp(MathF.Round(v), 20, 99);
 
         public int Spent { get { int n = 0; foreach (int p in Points) n += p; return n; } }
-        public int Left => StartPoints - Spent;
+        public int Budget => StartPoints + (Progress.Level - 1) * Progress.PointsPerLevel;
+        public int Left => Budget - Spent;
         public int Overall { get { int n = 0; for (int i = 0; i < Attributes; i++) n += Rating(i); return n / Attributes; } }
 
         public bool Spend(int i, int by)
@@ -149,7 +163,7 @@ namespace DH.Sim
         public Build ToBuild()
         {
             float[] r = new float[Attributes];
-            for (int i = 0; i < Attributes; i++) r[i] = Rating(i);
+            for (int i = 0; i < Attributes; i++) r[i] = Math.Min(99, Rating(i) + Progress.Boost(i));
             return new Build
             {
                 Name = Name, Archetype = Archetype, Height = HeightCm / 100f, Weight = WeightKg, Wingspan = WingspanCm / 100f, Shoulders = Shoulders,
@@ -164,13 +178,14 @@ namespace DH.Sim
 
         // ---------------------------------------------------------------- saving
 
-        public string Encode() => string.Join(";", "1", Name, (int)Archetype, (int)Body, HeightCm, WeightKg, WingspanCm, Shoulders, Skin, Top, Shorts, Shoes, Headband ? 1 : 0, string.Join(",", Points));
+        public string Encode() => string.Join(";", "2", Name, (int)Archetype, (int)Body, HeightCm, WeightKg, WingspanCm, Shoulders, Skin, Top, Shorts, Shoes, Headband ? 1 : 0, string.Join(",", Points), Progress.Encode());
 
         /// <summary>Null when the text is not a saved player.</summary>
         public static PlayerSpec Decode(string s)
         {
             string[] f = (s ?? "").Trim().Split(';');
-            if (f.Length != 14 || f[0] != "1") return null;
+            // Version 1 had no progress on the end.
+            if (!(f[0] == "1" && f.Length == 14) && !(f[0] == "2" && f.Length == 15)) return null;
             int[] n = new int[11];
             for (int i = 0; i < n.Length; i++)
                 if (!int.TryParse(f[i + 2], NumberStyles.Integer, CultureInfo.InvariantCulture, out n[i])) return null;
@@ -181,6 +196,7 @@ namespace DH.Sim
             };
             string[] pts = f[13].Split(',');
             for (int i = 0; i < Attributes && i < pts.Length; i++) int.TryParse(pts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out p.Points[i]);
+            if (f.Length == 15) p.Progress = Progress.Decode(f[14]);
             p.Fix();
             return p;
         }

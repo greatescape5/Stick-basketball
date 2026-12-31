@@ -9,13 +9,14 @@ namespace DH.Game
     /// <summary>The placeholder menus: main menu, pause, settings, Locker and box score.</summary>
     public sealed partial class Match
     {
-        static readonly string[] Levels = { "Rookie", "Pro", "All-Star" }, Bodies = { "Male", "Female" }, Tabs = { "Roster", "Build", "Look" };
+        static readonly string[] Levels = { "Rookie", "Pro", "All-Star" }, Bodies = { "Male", "Female" }, Tabs = { "Roster", "Build", "Look", "Progress" };
 
         readonly Ui ui = new Ui();
         Roster roster;
         Screen_ settingsFrom;
         float zoom = 1, high = 1;
         bool unsaved;
+        Award award;
 
         // Remapping: which control is waiting for a press
         int waiting = -1;
@@ -42,7 +43,8 @@ namespace DH.Game
             try { if (File.Exists(RosterFile)) text = File.ReadAllText(RosterFile); }
             catch (Exception e) { Debug.LogWarning("Could not read the roster: " + e.Message); }
             roster = Roster.Decode(text);
-            ui.Focus(2);
+            size = PlayerPrefs.GetInt("size", 2) == 3 ? 3 : 2;
+            ui.Focus(PlayAt);
         }
 
         void SaveRoster()
@@ -52,12 +54,15 @@ namespace DH.Game
             catch (Exception e) { Debug.LogWarning("Could not save the roster: " + e.Message); }
         }
 
+        /// <summary>Where the Play button sits in the menu's order; 3v3 has one more row above it.</summary>
+        int PlayAt => size == 3 ? 4 : 3;
+
         void Show(Screen_ s)
         {
             screen = s;
             waiting = -1;
             StopTyping();
-            ui.Focus(s == Screen_.Menu ? 2 : 0);
+            ui.Focus(s == Screen_.Menu ? PlayAt : 0);
         }
 
         void MenuUpdate()
@@ -79,7 +84,7 @@ namespace DH.Game
             }
             if (unsaved && !ui.Dragging) SaveRoster();
             if (screen == Screen_.Paused && Controls.PausePressed) { Show(Screen_.Playing); return; }
-            if (screen == Screen_.Locker && Controls.TabStep != 0) OpenTab((tab + Controls.TabStep + 3) % 3);
+            if (screen == Screen_.Locker && Controls.TabStep != 0) OpenTab(Wrap(tab, Controls.TabStep, Tabs.Length));
             if (Controls.Back)
             {
                 if (screen == Screen_.Settings) CloseSettings();
@@ -113,17 +118,21 @@ namespace DH.Game
         void DrawMenu()
         {
             PlayerSpec me = roster.Slots[roster.Main];
-            ui.Fill(new Rect(90, 230, 620, 650), Ui.Panel);
-            ui.Text(new Rect(120, 250, 560, 90), "STREET BALL 2V2", 60, Color.white);
-            ui.Text(new Rect(120, 335, 560, 40), "Half court, first to 21 by 1s and 2s", 26, Ui.Dim);
-            ui.Text(new Rect(136, 390, 180, 60), "Playing as", 28, Ui.Dim);
-            ui.Text(new Rect(322, 390, 350, 60), me.Name + ", " + Build.Labels[(int)me.Archetype], 32, Color.white);
-            mate = Wrap(mate, ui.Stepper(new Rect(120, 460, 560, 70), "Teammate", Build.Labels[mate]), 8);
-            level = Wrap(level, ui.Stepper(new Rect(120, 542, 560, 70), "CPU level", Levels[level]), 3);
-            if (ui.Button(new Rect(120, 630, 560, 84), "PLAY", true, 40)) { NewGame(true); return; }
-            if (ui.Button(new Rect(120, 730, 274, 60), "Locker")) { OpenLocker(); return; }
-            if (ui.Button(new Rect(406, 730, 274, 60), "Settings")) { OpenSettings(); return; }
-            if (ui.Button(new Rect(120, 802, 560, 52), "Quit", false, 26)) Application.Quit();
+            float y = 150;
+            ui.Fill(new Rect(90, y, 620, 800), Ui.Panel);
+            ui.Text(new Rect(120, y + 20, 560, 90), "STREET BALL", 60, Color.white);
+            ui.Text(new Rect(120, y + 105, 560, 40), "Half court, first to 21 by 1s and 2s", 26, Ui.Dim);
+            ui.Text(new Rect(136, y + 155, 180, 60), "Playing as", 28, Ui.Dim);
+            ui.Text(new Rect(322, y + 155, 350, 60), me.Name + ", " + Build.Labels[(int)me.Archetype], 32, Color.white);
+            if (ui.Stepper(new Rect(120, y + 225, 560, 64), "Mode", size + "v" + size) != 0) { size = 5 - size; PlayerPrefs.SetInt("size", size); }
+            mate = Wrap(mate, ui.Stepper(new Rect(120, y + 297, 560, 64), size == 3 ? "Teammate 1" : "Teammate", Build.Labels[mate]), 8);
+            if (size == 3) mate2 = Wrap(mate2, ui.Stepper(new Rect(120, y + 369, 560, 64), "Teammate 2", Build.Labels[mate2]), 8);
+            level = Wrap(level, ui.Stepper(new Rect(120, y + 441, 560, 64), "CPU level", Levels[level]), 3);
+            if (ui.Button(new Rect(120, y + 520, 560, 80), "PLAY", true, 40)) { NewGame(true); return; }
+            if (ui.Button(new Rect(120, y + 612, 560, 56), "Shootaround")) { NewGame(true, true); return; }
+            if (ui.Button(new Rect(120, y + 678, 274, 56), "Locker")) { OpenLocker(); return; }
+            if (ui.Button(new Rect(406, y + 678, 274, 56), "Settings")) { OpenSettings(); return; }
+            if (ui.Button(new Rect(120, y + 744, 560, 44), "Quit", false, 24)) Application.Quit();
             DrawControls(750, 230);
         }
 
@@ -135,7 +144,7 @@ namespace DH.Game
             ui.Text(new Rect(120, 250, 560, 90), "PAUSED", 60, Color.white);
             if (ui.Button(new Rect(120, 360, 560, 76), "RESUME", true, 34)) Show(Screen_.Playing);
             else if (ui.Button(new Rect(120, 450, 560, 70), "Settings")) OpenSettings();
-            else if (ui.Button(new Rect(120, 534, 560, 70), "Leave game")) NewGame(false);
+            else if (ui.Button(new Rect(120, 534, 560, 70), g.Config.Practice ? "Finish shooting" : "Leave game")) { if (g.Config.Practice) EndGame(); else NewGame(false); }
             else DrawControls(750, 230);
         }
 
@@ -168,19 +177,61 @@ namespace DH.Game
                     ui.Text(new Rect(x + (j == 0 ? 30 : j == 1 ? 390 : 620), y + 14 + i * 38.8f, j == 0 ? 350 : 215, 38), help[i, j], 24, i == 0 || j == 0 ? Ui.Dim : Color.white);
         }
 
+        /// <summary>Pay out what was just played. Leaving a game early skips this and earns nothing.</summary>
+        void EndGame()
+        {
+            Progress p = roster.Slots[roster.Main].Progress;
+            award = g.Config.Practice ? p.Practice(g.Players[0]) : p.Finish(g, g.Players[0]);
+            SaveRoster();
+            Show(Screen_.Over);
+        }
+
         void DrawOver(float w)
         {
-            float x = w / 2 - 620;
-            ui.Fill(new Rect(x, 260, 1240, 540), Ui.Panel);
-            ui.Text(new Rect(x + 40, 280, 1000, 90), (g.Winner == 0 ? "YOU WIN " : "YOU LOSE ") + g.Score[0] + "-" + g.Score[1], 64, Color.white);
-            DrawTable(x, 370);
-            if (ui.Button(new Rect(x + 40, 700, 560, 76), "REMATCH", true, 34)) NewGame(true);
-            else if (ui.Button(new Rect(x + 640, 700, 560, 76), "Main menu", false, 34)) NewGame(false);
+            float x = w / 2 - 620, y = 80;
+            bool alone = g.Config.Practice;
+            Stats mine = g.Players[0].Stats;
+            Progress p = roster.Slots[roster.Main].Progress;
+            ui.Fill(new Rect(x, y, 1240, 920), Ui.Panel);
+            ui.Text(new Rect(x + 40, y + 15, 1100, 90), alone ? "SHOOTAROUND  " + mine.Fgm + " of " + mine.Fga : (g.Winner == 0 ? "YOU WIN " : "YOU LOSE ") + g.Score[0] + "-" + g.Score[1], 64, Color.white);
+            y += 105;
+            if (!alone) { DrawTable(x, y); y += 70 + g.Players.Length * 60; }
+            string up = award.LevelAfter > award.LevelBefore ? "   Level up: " + award.Points + " attribute points to spend in the Locker" : "";
+            ui.Text(new Rect(x + 40, y, 1160, 50), "+" + award.Xp + " XP, level " + p.Level + up, 32, up == "" ? Color.white : Ui.Accent);
+            DrawXp(p, new Rect(x + 40, y + 58, 1160, 14));
+            y += 110;
+            if (award.Badges.Count > 0) ui.Text(new Rect(x + 40, y, 1160, 44), "New badge: " + string.Join(", ", award.Badges), 28, Ui.Accent);
+            if (!alone)
+            {
+                int n = 0;
+                for (int i = 0; i < Progress.Badges.Length; i++)
+                    if (Progress.Badges[i].Count(mine) > 0) { DrawBadge(p, i, new Rect(x + 40 + n % 2 * 590, y + 46 + n / 2 * 34, 560, 33)); n++; }
+            }
+            if (ui.Button(new Rect(x + 40, 914, 560, 76), alone ? "KEEP SHOOTING" : "REMATCH", true, 34)) NewGame(true, alone);
+            else if (ui.Button(new Rect(x + 640, 914, 560, 76), "Main menu", false, 34)) NewGame(false);
+        }
+
+        void DrawXp(Progress p, Rect r)
+        {
+            bool top = p.Level >= Progress.MaxLevel;
+            ui.Fill(r, new Color(0, 0, 0, 0.5f));
+            ui.Fill(new Rect(r.x, r.y, r.width * (top ? 1 : p.Into / (float)Progress.Need(p.Level)), r.height), Ui.Accent);
+            ui.Text(new Rect(r.x, r.yMax + 2, r.width, 32), top ? "Top level" : p.Into + " of " + Progress.Need(p.Level) + " XP to the next level", 22, Ui.Dim);
+        }
+
+        void DrawBadge(Progress p, int i, Rect r)
+        {
+            Badge b = Progress.Badges[i];
+            int t = p.Tier(i);
+            ui.Text(new Rect(r.x, r.y, r.width * 0.32f, r.height), b.Name, 24, Color.white);
+            ui.Text(new Rect(r.x + r.width * 0.34f, r.y, r.width * 0.4f, r.height), p.Counts[i] + (t < b.Need.Length ? " of " + b.Need[t] : "") + " " + b.Unit, 22, Ui.Dim);
+            if (t > 0) ui.Text(new Rect(r.x + r.width * 0.75f, r.y, r.width * 0.25f, r.height), Progress.Tiers[t], 22, Ui.Accent, TextAnchor.MiddleRight);
         }
 
         void DrawTable(float x, float y)
         {
-            ui.Fill(new Rect(x, y, 1240, 310), Ui.Panel);
+            ui.Fill(new Rect(x, y, 1240, 70 + g.Players.Length * 60), Ui.Panel);
+            Player mvp = g.Winner >= 0 ? g.Mvp() : null;
             string[] head = { "PTS", "FG", "2PT", "REB", "AST", "STL", "BLK", "TO", "DNK", "+/-" };
             for (int j = 0; j < head.Length; j++) ui.Text(new Rect(x + 380 + j * 82, y + 10, 80, 40), head[j], 26, Ui.Dim, TextAnchor.MiddleRight);
             for (int i = 0; i < g.Players.Length; i++)
@@ -189,7 +240,7 @@ namespace DH.Game
                 Stats s = p.Stats;
                 float at = y + 58 + i * 60;
                 ui.Fill(new Rect(x + 24, at + 12, 6, 36), Figure.Team[p.Team]);
-                ui.Text(new Rect(x + 44, at, 350, 60), p.Build.Name + ", " + p.Build.Label + (i == 0 ? " (you)" : ""), 26, Color.white);
+                ui.Text(new Rect(x + 44, at, 350, 60), p.Build.Name + ", " + p.Build.Label + (i == 0 ? " (you)" : "") + (p == mvp ? "  MVP" : ""), 26, Color.white);
                 object[] v = { s.Pts, s.Fgm + "/" + s.Fga, s.Twom + "/" + s.Twoa, s.Reb, s.Ast, s.Stl, s.Blk, s.Tov, s.Dunks, s.PlusMinus };
                 for (int j = 0; j < v.Length; j++) ui.Text(new Rect(x + 380 + j * 82, at, 80, 60), v[j].ToString(), 28, Color.white, TextAnchor.MiddleRight);
             }
@@ -274,7 +325,7 @@ namespace DH.Game
         void DrawLocker(float w)
         {
             ui.Fill(new Rect(0, 0, w, 90), Ui.Panel);
-            for (int i = 0; i < 3; i++) if (ui.Button(new Rect(30 + i * 200, 12, 190, 66), Tabs[i], i == tab, 32)) OpenTab(i);
+            for (int i = 0; i < Tabs.Length; i++) if (ui.Button(new Rect(30 + i * 200, 12, 190, 66), Tabs[i], i == tab, 32)) OpenTab(i);
             if (ui.Button(new Rect(w - 230, 12, 200, 66), "Done", false, 32)) { CloseLocker(); return; }
 
             ui.Fill(new Rect(30, 110, 420, 500), Ui.Panel);
@@ -284,7 +335,7 @@ namespace DH.Game
                 Rect r = new Rect(46, 126 + i * 95, 388, 86);
                 if (i == slot) ui.Fill(new Rect(r.x - 10, r.y, 6, r.height), Ui.Accent);
                 string name = s == null ? "Empty slot" : s.Name + (i == roster.Main ? " (main)" : "");
-                if (!ui.Button(r, name, false, 30, s == null ? "Create a player" : Build.Labels[(int)s.Archetype] + ", " + s.Overall + " overall")) continue;
+                if (!ui.Button(r, name, false, 30, s == null ? "Create a player" : Build.Labels[(int)s.Archetype] + ", " + s.Overall + " overall, level " + s.Progress.Level)) continue;
                 slot = i; sure = false;
                 if (s != null) continue;
                 roster.Slots[i] = PlayerSpec.New((Archetype)(i * 3 % 8));
@@ -295,7 +346,7 @@ namespace DH.Game
             float x = w - 610;
             ui.Fill(new Rect(x, 110, 580, tab == 1 ? 950 : 760), Ui.Panel);
             PlayerSpec p = roster.Slots[slot];
-            if (tab == 0) DrawRoster(p, x + 20); else if (tab == 1) DrawBuild(p, x + 20); else DrawLook(p, x + 20);
+            if (tab == 0) DrawRoster(p, x + 20); else if (tab == 1) DrawBuild(p, x + 20); else if (tab == 2) DrawLook(p, x + 20); else DrawProgress(p.Progress, x + 20);
 
             float c = w / 2 - 330;
             if (ui.Button(new Rect(c, 980, 200, 60), "Close up", closeUp, 26)) closeUp = true;
@@ -313,12 +364,10 @@ namespace DH.Game
             int a = ui.Stepper(new Rect(x, 225, 540, 66), "Archetype", Build.Labels[(int)p.Archetype]), b = ui.Stepper(new Rect(x, 303, 540, 66), "Body", Bodies[(int)p.Body]);
             if (a != 0 || b != 0)
             {
-                PlayerSpec next = PlayerSpec.New((Archetype)Wrap((int)p.Archetype, a, 8), (BodyType)Wrap((int)p.Body, b, 2));
-                next.Name = p.Name; next.Skin = p.Skin; next.Top = p.Top; next.Shorts = p.Shorts; next.Shoes = p.Shoes; next.Headband = p.Headband;
-                roster.Slots[slot] = next;
+                roster.Slots[slot] = p.Rebuild((Archetype)Wrap((int)p.Archetype, a, 8), (BodyType)Wrap((int)p.Body, b, 2));
                 unsaved = true;
             }
-            ui.Text(new Rect(x, 380, 540, 40), "Changing either starts this player's build again.", 24, Ui.Dim);
+            ui.Text(new Rect(x, 380, 540, 40), "Changing either spends the points again. Level and badges stay.", 24, Ui.Dim);
             if (slot == roster.Main) ui.Text(new Rect(x, 440, 540, 70), "This is your main player", 28, Color.white, TextAnchor.MiddleCenter);
             else if (ui.Button(new Rect(x, 440, 540, 70), "Make main player", true)) { roster.Main = slot; unsaved = true; }
             if (roster.Count < 2 || !ui.Button(new Rect(x, 525, 540, 66), sure ? "Press again to delete" : "Delete player")) return;
@@ -358,6 +407,25 @@ namespace DH.Game
                 ui.Text(new Rect(bar.xMax + 8, r.y, 50, r.height), p.Rating(i).ToString(), 23, Color.white, TextAnchor.MiddleRight);
             }
             if (ui.Button(new Rect(x, 992, 540, 54), "Spend points for me", false, 26)) { p.AutoSpend(); unsaved = true; }
+        }
+
+        void DrawProgress(Progress p, float x)
+        {
+            ui.Text(new Rect(x, 120, 540, 50), "Level " + p.Level, 36, Color.white);
+            DrawXp(p, new Rect(x, 176, 540, 14));
+            ui.Text(new Rect(x, 240, 540, 44), "Record against the CPU", 28, Color.white);
+            string[] head = { "Mode", "W-L", "PTS", "REB", "AST" };
+            for (int j = 0; j < head.Length; j++) ui.Text(new Rect(x + j * 108, 284, 100, 36), head[j], 23, Ui.Dim);
+            for (int m = 0; m < 2; m++)
+            {
+                int at = m * Progress.RecordSize, n = p.Record[at] + p.Record[at + 1];
+                string Per(int k) => n == 0 ? "-" : (p.Record[at + k] / (float)n).ToString("0.0");
+                string[] v = { Progress.ModeNames[m], p.Record[at] + "-" + p.Record[at + 1], Per(2), Per(3), Per(4) };
+                for (int j = 0; j < v.Length; j++) ui.Text(new Rect(x + j * 108, 322 + m * 38, 100, 36), v[j], 25, Color.white);
+            }
+            ui.Text(new Rect(x, 420, 540, 44), "Badges", 28, Color.white);
+            for (int i = 0; i < Progress.Badges.Length; i++) DrawBadge(p, i, new Rect(x, 466 + i * 42, 540, 40));
+            ui.Text(new Rect(x, 815, 540, 36), "Each tier adds 2 to its rating, even past the cap.", 22, Ui.Dim);
         }
 
         void DrawLook(PlayerSpec p, float x)

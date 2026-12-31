@@ -30,7 +30,7 @@ namespace DH.Game
         bool demo = true, behind;
         float acc, shake, overAt = -1, callAt = -9, rumbleUntil;
         string call = "";
-        int mate = (int)Archetype.StretchBig, level = (int)Difficulty.Pro;
+        int size = 2, mate = (int)Archetype.StretchBig, mate2 = (int)Archetype.Lockdown, level = (int)Difficulty.Pro;
 
         void Awake()
         {
@@ -56,19 +56,28 @@ namespace DH.Game
             NewGame(false);
         }
 
-        void NewGame(bool person)
+        void NewGame(bool person, bool alone = false)
         {
             demo = !person;
             int seed = System.Environment.TickCount & 0xFFFFF;
             System.Random r = new System.Random(seed);
-            List<int> foes = new List<int>();
-            while (foes.Count < 2) { int f = r.Next(8); if (f != (int)roster.Slots[roster.Main].Archetype && f != mate && !foes.Contains(f)) foes.Add(f); }
+            List<Build> home = new List<Build> { roster.Slots[roster.Main].ToBuild() }, away = new List<Build>();
+            if (!alone)
+            {
+                home.Add(Build.Create((Archetype)mate));
+                if (size == 3) home.Add(Build.Create((Archetype)mate2));
+                List<int> left = new List<int>();
+                for (int a = 0; a < 8; a++) if (!home.Exists(b => (int)b.Archetype == a)) left.Add(a);
+                while (away.Count < size) { int k = r.Next(left.Count); away.Add(Build.Create((Archetype)left[k])); left.RemoveAt(k); }
+            }
+            award = null;
             g = new GameSim(new GameConfig
             {
                 Seed = seed,
+                Practice = alone,
                 Difficulty = person ? (Difficulty)level : Difficulty.Pro,
-                Home = new[] { roster.Slots[roster.Main].ToBuild(), Build.Create((Archetype)mate) },
-                Away = new[] { Build.Create((Archetype)foes[0]), Build.Create((Archetype)foes[1]) }
+                Home = home.ToArray(),
+                Away = away.ToArray()
             });
             seat = new Seat(0);
             foreach (Figure f in figures) f.Dispose();
@@ -104,7 +113,7 @@ namespace DH.Game
             if (Running && overAt >= 0 && Time.time - overAt > 2.6f)
             {
                 overAt = -1;
-                if (demo) NewGame(false); else Show(Screen_.Over);
+                if (demo) NewGame(false); else EndGame();
             }
             if (rumbleUntil > 0 && Time.time > rumbleUntil) { rumbleUntil = 0; Controls.Rumble(0, 0); }
 
@@ -174,19 +183,35 @@ namespace DH.Game
 
         // ------------------------------------------------------------ HUD
 
+        string TeamName(int team)
+        {
+            string n = "";
+            foreach (Player p in g.Players) if (p.Team == team) n += (n == "" ? "" : " + ") + p.Build.Name;
+            return n;
+        }
+
         void DrawHud(float w)
         {
             Player me = g.Players[seat.Current];
             bool mine = g.Possession == me.Team, warn = mine && g.NeedsClear;
             float c = w / 2;
-            ui.Fill(new Rect(c - 460, 24, 920, 76), Ui.Panel);
-            ui.Fill(new Rect(c - 460, 24, 10, 76), Figure.Team[0]); ui.Fill(new Rect(c + 450, 24, 10, 76), Figure.Team[1]);
-            ui.Text(new Rect(c - 430, 24, 240, 76), g.Players[0].Build.Name + " + " + g.Players[1].Build.Name, 30, Color.white);
-            ui.Text(new Rect(c + 190, 24, 240, 76), g.Players[2].Build.Name + " + " + g.Players[3].Build.Name, 30, Color.white, TextAnchor.MiddleRight);
-            ui.Text(new Rect(c - 210, 24, 90, 76), g.Score[0].ToString(), 56, Color.white, TextAnchor.MiddleCenter);
-            ui.Text(new Rect(c + 120, 24, 90, 76), g.Score[1].ToString(), 56, Color.white, TextAnchor.MiddleCenter);
-            ui.Fill(new Rect(c - 120, 24, 240, 76), warn ? Ui.Accent : new Color(0, 0, 0, 0.4f));
-            ui.Text(new Rect(c - 120, 24, 240, 76), warn ? "TAKE IT BACK" : g.Phase == Phase.Check ? "CHECK BALL" : mine ? "YOUR BALL" : "DEFENSE", 28, warn ? Color.black : Ui.Dim, TextAnchor.MiddleCenter);
+            if (g.Config.Practice)
+            {
+                ui.Fill(new Rect(c - 260, 24, 520, 76), Ui.Panel);
+                ui.Text(new Rect(c - 240, 24, 480, 76), "SHOOTAROUND   " + me.Stats.Fgm + " of " + me.Stats.Fga, 34, Color.white, TextAnchor.MiddleCenter);
+                if (g.Holder == null) ui.Text(new Rect(0, 990, w - 40, 50), Controls.Label(Do.Pass) + ": get the ball back", 28, Color.white, TextAnchor.MiddleRight);
+            }
+            else
+            {
+                ui.Fill(new Rect(c - 460, 24, 920, 76), Ui.Panel);
+                ui.Fill(new Rect(c - 460, 24, 10, 76), Figure.Team[0]); ui.Fill(new Rect(c + 450, 24, 10, 76), Figure.Team[1]);
+                ui.Text(new Rect(c - 430, 24, 240, 76), TeamName(0), 30, Color.white);
+                ui.Text(new Rect(c + 190, 24, 240, 76), TeamName(1), 30, Color.white, TextAnchor.MiddleRight);
+                ui.Text(new Rect(c - 210, 24, 90, 76), g.Score[0].ToString(), 56, Color.white, TextAnchor.MiddleCenter);
+                ui.Text(new Rect(c + 120, 24, 90, 76), g.Score[1].ToString(), 56, Color.white, TextAnchor.MiddleCenter);
+                ui.Fill(new Rect(c - 120, 24, 240, 76), warn ? Ui.Accent : new Color(0, 0, 0, 0.4f));
+                ui.Text(new Rect(c - 120, 24, 240, 76), warn ? "TAKE IT BACK" : g.Phase == Phase.Check ? "CHECK BALL" : mine ? "YOUR BALL" : "DEFENSE", 28, warn ? Color.black : Ui.Dim, TextAnchor.MiddleCenter);
+            }
 
             ui.Fill(new Rect(30, 950, 360, 100), Ui.Panel);
             ui.Text(new Rect(50, 955, 330, 60), me.Build.Name + "   " + me.Build.Label + " " + (int)me.Build.R.Overall, 30, Color.white);

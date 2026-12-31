@@ -1,6 +1,6 @@
 # Street Ball (working title)
 
-Arcade street basketball for Steam by Dirty Harry Studios. It has one court, physics-driven players, dribbling, the shot meter, 2v2 against the CPU, remappable controls, and a Locker with five player slots.
+Arcade street basketball for Steam by Dirty Harry Studios. It has one court, physics-driven players, dribbling, the shot meter, 2v2 and 3v3 against the CPU, a free shootaround, remappable controls, and a Locker with five player slots that level up.
 
 ## Play it in Unity
 
@@ -36,9 +36,10 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
 | CPU builds and ratings | `Builds.cs` |
 | Body tradeoffs, attribute points and caps for made players | `Roster.cs` |
+| Experience, levels and badges | `Progress.cs` |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 
-After a change, run the checks. They play 60 CPU games and print a box score per build:
+After a change, run the checks. They play 60 CPU games of 2v2 and 24 of 3v3, and print a box score per build:
 
 ```
 dotnet run -c Release --project Tests
@@ -51,4 +52,4 @@ Controls and camera settings are in Unity's PlayerPrefs. The roster is one text 
 
 ## Not built yet
 
-URP and imported art, hair and clothing items, levels and earning points, fouls, 3v3 and 5v5, and anything online.
+URP and imported art, hair and clothing items, account Rep and unlocks, fouls, 5v5, and anything online.

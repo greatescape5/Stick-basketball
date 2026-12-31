@@ -2,7 +2,7 @@ namespace DH.Sim
 {
     /// <summary>
     /// The person playing. Sends their controller to one player and handles switching on defense:
-    /// tap to control the nearest teammate, hold to trade matchups with them.
+    /// tap to control the teammate nearest the ball, hold to trade matchups with them.
     /// Control goes back to their own player at every check ball.
     /// </summary>
     public sealed class Seat
@@ -14,6 +14,14 @@ namespace DH.Sim
         float held = -1;
 
         public Seat(int home) { Home = Current = home; }
+
+        static int Nearest(GameSim g, Player p)
+        {
+            Player best = null;
+            foreach (Player o in g.Players)
+                if (o.Team == p.Team && o != p && (best == null || M.FlatDist(o.Pos, g.Ball.Pos) < M.FlatDist(best.Pos, g.Ball.Pos))) best = o;
+            return (best ?? p).Id;
+        }
 
         public void Apply(GameSim g, PlayerInput input)
         {
@@ -27,7 +35,7 @@ namespace DH.Sim
                 held += GameSim.Dt;
                 if (held >= Hold) { held = -1; g.PendingSwap = p; }
             }
-            else if (held >= 0) { held = -1; Current = g.Mate(p)?.Id ?? Current; }
+            else if (held >= 0) { held = -1; Current = Nearest(g, p); }
             passWas = input.Pass;
             for (int i = 0; i < g.Human.Length; i++) g.Human[i] = i == Current ? input : (PlayerInput?)null;
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices.JavaScript;
 using System.Text;
@@ -16,13 +17,14 @@ public static partial class Bridge
     public static void Main() { }
 
     [JSExport]
-    internal static string Start(int seed, string you, int mate, int foe1, int foe2, int difficulty, int target)
+    internal static string Start(int seed, string you, string mates, string foes, int difficulty, int target)
     {
+        Build[] Cpus(string list) => list.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(a => Build.Create((Archetype)int.Parse(a))).ToArray();
         g = new GameSim(new GameConfig
         {
-            Seed = seed, TargetScore = target, Difficulty = (Difficulty)difficulty,
-            Home = new[] { (PlayerSpec.Decode(you) ?? PlayerSpec.New(Archetype.Slasher)).ToBuild(), Build.Create((Archetype)mate) },
-            Away = new[] { Build.Create((Archetype)foe1), Build.Create((Archetype)foe2) }
+            Seed = seed, TargetScore = target, Difficulty = (Difficulty)difficulty, Practice = foes == "",
+            Home = Cpus(mates).Prepend((PlayerSpec.Decode(you) ?? PlayerSpec.New(Archetype.Slasher)).ToBuild()).ToArray(),
+            Away = Cpus(foes)
         });
         seat = new Seat(0);
         dolls = new Ragdoll[g.Players.Length];
@@ -37,6 +39,26 @@ public static partial class Bridge
         return s.Append(']').ToString();
     }
 
+    /// <summary>Adds the finished game, or the shootaround, to the player and returns the new save text with what changed.</summary>
+    [JSExport]
+    internal static string Finish(string you)
+    {
+        PlayerSpec s = PlayerSpec.Decode(you)!;
+        Progress p = s.Progress;
+        Award a = g.Config.Practice ? p.Practice(g.Players[0]) : p.Finish(g, g.Players[0]);
+        string near = string.Join(",", Enumerable.Range(0, Progress.Badges.Length).Where(i => Progress.Badges[i].Count(g.Players[0].Stats) > 0).Select(i => BadgeJson(p, i)));
+        return $"{{\"spec\":\"{s.Encode()}\",\"xp\":{a.Xp},\"from\":{a.LevelBefore},\"level\":{a.LevelAfter},\"points\":{a.Points},\"into\":{p.Into},\"need\":{Need(p)},\"won\":[{string.Join(",", a.Badges.Select(b => $"\"{b}\""))}],\"badges\":[{near}],\"mvp\":{g.Mvp().Id}}}";
+    }
+
+    /// <summary>0 at the top level, where there is nothing left to earn.</summary>
+    static int Need(Progress p) => p.Level >= Progress.MaxLevel ? 0 : Progress.Need(p.Level);
+
+    static string BadgeJson(Progress p, int i)
+    {
+        Badge b = Progress.Badges[i]; int t = p.Tier(i);
+        return $"{{\"name\":\"{b.Name}\",\"unit\":\"{b.Unit}\",\"tier\":{t},\"tierName\":\"{Progress.Tiers[t]}\",\"have\":{p.Counts[i]},\"next\":{(t < b.Need.Length ? b.Need[t] : 0)}}}";
+    }
+
     static void Look(StringBuilder s, Build b, int team) => s.Append(CultureInfo.InvariantCulture,
         $"{{\"name\":\"{b.Name}\",\"label\":\"{b.Label}\",\"team\":{team},\"h\":{b.Height},\"w\":{b.Weight},\"ovr\":{(int)b.R.Overall},\"skin\":{b.Skin},\"top\":{b.Top},\"shorts\":{b.Shorts},\"shoes\":{b.Shoes},\"band\":{(b.Headband ? 1 : 0)}}}");
 
@@ -44,6 +66,7 @@ public static partial class Bridge
 
     [JSExport] internal static string LoadRoster(string text) => Roster.Decode(text).Encode();
     [JSExport] internal static string NewPlayer(int archetype, int body) => PlayerSpec.New((Archetype)archetype, (BodyType)body).Encode();
+    [JSExport] internal static string Rebuild(string spec, int archetype, int body) => PlayerSpec.Decode(spec)!.Rebuild((Archetype)archetype, (BodyType)body).Encode();
     [JSExport] internal static string Fix(string spec) => PlayerSpec.Decode(spec)?.Encode() ?? "";
     [JSExport] internal static string Spend(string spec, int attribute, int by) { PlayerSpec s = PlayerSpec.Decode(spec)!; s.Spend(attribute, by); return s.Encode(); }
     [JSExport] internal static string AutoSpend(string spec) { PlayerSpec s = PlayerSpec.Decode(spec)!; s.AutoSpend(); return s.Encode(); }
@@ -57,7 +80,9 @@ public static partial class Bridge
         Look(s, p.ToBuild(), 0);
         s.Append($",\"left\":{p.Left},\"overall\":{p.Overall},\"height\":[{p.MinHeight},{p.MaxHeight}],\"weight\":[{PlayerSpec.MinWeight},{PlayerSpec.MaxWeight}],\"wingspan\":[{p.MinWingspan},{p.MaxWingspan}],\"attributes\":[");
         for (int i = 0; i < PlayerSpec.Attributes; i++) s.Append(i > 0 ? "," : "").Append($"[{p.Start(i)},{p.Rating(i)},{p.Cap(i)}]");
-        return s.Append("]}").ToString();
+        Progress g = p.Progress;
+        s.Append($"],\"level\":{g.Level},\"into\":{g.Into},\"need\":{Need(g)},\"record\":[{string.Join(",", g.Record)}],\"badges\":[{string.Join(",", Enumerable.Range(0, Progress.Badges.Length).Select(i => BadgeJson(g, i)))}]");
+        return s.Append('}').ToString();
     }
 
     /// <summary>A standing pose for the Locker, in the same layout as one player in State.</summary>

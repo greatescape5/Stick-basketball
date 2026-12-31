@@ -170,13 +170,14 @@ namespace DH.Sim
                 Vector3 push = p.RightDir * -p.MoveSide * 2.2f;
                 if (fall) { Knock(o, push, 1.3f); p.Stats.Highlights++; }
                 else Stagger(o, push, 0.65f);
+                p.Stats.Ankles++;
                 Emit(Ev.Ankles, p.Id, fall ? 2 : 1, fall ? "ANKLE BREAKER" : null);
             }
         }
 
         void Pass(Player p, bool lob, bool bounce, bool special, Player to = null)
         {
-            Player t = to ?? Mate(p);
+            Player t = to ?? PassTarget(p);
             if (t == null) return;
             float dist = M.FlatDist(p.Pos, t.Pos);
             float speed = lob ? 8.5f : bounce ? 10.5f : special ? 13.5f : M.Lerp(12, 15.5f, p.Build.R.Passing / 99f);
@@ -197,6 +198,22 @@ namespace DH.Sim
             CallFor = -1;
         }
 
+        /// <summary>The teammate most nearly where the player is pushing, or facing when the stick is still.</summary>
+        Player PassTarget(Player p)
+        {
+            Vector3 aim = M.Norm(new Vector3(p.In.Move.X, 0, p.In.Move.Y), p.Forward);
+            Player best = null;
+            float most = float.MinValue;
+            foreach (Player o in Players)
+            {
+                if (o.Team != p.Team || o == p) continue;
+                Vector3 d = M.Flat(o.Pos - p.Pos);
+                float v = Vector3.Dot(M.Norm(d, aim), aim) - d.Length() * 0.03f;
+                if (v > most) { most = v; best = o; }
+            }
+            return best;
+        }
+
         static Vector3 BouncePass(Vector3 from, Vector3 to, ref float time)
         {
             float t1 = time * 0.62f;
@@ -208,10 +225,16 @@ namespace DH.Sim
 
         bool AlleyOop(Player p)
         {
-            Player t = Mate(p);
-            if (t == null || !t.CanAct || NeedsClear) return false;
-            float d = Court.DistToRim(t.Pos);
-            if (d > 6.5f || d < 0.8f || t.Pos.Z < -0.5f || t.Build.R.Dunk < 55) return false;
+            if (NeedsClear) return false;
+            Player t = null;
+            float d = 6.5f;
+            foreach (Player o in Players)
+            {
+                float od = Court.DistToRim(o.Pos);
+                if (o.Team != p.Team || o == p || !o.CanAct || od >= d || od < 0.8f || o.Pos.Z < -0.5f || o.Build.R.Dunk < 55) continue;
+                t = o; d = od;
+            }
+            if (t == null) return false;
             float time = M.Clamp(d / 5.6f + 0.35f, 0.75f, 1.35f);
             Vector3 from = p.Pos + new Vector3(0, p.Build.Height * 0.95f, 0) + p.Forward * 0.3f;
             Vector3 to = Approach(t) * 0.32f + new Vector3(0, Court.RimY + 0.3f, 0);

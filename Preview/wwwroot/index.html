@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Street Ball 2v2 prototype</title>
-<meta name="claude:search" content="A playable 3D 2v2 street basketball prototype on a fenced park court at night. Pick a build and a teammate, then play CPU opponents to 21 with a timed shot meter, dribble moves, dunks, blocks and steals. Works with a keyboard or a game controller. Also called half-court hoops or an arcade basketball game.">
+<title>Street Ball prototype</title>
+<meta name="claude:search" content="A playable 3D 2v2 and 3v3 street basketball prototype on a fenced park court at night. Pick a build and a teammate, then play CPU opponents to 21 with a timed shot meter, dribble moves, dunks, blocks and steals. Works with a keyboard or a game controller. Also called half-court hoops or an arcade basketball game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -23,17 +23,21 @@
   <div id="call" role="status"></div>
   <div id="keys"></div>
   <div id="icons"></div>
+  <button id="leave" hidden>Leave</button>
   <div id="live" class="panel wide" hidden><table></table></div>
 </div>
 
 <main id="menu">
   <section class="panel">
-    <h1>Street Ball 2v2</h1>
+    <h1>Street Ball</h1>
     <p>Half court, first to 21. Threes count 2, everything else counts 1. Take the ball back past the arc after every change of possession.</p>
     <div class="row"><span>Playing as</span><b id="who"></b></div>
+    <div class="row"><label for="mode">Mode</label><select id="mode"><option value="2">2v2</option><option value="3">3v3</option></select></div>
     <div class="row"><label for="mate">Teammate</label><select id="mate"></select></div>
+    <div class="row" id="row2" hidden><label for="mate2">Teammate 2</label><select id="mate2"></select></div>
     <div class="row"><label for="diff">CPU level</label><select id="diff"><option value="0">Rookie</option><option value="1" selected>Pro</option><option value="2">All-Star</option></select></div>
     <button id="play" disabled>Loading</button>
+    <button id="shoot" class="quiet" disabled>Shootaround</button>
     <div class="btns"><button id="tolocker" class="quiet" disabled>Locker</button><button id="toset" class="quiet">Settings</button></div>
   </section>
   <section class="panel controls">
@@ -46,7 +50,7 @@
 </main>
 
 <div id="locker" hidden>
-  <nav><button id="t0">Roster</button><button id="t1">Build</button><button id="t2">Look</button><button id="lockdone" class="done">Done</button></nav>
+  <nav><button id="t0">Roster</button><button id="t1">Build</button><button id="t2">Look</button><button id="t3">Progress</button><button id="lockdone" class="done">Done</button></nav>
   <section class="panel side" id="slots"></section>
   <section class="panel side right" id="opts"></section>
   <div class="viewbar"><button id="close">Close up</button><button id="full">Full body</button><button id="rot">Rotate</button></div>
@@ -66,8 +70,9 @@
 <main id="over" hidden>
   <section class="panel wide">
     <h1 id="result"></h1>
-    <div class="scroll"><table id="box"></table></div>
-    <div class="btns"><button id="again">Rematch</button><button id="back" class="quiet">Change builds</button></div>
+    <div class="scroll" id="boxwrap"><table id="box"></table></div>
+    <div id="gain"></div>
+    <div class="btns"><button id="again">Rematch</button><button id="back" class="quiet">Main menu</button></div>
   </section>
 </main>
 <script src="three.min.js"></script>

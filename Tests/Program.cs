@@ -12,11 +12,11 @@ void Check(string name, bool ok, string detail = "")
     if (!ok) failed++;
 }
 
-static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
+static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
 {
     var r = new Rng(seed * 7 + 3);
     Archetype A() => (Archetype)(int)r.Range(0, 7.99f);
-    return new GameConfig { Seed = seed, Difficulty = d, Home = new[] { Build.Create(A()), Build.Create(A()) }, Away = new[] { Build.Create(A()), Build.Create(A()) } };
+    return new GameConfig { Seed = seed, Difficulty = d, Home = Enumerable.Range(0, size).Select(_ => Build.Create(A())).ToArray(), Away = Enumerable.Range(0, size).Select(_ => Build.Create(A())).ToArray() };
 }
 
 // --- ball physics
@@ -131,7 +131,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
     bool ok = true; string why = "";
     for (int s = 0; s < 12 && ok; s++)
     {
-        var g = new GameSim(Cfg(100 + s)); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
+        var g = new GameSim(Cfg(100 + s, Difficulty.Pro, 2 + s % 2)); var seat = new Seat(0); var r = new Rng(s); var inp = default(PlayerInput); float last = 0;
         for (int i = 0; i < 60 * 60 * 15 && g.Phase != Phase.Over; i++)
         {
             if (i % 9 == 0)
@@ -146,6 +146,61 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro)
         }
     }
     Check("random button mashing never breaks a game", ok, why);
+}
+
+// --- experience, badges and saving them
+{
+    var s = PlayerSpec.New(Archetype.Slasher);
+    var g = new GameSim(Cfg(4)); while (g.Phase != Phase.Over) g.Tick();
+    var a = s.Progress.Finish(g, g.Players[0]);
+    Check("a game pays experience and goes on the record", a.Xp > 0 && s.Progress.Record[0] + s.Progress.Record[1] == 1 && s.Progress.Record[2] == g.Players[0].Stats.Pts, $"{a.Xp} xp");
+    var up = new Progress { Xp = Progress.Need(1) + Progress.Need(2) + 5 };
+    s.Progress = up; s.Fix();
+    Check("levels add attribute points", up.Level == 3 && up.Into == 5 && s.Left == 2 * Progress.PointsPerLevel, $"level {up.Level}, {s.Left} points");
+    float before = s.ToBuild().R.Three; up.Counts[0] = 150;
+    Check("a silver badge lifts its rating", up.Tier(0) == 2 && s.ToBuild().R.Three == before + 4);
+    Check("progress survives saving, and old saves still load", PlayerSpec.Decode(s.Encode()).Encode() == s.Encode()
+        && PlayerSpec.Decode("1;Old;2;0;193;90;202;50;5;0;1;0;1;" + string.Join(",", s.Points))?.Name == "Old"
+        && Progress.Decode("-5/x,-1/9999999999").Xp == 0);
+    var other = s.Rebuild(Archetype.StretchBig, BodyType.Male);
+    Check("changing archetype keeps level and badges", other.Progress.Level == 3 && other.Progress.Counts[0] == 150 && other.Left == 0);
+    var max = new PlayerSpec { Archetype = Archetype.TwoWay, HeightCm = 198, WeightKg = 98, WingspanCm = 206, Progress = new Progress { Xp = 9999999 } }; max.AutoSpend();
+    Check("a top level player can reach every cap", Enumerable.Range(0, 16).All(i => max.Rating(i) == max.Cap(i)), $"level {max.Progress.Level}, {max.Left} left over");
+}
+
+// --- shootaround
+{
+    var g = new GameSim(new GameConfig { Practice = true, Home = new[] { Build.Create(Archetype.Sharpshooter) }, Away = new Build[0] });
+    var me = g.Players[0]; bool live = true; float idle = 0, worst = 0; var r = new Rng(2);
+    for (int i = 0; i < 60 * 240; i++)
+    {
+        bool mine = g.Holder == me;
+        g.Human[0] = new PlayerInput { Shoot = mine && (me.Act != Act.Gather ? i % 40 == 0 : me.Meter < 0.97f), Move = i % 200 < 60 ? new Vector2(MathF.Sin(i / 200), MathF.Cos(i / 200)) * 0.6f : default };
+        g.Tick(); live &= g.Phase == Phase.Live; idle = mine ? 0 : idle + GameSim.Dt; worst = MathF.Max(worst, idle);
+    }
+    Check("shootaround never stops and the ball always comes back", live && me.Stats.Fgm > 20 && worst < 9, $"{me.Stats.Fgm}/{me.Stats.Fga}, longest wait {worst:0.0} s");
+    Check("shootaround pays a little and stays off the record", new Progress().Practice(me) is { Xp: > 0 and <= 50 });
+}
+
+// --- 3v3
+{
+    int done = 0, shots = 0, makes = 0, catches = 0, helpers = 0, n = 0; float time = 0; var used = new int[3]; string bad = "";
+    int many = args.Length > 1 ? int.Parse(args[1]) : 24;
+    for (int s = 0; s < many; s++)
+    {
+        var g = new GameSim(Cfg(500 + s, Difficulty.Pro, 3)); float last = 0;
+        while (g.Phase != Phase.Over && g.Time - last < 150)
+        {
+            g.Tick();
+            foreach (var e in g.Events) { if (e.Type == Ev.Score) last = g.Time; if (e.Type == Ev.Catch) catches++; }
+            if (g.Phase == Phase.Live && g.Holder != null) { n++; foreach (var a in g.Players) foreach (var b in g.Players) if (a.Id < b.Id && a.Team == b.Team && a.Team == g.Possession && M.FlatDist(a.Pos, b.Pos) < 1.5f) helpers++; }
+        }
+        if (g.Phase == Phase.Over) done++; else bad += $" {500 + s}:{g.Phase}/{g.Ball.State}";
+        time += g.Time / 60;
+        foreach (var p in g.Players) { shots += p.Stats.Fga; makes += p.Stats.Fgm; used[p.Slot] += p.Stats.Fga; }
+    }
+    Check("every 3v3 game reaches 21", done == many, $"{done}/{many}{bad}, {time / many:0.0} min each");
+    Check("3v3 shooting is believable", 100f * makes / shots is > 40 and < 62, $"{100f * makes / shots:0.0}%, catches {catches / (float)many:0.0} per game, shots by slot {string.Join("/", used)}, teammates bunched {100f * helpers / n:0}% of the time");
 }
 
 // --- whole games between CPU teams
