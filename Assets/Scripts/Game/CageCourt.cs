@@ -138,6 +138,7 @@ namespace DH.Game
             l.transform.SetParent(root, false);
             l.transform.rotation = Quaternion.LookRotation(new Vector3(0, 0, 5) - from);
             l.type = LightType.Directional; l.color = c; l.intensity = power; l.shadows = shadows;
+            l.shadowBias = 0.03f; l.shadowNormalBias = 0.2f;
         }
 
         Transform Pole(Material m, Vector3 at, float r, float h)

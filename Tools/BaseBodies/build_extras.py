@@ -1,6 +1,6 @@
 """
 Simple stand-ins the game needs until real clothes are made: sneakers, a headband, and a mask that tells the shorts from
-the top and paints a buzz cut. Reads the finished .blend files and changes nothing in them.
+the top, paints a buzz cut and darkens deep folds. Reads the finished .blend files and changes nothing in them.
 """
 import math
 import os
@@ -22,6 +22,31 @@ def me_top(me):
     return max(v.co.z for v in me.vertices)
 
 
+def cavities(me, rays=48, reach=0.035):
+    """How open each vertex is, from 0 to 1. Deep folds such as nostrils, eye corners and the inside of the lips come out dark."""
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices for p in me.polygons])
+    gold = math.pi * (3 - math.sqrt(5))
+    dirs = []
+    for i in range(rays):
+        z = 1 - 2 * (i + 0.5) / rays
+        dirs.append(Vector((math.sqrt(1 - z * z) * math.cos(i * gold), math.sqrt(1 - z * z) * math.sin(i * gold), z)))
+    out = np.ones(len(me.vertices))
+    for v in me.vertices:
+        n, hit, total = v.normal, 0.0, 0.0
+        at = v.co + n * 0.0006
+        for d in dirs:
+            k = d.dot(n)
+            if k <= 0.05:
+                continue
+            total += k
+            dist = tree.ray_cast(at, d, reach)[3]
+            if dist is not None:
+                hit += k * (1 - 0.5 * dist / reach)
+        out[v.index] = 1 - hit / max(total, 1e-6)
+    return np.clip(out * 1.35 - 0.1, 0, 1)
+
+
 def mask(me, name, waist, eye):
     co = np.array([v.co for v in me.vertices])
     crown = co[:, 2].max()
@@ -29,6 +54,8 @@ def mask(me, name, waist, eye):
     cy = (head[:, 1].min() + head[:, 1].max()) / 2
     uv = np.array([d.uv for d in me.uv_layers.active.data])
     out = np.zeros((SIZE, SIZE, 3))
+    out[..., 2] = 1
+    open_ = cavities(me)
     me.calc_loop_triangles()
     for t in me.loop_triangles:
         if t.material_index != 0:
@@ -54,6 +81,8 @@ def mask(me, name, waist, eye):
             continue
         q = a[ins][:, None] * w[0] + b[ins][:, None] * w[1] + c[ins][:, None] * w[2]
         px = (SIZE - 1 - np.floor(y[ins]).astype(int), np.floor(x[ins]).astype(int))
+        o = open_[list(t.vertices)]
+        out[px[0], px[1], 2] = np.clip(a[ins] * o[0] + b[ins] * o[1] + c[ins] * o[2], 0, 1)
         ang = np.degrees(np.abs(np.arctan2(q[:, 0], -(q[:, 1] - cy))))
         up = (q[:, 2] - eye) / (crown - eye)
         out[px[0], px[1], 0] = np.clip((waist - q[:, 2]) / 0.004 + 0.5, 0, 1)
