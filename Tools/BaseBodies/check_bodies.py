@@ -8,7 +8,7 @@ import numpy as np
 from io_scene_fbx import parse_fbx
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE = os.path.abspath(os.path.join(HERE, "..", "..", "Assets", "Art", "Characters", "Base"))
+BASE = os.path.abspath(os.path.join(HERE, "..", "..", "Assets", "Art", "Characters", "Base", "Resources"))
 HEIGHT = {"M": 1.98, "F": 1.85}
 SOCKETS = "Head Eyes Nose Neck Ear_L Ear_R Brow_L Brow_R Wrist_L Wrist_R Ankle_L Ankle_R Shoulder_L Shoulder_R".split()
 bad = []

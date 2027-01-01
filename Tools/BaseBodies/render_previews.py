@@ -71,7 +71,7 @@ def main():
             shot(a, mid, H * 1.06, 660, 900)
         cols = 4
     elif sheet == "faces":
-        with open(os.path.join(BASE, "DH_FacePresets.json")) as f:
+        with open(os.path.join(BASE, "Resources", "DH_FacePresets.json")) as f:
             for p in json.load(f)["presets"]:
                 if p["body"] != kind:
                     continue

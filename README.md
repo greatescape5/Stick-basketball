@@ -20,10 +20,16 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Folder | What it is |
 | --- | --- |
 | `Assets/Scripts/Sim` | The whole game with no Unity code: rules, ball physics, contact, CPU players, poses and ragdoll. Fixed 60 Hz tick, and the same seed and inputs always give the same game, so a server can own it in phase 3 |
-| `Assets/Scripts/Game` | The Unity side: input and remapping (`Controls.cs`), menus and Locker (`Screens.cs`, `Ui.cs`), camera, court, player figures, sound, HUD |
+| `Assets/Scripts/Game` | The Unity side: input and remapping (`Controls.cs`), menus and Locker (`Screens.cs`, `Ui.cs`), camera, court, player figures (`Figure.cs`, `Skin.cs`), sound, HUD |
 | `Assets/Scripts/Editor` | The Windows build menu |
-| `Preview` | The browser version |
+| `Assets/Resources/Court` | The court's models and textures, made by `Tools/Court` |
+| `Assets/Art/Characters/Base` | The player bodies, made by `Tools/BaseBodies`. What the game loads is in its `Resources` folder |
+| `Preview` | The browser version, which still has the simple figures and court |
 | `Tests` | Checks and simulated CPU games |
+
+## Rebuild the court art
+
+`pip install bpy numpy pillow`, then run `python Tools/Court/build_textures.py` and `python Tools/Court/build_props.py`. Add names to rebuild only some, such as `build_props.py TreeA Hoop`. Files are stored with Git LFS, so run `git lfs pull` if models are missing.
 
 ## Tuning the feel
 
@@ -40,6 +46,8 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | 5v5 clocks, fouls and free throws | `GameSim.Full.cs` |
 | Team chemistry | `Chemistry.cs` |
 | Tutorial lessons | `Tutorial.cs` |
+| Where the court's trees, buildings and lights go | `CageCourt.cs` |
+| How the player models follow the game | `Rig.cs` |
 | Replay recording and highlight clips | `Reel.cs` (viewer in `Game/Replay.cs`) |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 
@@ -58,4 +66,4 @@ Controls and camera settings are in Unity's PlayerPrefs. The roster is one text 
 
 ## Not built yet
 
-URP and imported art, hair and clothing items, account Rep and unlocks, and anything online.
+URP, hair and clothing items, recorded animation, account Rep and unlocks, and anything online.

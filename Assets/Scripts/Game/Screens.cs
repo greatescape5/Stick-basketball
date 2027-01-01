@@ -368,7 +368,7 @@ namespace DH.Game
             if (turning) turn += Time.deltaTime * 1.4f;
             dollPlayer.Facing = 0.35f + turn;
             doll.Pose(Time.time);
-            doll.Draw(1, false);
+            doll.Draw(1, false, Vector3.down * 9);
             at = dollAt + new Vector3(0, aimY + 0.43f - 0.37f * near, Far);
             to = dollAt + new Vector3(0.12f * (1 - 0.8f * near), aimY, 0);
         }

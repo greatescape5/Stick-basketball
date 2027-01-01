@@ -167,7 +167,7 @@ namespace DH.Sim
             return new Build
             {
                 Name = Name, Archetype = Archetype, Height = HeightCm / 100f, Weight = WeightKg, Wingspan = WingspanCm / 100f, Shoulders = Shoulders,
-                Skin = Skins[Skin], Top = Cloth[Top], Shorts = Cloth[Shorts], Shoes = Cloth[Shoes], Headband = Headband,
+                Skin = Skins[Skin], Top = Cloth[Top], Shorts = Cloth[Shorts], Shoes = Cloth[Shoes], Headband = Headband, Female = Body == BodyType.Female,
                 R = new Ratings
                 {
                     Layup = r[0], Dunk = r[1], Mid = r[2], Three = r[3], Handles = r[4], Passing = r[5], Perimeter = r[6], Interior = r[7],

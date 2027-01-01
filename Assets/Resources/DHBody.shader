@@ -1,0 +1,38 @@
+// Players. The base colour is near-white skin and a grey training kit, and the two masks say what to tint:
+// _Mask red is the kit and green the eyebrows, _Looks red is the shorts and green a buzz cut. Built-in render pipeline only.
+Shader "DH/Body"
+{
+    Properties
+    {
+        _MainTex ("Base colour", 2D) = "white" {}
+        _Mask ("Tint mask", 2D) = "black" {}
+        _Looks ("Shorts and hair mask", 2D) = "black" {}
+        _Skin ("Skin", Color) = (0.6,0.4,0.3,1)
+        _Top ("Top", Color) = (1,1,1,1)
+        _Shorts ("Shorts", Color) = (0.1,0.1,0.1,1)
+        _Hair ("Hair", Color) = (0.05,0.04,0.035,1)
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" }
+        CGPROGRAM
+        #pragma surface surf Standard fullforwardshadows
+        #pragma target 3.0
+        sampler2D _MainTex, _Mask, _Looks;
+        fixed4 _Skin, _Top, _Shorts, _Hair;
+        struct Input { float2 uv_MainTex; float3 viewDir; };
+        void surf (Input i, inout SurfaceOutputStandard o)
+        {
+            fixed3 b = tex2D(_MainTex, i.uv_MainTex).rgb, m = tex2D(_Mask, i.uv_MainTex).rgb, l = tex2D(_Looks, i.uv_MainTex).rgb;
+            half hair = max(m.g, l.g * 0.92) * (1 - m.r);
+            fixed3 kit = lerp(_Top.rgb, _Shorts.rgb, l.r) * 2.0;
+            o.Albedo = b * lerp(lerp(_Skin.rgb * 1.15, _Hair.rgb, hair), kit, m.r);
+            o.Smoothness = lerp(lerp(0.36, 0.16, hair), 0.08, m.r);
+            // A little light through the edges keeps skin from looking like clay.
+            half rim = 1 - saturate(dot(normalize(i.viewDir), o.Normal));
+            o.Emission = _Skin.rgb * half3(1, 0.62, 0.5) * rim * rim * rim * 0.1 * (1 - m.r) * (1 - hair);
+        }
+        ENDCG
+    }
+    FallBack "Diffuse"
+}

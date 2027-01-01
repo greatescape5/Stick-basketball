@@ -1,0 +1,196 @@
+using System;
+using System.Numerics;
+
+namespace DH.Sim
+{
+    /// <summary>The skeleton bones that the game drives, by their Mixamo names. Parents come before children.</summary>
+    public static class B
+    {
+        public const int Hips = 0, Spine = 1, Spine1 = 2, Spine2 = 3, Neck = 4, Head = 5, ShoulderL = 6, ShoulderR = 7, ArmL = 8, ArmR = 9,
+            ForeL = 10, ForeR = 11, HandL = 12, HandR = 13, ThighL = 14, ThighR = 15, ShinL = 16, ShinR = 17, FootL = 18, FootR = 19, Driven = 20;
+        // Only read at rest, to learn which way the palms and toes point.
+        public const int IndexL = 20, IndexR = 21, MiddleL = 22, MiddleR = 23, PinkyL = 24, PinkyR = 25, Count = 26;
+
+        public static readonly string[] Names =
+        {
+            "Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftShoulder", "RightShoulder", "LeftArm", "RightArm",
+            "LeftForeArm", "RightForeArm", "LeftHand", "RightHand", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot",
+            "LeftHandIndex1", "RightHandIndex1", "LeftHandMiddle1", "RightHandMiddle1", "LeftHandPinky1", "RightHandPinky1"
+        };
+    }
+
+    /// <summary>
+    /// Fits a skinned character to the sixteen joints of the ragdoll. Give it where the bones are at rest, standing at the origin and
+    /// facing +Z, then call Solve. Pos is where each bone goes and Turn is how far it has rotated from rest, both in the world.
+    /// </summary>
+    public sealed class Rig
+    {
+        public readonly Vector3[] Pos = new Vector3[B.Driven];
+        public readonly Quaternion[] Turn = new Quaternion[B.Driven];
+        /// <summary>Overall size compared with the model.</summary>
+        public readonly float Scale;
+
+        readonly Vector3[] rest;
+        readonly float arms, wide, tall;
+
+        public Rig(Vector3[] rest, float restHeight, Build b)
+        {
+            this.rest = rest;
+            Scale = b.Height / restHeight;
+            tall = b.Height;
+            arms = M.Clamp(b.Wingspan / b.Height / 1.03f, 0.95f, 1.1f);
+            wide = (b.Shoulders - 50) * 0.0006f;
+        }
+
+        /// <summary>ball is the centre of the ball. A hand close to it is laid on its surface.</summary>
+        public void Solve(Vector3[] j, float yaw, Vector3 ball)
+        {
+            Vector3 up = Vector3.UnitY, face = M.Dir(yaw);
+            float H = tall;
+
+            // Torso: the hips follow the lower spine and the chest follows the shoulders, with the spine shared between them.
+            Vector3 low = M.Norm(j[J.Chest] - j[J.Pelvis], up), high = M.Norm(j[J.Neck] - j[J.Chest], low);
+            Quaternion hips = Frame(low, j[J.HipR] - j[J.HipL]), chest = Frame(high, j[J.ShR] - j[J.ShL]);
+            // The ragdoll's hips sit lower than the model's.
+            Put(B.Hips, j[J.Pelvis] + low * (0.045f * H), hips);
+            Child(B.Spine, B.Hips, Quaternion.Slerp(hips, chest, 0.35f));
+            Child(B.Spine1, B.Spine, Quaternion.Slerp(hips, chest, 0.7f));
+            Child(B.Spine2, B.Spine1, chest);
+
+            // Players keep their eyes up, unless they are going down.
+            Vector3 chestUp = Vector3.Transform(up, chest);
+            Quaternion level = Quaternion.CreateFromAxisAngle(up, yaw);
+            Quaternion head = Quaternion.Slerp(chest, level, 0.75f * M.Smooth((chestUp.Y - 0.45f) * 2.5f));
+            Child(B.Neck, B.Spine2, Quaternion.Slerp(chest, head, 0.5f));
+            Child(B.Head, B.Neck, head);
+
+            for (int s = 0; s < 2; s++) { Arm(s, j, ball, chest, face); Leg(s, j, hips, yaw, H); }
+        }
+
+        void Arm(int s, Vector3[] j, Vector3 ball, Quaternion chest, Vector3 face)
+        {
+            int col = B.ShoulderL + s, arm = B.ArmL + s, fore = B.ForeL + s, hand = B.HandL + s;
+            Vector3 up = Vector3.UnitY, sh = j[J.ShL + s], palm = j[J.HaL + s], el = j[J.ElL + s];
+            Vector3 off = palm - ball;
+            bool hold = off.Length() < 0.25f;
+
+            // The collarbone lifts with the arm.
+            Vector3 reach = M.Norm(palm - sh, -up), chestUp = Vector3.Transform(up, chest), chestFwd = Vector3.Transform(Vector3.UnitZ, chest);
+            float lift = M.Smooth(Vector3.Dot(reach, chestUp) * 0.5f + 0.35f) * 0.5f;
+            Quaternion raise = Quaternion.CreateFromAxisAngle(chestFwd, s == 0 ? -lift : lift);
+            Child(col, B.Spine2, Quaternion.Normalize(raise * chest));
+            Vector3 along = rest[arm] - rest[col];
+            Pos[arm] = Pos[col] + Vector3.Transform(along * Scale + M.Norm(along, up) * wide, Turn[col]);
+
+            // Where the wrist has to be for the palm to end up in the right place.
+            Vector3 fwd = M.Norm(palm - Pos[arm], face), fingers, normal;
+            float palmLen = (rest[B.MiddleL + s] - rest[hand]).Length() * 0.85f * Scale;
+            if (hold)
+            {
+                Vector3 n = M.Norm(off, up);
+                // High balls are carried from underneath, low ones from on top.
+                float over = M.Clamp01((ball.Y - Pos[arm].Y) * 3);
+                n = M.Norm(n - up * over * 0.9f - face * over * 0.5f, up);
+                normal = -n;
+                palm = ball + n * (Court.BallR + 0.025f * Scale);
+                Vector3 want = fwd * 0.6f + face * 0.4f + up * (over * 1.2f);
+                fingers = M.Norm(want - normal * Vector3.Dot(want, normal), up);
+            }
+            else { fingers = fwd; normal = default; }
+            Vector3 wrist = palm - fingers * palmLen;
+
+            float a = (rest[fore] - rest[arm]).Length() * Scale * arms, b = (rest[hand] - rest[fore]).Length() * Scale * arms;
+            Vector3 d = wrist - Pos[arm];
+            float l = d.Length(), over_ = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);
+            a *= over_; b *= over_;
+            Vector3 mid = (sh + j[J.HaL + s]) * 0.5f, hint = el - mid;
+            Vector3 side = Vector3.Transform(Vector3.UnitX, chest) * (s == 0 ? -1 : 1);
+            hint = M.Norm(hint, -up) + side * 0.25f - up * 0.15f;
+            Vector3 elbow = Reach(Pos[arm], ref wrist, a, b, hint);
+
+            Vector3 rb = rest[fore] - (rest[arm] + rest[hand]) * 0.5f, tb = elbow - (Pos[arm] + wrist) * 0.5f;
+            if (tb.LengthSquared() < 1e-5f) tb = hint;
+            Put(arm, Pos[arm], Aim(rest[fore] - rest[arm], rb, elbow - Pos[arm], tb));
+            Quaternion lower = Aim(rest[hand] - rest[fore], rb, wrist - elbow, tb);
+            Quaternion h = lower;
+            if (hold)
+            {
+                Vector3 rf = rest[B.MiddleL + s] - rest[hand], across = rest[B.IndexL + s] - rest[B.PinkyL + s];
+                Vector3 rn = Vector3.Cross(rf, across) * (s == 0 ? 1 : -1);
+                h = Aim(rf, rn, fingers, normal);
+                // Half of the twist happens in the forearm, as it does in a real one.
+                Vector3 axis = M.Norm(wrist - elbow, up);
+                Quaternion rel = Quaternion.Normalize(h * Quaternion.Conjugate(lower));
+                float t = 2 * MathF.Atan2(Vector3.Dot(new Vector3(rel.X, rel.Y, rel.Z), axis), rel.W);
+                while (t > MathF.PI) t -= 2 * MathF.PI;
+                while (t < -MathF.PI) t += 2 * MathF.PI;
+                lower = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(axis, M.Clamp(t, -2, 2) * 0.55f) * lower);
+            }
+            Put(fore, elbow, lower);
+            Put(hand, wrist, h);
+        }
+
+        void Leg(int s, Vector3[] j, Quaternion hips, float yaw, float H)
+        {
+            int thigh = B.ThighL + s, shin = B.ShinL + s, foot = B.FootL + s;
+            Vector3 up = Vector3.UnitY, face = M.Dir(yaw), right = M.Right(yaw);
+            Pos[thigh] = Pos[B.Hips] + Vector3.Transform((rest[thigh] - rest[B.Hips]) * Scale, hips);
+            // The ragdoll's foot is a ball 7 cm up. The model's is an ankle, standing on a shoe sole.
+            Vector3 ankle = j[J.FtL + s] + up * (rest[foot].Y * Scale + Sole - 0.07f);
+            float a = (rest[shin] - rest[thigh]).Length() * Scale, b = (rest[foot] - rest[shin]).Length() * Scale;
+            Vector3 mid = (j[J.HipL + s] + j[J.FtL + s]) * 0.5f, hint = (j[J.KnL + s] - mid) * 4 + Vector3.Transform(Vector3.UnitZ, hips) * 0.25f;
+            Vector3 knee = Reach(Pos[thigh], ref ankle, a, b, hint);
+            Vector3 tb = knee - (Pos[thigh] + ankle) * 0.5f;
+            if (tb.LengthSquared() < 1e-4f) tb = hint;
+            Put(thigh, Pos[thigh], Aim(rest[shin] - rest[thigh], Vector3.UnitZ, knee - Pos[thigh], tb));
+            Put(shin, knee, Aim(rest[foot] - rest[shin], Vector3.UnitZ, ankle - knee, tb));
+
+            // Flat on the floor when planted, and following the shin once it lifts.
+            float off = M.Smooth((j[J.FtL + s].Y - 0.07f) * 7);
+            Quaternion flat = Quaternion.CreateFromAxisAngle(up, yaw), loose = Quaternion.Slerp(flat, Turn[shin], 0.6f);
+            Vector3 body = Vector3.Transform(up, hips);
+            if (body.Y < 0.5f) off = 1;
+            Put(foot, ankle, Quaternion.Slerp(flat, loose, off));
+        }
+
+        /// <summary>How thick the shoes are under the heel.</summary>
+        public const float Sole = 0.022f;
+
+        void Put(int b, Vector3 p, Quaternion q) { Pos[b] = p; Turn[b] = q; }
+
+        void Child(int b, int parent, Quaternion q) =>
+            Put(b, Pos[parent] + Vector3.Transform((rest[b] - rest[parent]) * Scale, Turn[parent]), q);
+
+        static Vector3 Reach(Vector3 root, ref Vector3 end, float a, float b, Vector3 hint)
+        {
+            Vector3 d = end - root;
+            float l = d.Length(), max = (a + b) * 0.995f, min = MathF.Abs(a - b) + 0.08f;
+            Vector3 n = l > 1e-4f ? d / l : -Vector3.UnitY;
+            if (l > max || l < min) { l = M.Clamp(l, min, max); end = root + n * l; }
+            float x = (a * a - b * b + l * l) / (2 * l), h = MathF.Sqrt(MathF.Max(0, a * a - x * x));
+            return root + n * x + M.Norm(hint - n * Vector3.Dot(hint, n), Vector3.UnitZ) * h;
+        }
+
+        /// <summary>The rotation that turns an upright body facing +Z to this up direction and right side.</summary>
+        static Quaternion Frame(Vector3 up, Vector3 right) => Aim(Vector3.UnitY, Vector3.UnitX, up, M.Norm(right, Vector3.UnitX));
+
+        /// <summary>The rotation that takes one pair of directions to another. The first of each pair is matched exactly.</summary>
+        static Quaternion Aim(Vector3 from, Vector3 fromSide, Vector3 to, Vector3 toSide)
+        {
+            Basis(from, fromSide, out Vector3 a0, out Vector3 a1, out Vector3 a2);
+            Basis(to, toSide, out Vector3 b0, out Vector3 b1, out Vector3 b2);
+            // Columns of b times rows of a. System.Numerics multiplies row vectors, so it wants the transpose.
+            Vector3 x = b0 * a0.X + b1 * a1.X + b2 * a2.X, y = b0 * a0.Y + b1 * a1.Y + b2 * a2.Y, z = b0 * a0.Z + b1 * a1.Z + b2 * a2.Z;
+            return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1)));
+        }
+
+        static void Basis(Vector3 d, Vector3 side, out Vector3 x, out Vector3 y, out Vector3 z)
+        {
+            x = M.Norm(d, Vector3.UnitY);
+            y = side - x * Vector3.Dot(side, x);
+            if (y.LengthSquared() < 1e-8f) { y = MathF.Abs(x.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitZ; y -= x * Vector3.Dot(y, x); }
+            y = Vector3.Normalize(y);
+            z = Vector3.Cross(x, y);
+        }
+    }
+}

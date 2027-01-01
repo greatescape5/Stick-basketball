@@ -21,6 +21,7 @@ import body_config as cfg  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 OUT = os.path.join(REPO, "Assets", "Art", "Characters", "Base")
+RES = os.path.join(OUT, "Resources")   # what the game loads
 MPFB = os.environ.get("MPFB_MODULE", "bl_ext.user_default.mpfb")
 P = "mixamorig:"
 TEX = 2048
@@ -146,7 +147,7 @@ def sample(img, uv):
 
 
 def save_png(name, rgba):
-    path = os.path.join(OUT, name + ".png")
+    path = os.path.join(RES, name + ".png")
     old = bpy.data.images.get(name)
     if old:
         bpy.data.images.remove(old)
@@ -784,7 +785,7 @@ def export(name, arm, lods):
     for o in (arm, *lods):
         o.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, name + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
+    bpy.ops.export_scene.fbx(filepath=os.path.join(RES, name + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
                              apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y", use_mesh_modifiers=False,
                              add_leaf_bones=False, bake_anim=False, mesh_smooth_type="FACE", path_mode="STRIP")
 
@@ -852,7 +853,7 @@ def poses(arm):
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(RES, exist_ok=True)
     bpy.ops.preferences.addon_enable(module=MPFB)
     targets = Targets()
     kinds = [a for a in sys.argv[1:] if a in cfg.BODIES] or list(cfg.BODIES)
@@ -861,7 +862,7 @@ def main():
     names = [f"Face_{n}" for n in cfg.FACE_ORDER]
     presets = [{"body": b, "name": n, "keys": [{"key": f"{k}_{'Up' if v > 0 else 'Down'}", "weight": abs(v)} for k, v in zip(names, vals) if v]}
                for b, rows in cfg.FACE_PRESETS.items() for n, vals in rows]
-    with open(os.path.join(OUT, "DH_FacePresets.json"), "w", newline="\n") as f:
+    with open(os.path.join(RES, "DH_FacePresets.json"), "w", newline="\n") as f:
         json.dump({"presets": presets}, f, indent=1)
         f.write("\n")
 

@@ -49,6 +49,46 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     Check("a game replays exactly from its seed", Run() == Run());
 }
 
+// --- the skinned body keeps its shape and its hands on the ball
+{
+    // Where DH_Body_M's bones rest, in the order of B.Names.
+    float[] n = { 0f, 1.103f, 0.004f, 0f, 1.197f, -0.031f, 0f, 1.271f, -0.020f, 0f, 1.344f, -0.028f, 0f, 1.730f, 0.011f, 0f, 1.831f, 0.049f, -0.025f, 1.654f, 0.029f, 0.025f, 1.654f, 0.029f, -0.218f, 1.623f, 0.020f, 0.218f, 1.623f, 0.020f, -0.394f, 1.418f, 0.023f, 0.394f, 1.418f, 0.023f, -0.541f, 1.275f, 0.234f, 0.541f, 1.275f, 0.234f, -0.121f, 1.096f, -0.007f, 0.121f, 1.096f, -0.007f, -0.163f, 0.599f, 0.030f, 0.163f, 0.599f, 0.030f, -0.221f, 0.094f, 0.009f, 0.221f, 0.094f, 0.009f, -0.573f, 1.231f, 0.347f, 0.573f, 1.231f, 0.347f, -0.592f, 1.217f, 0.327f, 0.592f, 1.217f, 0.327f, -0.603f, 1.196f, 0.284f, 0.603f, 1.196f, 0.284f };
+    var rest = Enumerable.Range(0, B.Count).Select(i => new Vector3(n[i * 3], n[i * 3 + 1], n[i * 3 + 2])).ToArray();
+    bool whole = true;
+    float low = 9;
+    int held = 0, touch = 0;
+    for (int seed = 1; seed <= 3; seed++)
+    {
+        var g = new GameSim(Cfg(seed));
+        var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
+        var rigs = g.Players.Select(p => new Rig(rest, 1.98f, p.Build)).ToArray();
+        for (int t = 0; t < 9000; t++)
+        {
+            g.Tick();
+            for (int i = 0; i < rigs.Length; i++)
+            {
+                Player p = g.Players[i];
+                Rig r = rigs[i];
+                dolls[i].Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned);
+                r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos);
+                float palm = 9;
+                for (int b = 0; b < B.Driven; b++) whole &= (r.Pos[b] - r.Pos[B.Hips]).Length() < 1.7f && MathF.Abs(r.Turn[b].Length() - 1) < 0.01f;
+                for (int s = 0; s < 2; s++)
+                {
+                    low = MathF.Min(low, r.Pos[B.FootL + s].Y);
+                    Vector3 at = r.Pos[B.HandL + s] + Vector3.Transform((rest[B.MiddleL + s] - rest[B.HandL + s]) * 0.85f * r.Scale, r.Turn[B.HandL + s]);
+                    palm = MathF.Min(palm, (at - g.Ball.Pos).Length() - Court.BallR);
+                }
+                if (p.Act != Act.Gather || g.Ball.State != BallState.Held || g.Ball.Holder != p.Id) continue;
+                held++;
+                if (palm < 0.06f) touch++;
+            }
+        }
+    }
+    Check("player models never stretch apart or sink into the floor", whole && low > 0.04f, $"lowest ankle {low:0.00} m");
+    Check("shooters keep a hand on the ball", held > 100 && touch > held * 0.95f, $"{100f * touch / Math.Max(1, held):0}% of {held} ticks");
+}
+
 // --- a person's shot: release on the green, and tap for a pump fake
 {
     (string, Act) Shot(float hold)

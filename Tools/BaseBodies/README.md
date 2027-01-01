@@ -1,12 +1,13 @@
 # Base bodies
 
-Builds `DH_Body_M` (1.98 m) and `DH_Body_F` (1.85 m) into `Assets/Art/Characters/Base`, following section 3 of the art pipeline. Nothing is sculpted by hand, so every change goes in `body_config.py` or `body_fit.json` and is rebuilt.
+Builds `DH_Body_M` (1.98 m) and `DH_Body_F` (1.85 m) into `Assets/Art/Characters/Base`, with the files the game loads in its `Resources` folder, following section 3 of the art pipeline. Nothing is sculpted by hand, so every change goes in `body_config.py` or `body_fit.json` and is rebuilt.
 
 | File | What it does |
 | --- | --- |
 | `body_fit.json` | Proportions of the four builds, fitted to the outlines in Streetball-Movement.pdf |
 | `body_config.py` | Heights, slider strengths and face presets |
 | `build_bodies.py` | Makes the `.blend`, `.fbx`, textures and `DH_FacePresets.json` |
+| `build_extras.py` | Makes the stand-in sneakers and headband, and the `_Looks` mask (R is shorts, G is a buzz cut). Run it after `build_bodies.py` |
 | `check_bodies.py` | Checks the FBX files against the pipeline's technical rules |
 | `render_previews.py` | Turnaround, build, slider, face, pose and skin tone sheets |
 

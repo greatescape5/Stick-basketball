@@ -43,14 +43,13 @@ namespace DH.Game
                 cam = new GameObject("Camera").AddComponent<Camera>();
                 cam.gameObject.AddComponent<AudioListener>();
             }
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Kit.Hex(0x1B2A38);
+            cam.clearFlags = CameraClearFlags.Skybox;
             cam.nearClipPlane = 0.1f;
-            cam.farClipPlane = 160;
+            cam.farClipPlane = 220;
             cam.transform.position = new Vector3(12, 6, 13);
             court = new CageCourt(transform);
             sfx = new Sfx(gameObject);
-            Material leather = Kit.Lit(Color.white, 0.25f);
+            Material leather = Kit.Surf("Asphalt", Color.white, 0.25f, 0.5f);
             leather.mainTexture = Leather();
             ball = Kit.Make("Ball", Kit.Ball(Court.BallR, Vector3.one), leather, transform).transform;
             LoadSaved();
@@ -154,9 +153,9 @@ namespace DH.Game
             else
             {
                 float t = acc / GameSim.Dt;
-                for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current);
                 Vector3 roll = ballNow - ballWas;
                 ball.position = Vector3.Lerp(ballWas, ballNow, t);
+                for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current, ball.position);
                 ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
             }
             court.Draw(dt);
@@ -333,14 +332,18 @@ namespace DH.Game
 
         static Texture2D Leather()
         {
-            Texture2D t = new Texture2D(128, 64, TextureFormat.RGBA32, true);
-            for (int y = 0; y < 64; y++)
-                for (int x = 0; x < 128; x++)
+            const int h = 256;
+            Texture2D t = new Texture2D(h * 2, h, TextureFormat.RGBA32, true);
+            Color[] px = new Color[h * h * 2];
+            Color seam = Kit.Hex(0x231A14), hide = Kit.Hex(0xC9652A);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < h * 2; x++)
                 {
-                    float u = (x % 64) / 64f - 0.5f, v = y / 64f - 0.5f;
-                    bool seam = y == 31 || y == 32 || x % 64 < 1 || x % 64 > 62 || Mathf.Abs(u * u / 0.0705f + v * v / 0.235f - 1) < 0.09f;
-                    t.SetPixel(x, y, seam ? Kit.Hex(0x231A14) : Kit.Hex(0xD9742C));
+                    float u = (x % h) / (float)h - 0.5f, v = (y + 0.5f) / h - 0.5f;
+                    float d = Mathf.Min(Mathf.Min(Mathf.Abs(v), 0.5f - Mathf.Abs(u)) * 2, Mathf.Abs(u * u / 0.0705f + v * v / 0.235f - 1) * 0.3f);
+                    px[y * h * 2 + x] = Color.Lerp(seam, hide * (0.9f + 0.2f * Mathf.PerlinNoise(x * 0.35f, y * 0.35f)), Mathf.SmoothStep(0, 1, (d - 0.014f) * 90));
                 }
+            t.SetPixels(px);
             t.Apply();
             return t;
         }
