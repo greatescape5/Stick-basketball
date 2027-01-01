@@ -1,4 +1,4 @@
-"""Renders check sheets from the built .blend files. Usage: python render_previews.py M turn|faces|sliders|poses|build|back|close|tones [out folder] [samples]"""
+"""Renders check sheets from the built .blend files. Usage: python render_previews.py M turn|faces|sliders|poses|builds|build|back|close|tones [out folder] [samples]"""
 import json
 import math
 import os
@@ -85,14 +85,27 @@ def main():
             k.value = 1
             shot(35, mid, H * 1.06, 360, 620)
             k.value = 0
+    elif sheet == "builds":  # the reference sheet's four builds in its five poses
+        world.node_tree.nodes["Background"].inputs[0].default_value = (0.72, 0.76, 0.86, 1)
+        skin.default_value = linear("C48B5F")
+        cols = 5
+        for b in ("", "Build_Slim", "Build_Buff", "Build_Stocky"):
+            if b:
+                keys[b].value = 1
+            for n, a, up, wide in (("TPose", 0, 0.5, 400), ("Dribble", 35, 0.5, 440), ("JumpShot", 8, 0.78, 440), ("Layup", 22, 0.95, 440), ("DefensiveSlide", 8, 0.5, 440)):
+                arm.animation_data.action = bpy.data.actions["DH_Test_" + n]
+                sc.frame_set(1)
+                shot(a, (0, -0.1, H * up), H * 1.36 * max(wide, 440) / 440, 440, 440)
+            if b:
+                keys[b].value = 0
     elif sheet == "poses":
         cols = 5
         for heavy in (0, 1):
             keys["Body_Weight_Up"].value, keys["Body_Weight_Down"].value = heavy, 1 - heavy
-            for n in ("TPose", "Dribble", "JumpShot", "Dunk", "DefensiveCrouch"):
+            for n in ("TPose", "Dribble", "JumpShot", "Layup", "DefensiveSlide"):
                 arm.animation_data.action = bpy.data.actions["DH_Test_" + n]
                 sc.frame_set(1)
-                shot(35, (0, -0.1, {"JumpShot": 1.5, "Dunk": 1.9}.get(n, 1.05)), 2.95, 480, 560)
+                shot(35, (0, -0.1, {"JumpShot": 1.5, "Layup": 1.9}.get(n, 1.05)), 2.95, 480, 560)
     elif sheet == "build":  # proportions: front, back, T-pose front and back, jump shot
         shot(0, mid, 2.3, 700, 760)
         shot(180, mid, 2.3, 700, 760)
@@ -104,7 +117,7 @@ def main():
     elif sheet == "back":  # upper body from behind: A-pose, T-pose, jump shot, defense
         chest = arm.data.bones["mixamorig:Spine2"].head_local.z
         shot(180, (0, 0, chest + 0.05), 1.0, 700, 700)
-        for n, up in (("TPose", 0.05), ("JumpShot", 0.4), ("DefensiveCrouch", -0.3)):
+        for n, up in (("TPose", 0.05), ("JumpShot", 0.4), ("DefensiveSlide", -0.3)):
             arm.animation_data.action = bpy.data.actions["DH_Test_" + n]
             sc.frame_set(1)
             shot(180, (0, 0, chest + up), 1.0, 700, 700)

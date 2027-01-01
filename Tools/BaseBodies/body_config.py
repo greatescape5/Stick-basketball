@@ -4,33 +4,25 @@ Once clothing work starts, only shape-key strengths and face presets may change 
 BODIES moves the skin that clothes are fitted to.
 """
 
-# "lr:" loads the target on both sides.
-BODIES = {
-    "M": {
-        "height": 1.98,
-        "macro": {"gender": 1.0, "age": 0.5, "muscle": 0.74, "weight": 0.5, "proportions": 0.8, "height": 0.7, "cupsize": 0.5, "firmness": 0.5},
-        "targets": {
-            "arms/measure-upperarm-length-decr": 0.2, "arms/measure-lowerarm-length-decr": 0.1,
-            "lr:arms/upperarm-scale-horiz-decr": 0.2, "lr:arms/upperarm-scale-depth-decr": 0.2, "lr:arms/lowerarm-scale-horiz-decr": 0.2, "lr:arms/lowerarm-scale-depth-decr": 0.2,
-            "legs/measure-upperleg-height-incr": 0.35, "legs/measure-lowerleg-height-incr": 0.45,
-            "lr:hands/hand-scale-incr": 0.15, "lr:feet/foot-scale-incr": 0.6,
-            "torso/measure-shoulder-dist-incr": 0.2, "torso/torso-vshape-decr": 0.35, "torso/torso-muscle-dorsi-decr": 0.5, "torso/measure-waist-circ-incr": 0.4,
-            "lr:legs/lowerleg-muscle-incr": 0.3,
-            "chin/chin-bones-incr": 0.25, "lr:cheek/cheek-bones-incr": 0.25,
-        },
-    },
-    "F": {
-        "height": 1.85,
-        "macro": {"gender": 0.0, "age": 0.5, "muscle": 0.8, "weight": 0.5, "proportions": 0.8, "height": 0.7, "cupsize": 0.35, "firmness": 0.8},
-        "targets": {
-            "arms/measure-upperarm-length-incr": 0.3, "arms/measure-lowerarm-length-incr": 0.35,
-            "legs/measure-upperleg-height-incr": 0.3, "legs/measure-lowerleg-height-incr": 0.4,
-            "lr:hands/hand-scale-incr": 0.1, "lr:feet/foot-scale-incr": 0.45,
-            "torso/measure-shoulder-dist-incr": 0.35, "lr:arms/upperarm-shoulder-muscle-incr": 0.1,
-            "lr:legs/lowerleg-muscle-incr": 0.2, "lr:cheek/cheek-bones-incr": 0.25,
-        },
-    },
+import json
+import os
+
+# Proportions come from body_fit.json: the strengths that make this mesh match the T-pose outlines in the
+# reference sheet (Streetball-Movement.pdf), with span 1:1, head 1/8 and hand 1/10 of height as targets.
+# "Regular" is the body itself. Slim, Buff and Stocky are blend shapes on it, so one set of clothes fits all four.
+# "lr:" loads a target on both sides.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "body_fit.json")) as _f:
+    _FIT = json.load(_f)
+
+# Face shaping on top of the fit.
+FACE_SHAPE = {
+    "M": {"chin/chin-bones-incr": 0.35, "lr:cheek/cheek-bones-incr": 0.3, "eyebrows/eyebrows-trans-down": 0.35, "chin/chin-prominent-incr": 0.2},
+    "F": {"lr:cheek/cheek-bones-incr": 0.3, "chin/chin-bones-incr": 0.1, "eyebrows/eyebrows-trans-down": 0.2},
 }
+
+BODIES = {k: {"height": h, "macro": _FIT[k]["Regular"]["macro"], "targets": {**_FIT[k]["Regular"]["targets"], **FACE_SHAPE[k]}} for k, h in (("M", 1.98), ("F", 1.85))}
+OUTLINES = {k: {b: f["outline"] for b, f in _FIT[k].items()} for k in BODIES}  # cross-section scales, see outline() in build_bodies.py
+BUILDS = {k: {b: _FIT[k][b] for b in ("Slim", "Buff", "Stocky")} for k in BODIES}
 
 # Every slider is a pair of shape keys, because Unity clamps blend shapes at 0-100.
 # "macro" changes a whole-body setting; everything else is a list of targets.

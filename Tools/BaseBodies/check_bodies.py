@@ -56,13 +56,13 @@ for kind in HEIGHT:
     counts = [sum(len(f.vertices) - 2 for f in o.data.polygons) for o in lods]
     ok(f"{kind} LOD sizes", abs(counts[1] / counts[0] - 0.5) < 0.01 and abs(counts[2] / counts[0] - 0.25) < 0.01, str(counts))
     names = [k.name for k in lods[0].data.shape_keys.key_blocks]
-    ok(f"{kind} 30 shape keys on every LOD", len(names) == 31 and all([k.name for k in o.data.shape_keys.key_blocks] == names for o in lods))
+    ok(f"{kind} 33 shape keys on every LOD", len(names) == 34 and all([k.name for k in o.data.shape_keys.key_blocks] == names for o in lods))
     base = co(lods[0].data)
     move = {k.name: np.linalg.norm(co(lods[0].data, k) - base, axis=1) for k in lods[0].data.shape_keys.key_blocks[1:]}
     ok(f"{kind} every shape key moves something", all(m.max() > 0.0015 for m in move.values()), "smallest %.1f mm" % (min(m.max() for m in move.values()) * 1000))
     feet = p[:, 2] < 0.03
-    ok(f"{kind} sliders leave the feet planted", max(m[feet].max() for n, m in move.items() if n.startswith("Body_")) < 0.02,
-       "%.1f mm" % (max(m[feet].max() for n, m in move.items() if n.startswith("Body_")) * 1000))
+    ok(f"{kind} sliders leave the feet planted", max(m[feet].max() for n, m in move.items() if n.startswith(("Body_", "Build_"))) < 0.02,
+       "%.1f mm" % (max(m[feet].max() for n, m in move.items() if n.startswith(("Body_", "Build_"))) * 1000))
     most, off = 0, 0
     for o in lods:
         for v in o.data.vertices:

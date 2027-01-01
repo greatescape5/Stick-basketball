@@ -187,12 +187,48 @@ def limit(w):
     return w / total
 
 
+def free_lats(w, co, edges, bones, unit, joint_z):
+    """MakeHuman ties the sides of the back to the upper arm, so raised arms drag them out into wings. Hand most of that to the chest."""
+    w = w.copy()
+    chest = bones.index(P + "Spine2")
+    for side, s in (("Left", 1), ("Right", -1)):
+        arm = bones.index(P + side + "Arm")
+        x, z = co[:, 0] * s, co[:, 2]
+        pit = None
+        for h in np.arange(joint_z - 0.04 * unit, joint_z - 0.4 * unit, -0.004):  # the armpit is the highest level with a gap between ribs and arm
+            row = np.sort(x[:13380][(np.abs(z[:13380] - h) < 0.007) & (x[:13380] > 0.08) & (x[:13380] < 0.4)])
+            if len(row) > 2 and np.diff(row).max() > 0.03 * unit:
+                i = np.argmax(np.diff(row))
+                pit = (row[i] + 0.0, h)
+                break
+        assert pit, "no armpit found"
+        region = np.clip((pit[0] + 0.02 * unit - x) / (0.05 * unit), 0, 1) * np.clip((pit[1] + 0.09 * unit - z) / (0.09 * unit), 0, 1) * (x > 0)
+        region[13380:] = 0
+        give = w[:, arm] * region * 0.85
+        w[:, arm] -= give
+        w[:, chest] += give
+        near = np.exp(-(((x - pit[0]) / (0.07 * unit)) ** 2 + ((z - pit[1]) / (0.09 * unit)) ** 2))
+        near[13380:] = 0
+        near[near < 0.05] = 0
+        w = smooth(w, edges, near, 8)
+    return w
+
+
 def write_weights(o, w, bones):
     o.vertex_groups.clear()
     for i, b in enumerate(bones):
         g = o.vertex_groups.new(name=b)
         for v in np.nonzero(w[:, i])[0]:
             g.add([int(v)], float(w[v, i]), "REPLACE")
+
+
+def joint_verts(end):
+    """The MakeHuman vertices whose middle is this end of a bone."""
+    if end["strategy"] == "MEAN":
+        return end["vertex_indices"]
+    if end["strategy"] == "VERTEX":
+        return [end["vertex_index"]]
+    return service("objectservice", "ObjectService").get_base_mesh_vertex_group_definition()[end["cube_name"]]
 
 
 def add_sockets(arm, co, lobes):
@@ -294,17 +330,19 @@ def paint(kind, name, mesh, co, arm, sleeve):
     g = (np.arange(TEX) + 0.5) / TEX
     grid = np.stack(np.meshgrid(g, g), -1)
 
-    # Training kit, so the bare base is never undressed. Painted on, and hidden under any clothes.
-    torso = x < abs(at("LeftArm").x) * 1.35
-    crotch, waist = at("LeftUpLeg").z, at("Spine").z
-    kit = ramp(z, crotch - 0.20 * s, 0.003) * ramp(-z, -(waist + 0.075 * s), 0.003) * torso
-    if kind == "F":
-        chest, neck, shoulder = at("Spine2").z, at("Neck").z, abs(at("LeftArm").x)
-        front = y < at("LeftArm").y
-        scoop = np.where(front, neck - 0.085 * s + 6.5 * x ** 2 / s, neck - 0.05 * s + 5 * x ** 2 / s)
-        armhole = shoulder * 0.70 + np.clip(at("LeftArm").z - 0.01 * s - z, 0, 0.1) ** 2 * 14
-        top = ramp(z, chest + 0.015 * s, 0.003) * ramp(scoop, z, 0.003) * ramp(armhole, x, 0.003) * ramp(0.3, pos[..., 3], 0.03)
-        kit = np.maximum(kit, top * torso)
+    # Training kit from the reference sheet: a tank top over mid-thigh shorts. Painted on, and hidden under any clothes.
+    H = cfg.BODIES[kind]["height"]
+    h, across = z / H, x / H
+    trunk = ramp(np.where(h < 0.785, 0.48, 0.3), pos[..., 3], 0.03) * (across < 0.16) * (h < 0.88)
+    hem, waist = (0.428, 0.575) if kind == "M" else (0.437, 0.588)
+    front = y < at("LeftArm").y
+    scoop = np.where(front, 0.802 + 8 * across ** 2 + 6000 * across ** 4, 0.838 + 5000 * across ** 4)
+    armhole = 0.064 + np.clip((0.835 - h) / 0.085, 0, 1) ** 2.2 * 0.11
+    shorts = ramp(h, hem, 0.0015) * ramp(waist + 0.02, h, 0.0015) * trunk
+    top = ramp(h, waist, 0.0015) * ramp(scoop, h, 0.0015) * ramp(armhole, across, 0.0015) * trunk
+    kit = np.maximum(shorts, top)
+    seams = [np.abs(h - waist), np.abs(h - hem - 0.008), np.abs(h - scoop + 0.006), np.where(h > 0.74, np.abs(across - armhole + 0.005), 1)]
+    seam = np.clip(1 - np.min(seams, 0) / 0.0016, 0, 1) * kit
 
     # Eyebrows follow the brow slider because they are part of the skin.
     e = at("LeftEye")
@@ -318,8 +356,7 @@ def paint(kind, name, mesh, co, arm, sleeve):
     skin = np.ones((TEX, TEX, 3)) * 0.93
     for mask, colour in ((lips, (0.80, 0.62, 0.60)), (nails, (1.0, 0.95, 0.93)), (brow, (0.9, 0.9, 0.9)), (kit, (0.72, 0.72, 0.72))):
         skin += (np.array(colour) - skin) * np.clip(mask, 0, 1)[..., None]
-    trim = (kit > 0.02) & (kit < 0.98)
-    skin[trim] *= 0.9
+    skin *= 1 - 0.35 * seam[..., None]
     ones = np.ones((TEX, TEX, 1))
     base = save_png(name + "_BaseColor", np.concatenate([bleed(skin, filled), ones], 2))
     tint = np.stack([kit, brow, np.clip(1 - kit - brow, 0, 1)], 2)
@@ -384,7 +421,7 @@ def material(name, image, tint=None):
     sep = n.new("ShaderNodeSeparateColor")
     l.new(k.outputs[0], sep.inputs[0])
     last = None
-    for label, out, colour in (("Skin", None, "7F5539"), ("Kit", 0, "8E9196"), ("Brow", 1, "2A1D17")):
+    for label, out, colour in (("Skin", None, "7F5539"), ("Kit", 0, "A9ABB3"), ("Brow", 1, "2A1D17")):
         c = n.new("ShaderNodeRGB")
         c.name = c.label = label
         c.outputs[0].default_value = [*linear(colour), 1]
@@ -422,6 +459,39 @@ def recentre(delta, joints, w, bones, rest):
         t = np.clip(((w["co"] - head) @ ax) / (ax @ ax), 0, 1)[:, None]
         out -= w["w"][:, i:i + 1] * (hd * (1 - t) + td * t)
     return out
+
+
+def outline(co, w, bones, rest, height, prof):
+    """Scale cross-sections about the bones to match the reference outlines. The bones stay where they are.
+
+    prof: "torso" [height, scale], "arm" and "leg" [0 root, 1 elbow or knee, 2 wrist or ankle, scale], and for heavy
+    builds an optional "belly" [height, tall, wide, out] and "deep" [torso, thigh], extra front-to-back scale the front view cannot show.
+    """
+    move = np.zeros_like(co)
+    col = lambda n: w[:, bones.index(P + n)]
+    trunk = col("Hips") + col("Spine") + col("Spine1") + col("Spine2")
+    z = co[:, 2] / height
+    s = np.interp(z, *np.transpose(prof["torso"])) - 1
+    mid = rest[P + "Spine"][0][1]
+    move[:, 0] += trunk * s * co[:, 0]
+    deep = prof.get("deep", (1, 1))
+    low = np.clip((0.86 - z) / 0.12, 0, 1) * np.where(co[:, 1] < mid, np.clip((z - 0.53) / 0.07, 0, 1), 1)
+    move[:, 1] += trunk * (s * 0.6 + (deep[0] - 1) * low) * (co[:, 1] - mid)
+    for side in ("Left", "Right"):
+        for part, chain in (("arm", ("Arm", "ForeArm", "Hand")), ("leg", ("UpLeg", "Leg", "Foot"))):
+            for i in (0, 1):
+                a, b = rest[P + side + chain[i]][0], rest[P + side + chain[i + 1]][0]
+                t = ((co - a) @ (b - a)) / ((b - a) @ (b - a))
+                s = np.interp(np.clip(t, 0, 1) + i, *np.transpose(prof[part])) - 1
+                off = (co - a - t[:, None] * (b - a)) * (col(side + chain[i]))[:, None]
+                move += off * s[:, None]
+                if part == "leg":
+                    move[:, 1] += off[:, 1] * (deep[1] - 1) * np.clip(2 - t - i, 0, 1)
+    if "belly" in prof:
+        at, tall, wide, out = prof["belly"]
+        front = np.clip((mid - co[:, 1]) / (0.05 * height), 0, 1)
+        move[:, 1] -= trunk * front * out * height * np.exp(-((z - at) / np.where(z < at, tall * 0.5, tall)) ** 2 - (co[:, 0] / height / wide) ** 2)
+    return co + move
 
 
 def lod(src, level, ratio, deltas, w_names):
@@ -530,33 +600,58 @@ def build(kind, targets):
     bpy.ops.object.mode_set(mode="OBJECT")
 
     keep = np.concatenate([np.arange(a, b + 1) for a, b in KEEP])
-    w = weight_table(human, bones)
+    w = free_lats(weight_table(human, bones), full, edges, bones, unit, rest[P + "LeftArm"][0][2])
     for r, bone in ((EYE_L, "LeftEye"), (EYE_R, "RightEye"), (TEETH_LOW, "Jaw"), (TONGUE, "Jaw"), (TEETH_UP, "Head")):
         w[r[0]:r[1] + 1] = 0
         w[r[0]:r[1] + 1, bones.index(P + bone)] = 1
+    near = np.clip(1.4 - np.linalg.norm(full - (low[np.argmin(low[:, 2])] + (0, 0, 0.02 * unit)), axis=1) / (0.09 * unit), 0, 1)
+    near[13380:] = 0
+    seat = np.argmin(np.where((np.abs(full[:13380, 0]) < 0.004) & (full[:13380, 2] > spec["height"] * 0.4), full[:13380, 2], 9))
+    w = smooth(w, edges, near, 40)  # lets the shorts stretch evenly between the legs in a low stance
+    w_all = w
     w = limit(w[keep])
+    plump = lambda co, b: outline(co, w, bones, rest, spec["height"], cfg.OUTLINES[kind][b])
+    before = full[keep]
+    full[keep] = plump(before, "Regular")
+    set_coords(mesh, full)
 
     # Shape keys, as offsets from this body. Joints are read from MakeHuman's joint markers via the rig definition.
     with open(os.path.join(service("locationservice", "LocationService").get_mpfb_data("rigs"), "standard", "rig.mixamo_unity.json")) as f:
         rig = json.load(f)
     rig = rig.get("bones", rig)
-    joint = lambda d, end: d[end["vertex_indices"]].mean(0) if end["strategy"] == "MEAN" else np.zeros(3)
-    wide = {"w": w, "co": full[keep]}
+    joint = lambda d, end: d[joint_verts(end)].mean(0)
+    wide = {"w": w, "co": before}
     deltas = {}
 
-    def key(label, d, fix):
+    limbs = np.zeros(len(full))  # everything but the head, hands and feet
+    limbs[:13380] = 1 - np.clip(w_all[:13380][:, [i for i, b in enumerate(bones) if any(n in b for n in ("Head", "Jaw", "Eye", "Hand", "Foot", "Toe"))]].sum(1) * 2, 0, 1)
+
+    def key(label, d, fix, even=0):
+        """even smooths out the lumps that come from adding many targets together."""
         d = smooth(d * k, edges, m, 200)
+        if even:
+            d = smooth(d, edges, limbs, even)
         if fix:
             joints = {b: (joint(d, rig[b]["head"]), joint(d, rig[b]["tail"])) for b in bones}
             d = recentre(d[keep], joints, wide, bones, rest)
         else:
             d = d[keep]
+        if label.startswith("Build_"):
+            whole_d = np.zeros_like(full)
+            whole_d[keep] = plump(before + d, label[6:]) - full[keep]
+            whole_d = smooth(whole_d, edges, near, 300)
+            sag = whole_d[seat, 2]
+            whole_d[:, 2] -= near * min(sag, 0)
+            d = whole_d[keep]
         d[np.abs(d) < 1e-6] = 0
         deltas[label] = d
 
     plain = targets.macro(spec["macro"])
     for label, t in cfg.BODY_KEYS.items():
         key("Body_" + label, (targets.macro({**spec["macro"], **t["macro"]}) - plain if "macro" in t else 0) + targets.mix({n: v for n, v in t.items() if n != "macro"}), True)
+    whole = plain + targets.mix(spec["targets"])
+    for label, b in cfg.BUILDS[kind].items():
+        key("Build_" + label, targets.macro(b["macro"]) + targets.mix({**b["targets"], **cfg.FACE_SHAPE[kind]}) - whole, True, 20)
     for label, (up, down) in cfg.FACE_KEYS.items():
         key(f"Face_{label}_Up", targets.mix(up), False)
         key(f"Face_{label}_Down", targets.mix(down), False)
@@ -651,20 +746,20 @@ def export(name, arm, lods):
 
 # Which way each bone points, for the left side as (out, back, up). Right side is mirrored unless given.
 POSES = {
-    "TPose": {"Arm": (1, 0, 0), "ForeArm": (1, 0, 0), "Hand": (1, 0, 0), "UpLeg": (0.03, 0, -1), "Leg": (0.0, 0, -1)},
-    "Dribble": {"Spine": (0, -0.35, 1), "Spine1": (0, -0.4, 1), "Spine2": (0, -0.35, 1), "Neck": (0, -0.15, 1),
-                "UpLeg": (0.35, -0.75, -1), "Leg": (0.05, 0.55, -1), "Foot": (0.2, -1, -0.45),
+    "TPose": {"Arm": (1, 0, -0.08), "ForeArm": (1, 0, 0), "Hand": (1, 0, 0), "UpLeg": (0.075, 0, -1), "Leg": (0.05, 0, -1)},
+    "Dribble": {"Hips": (0, -0.35, 1), "Spine": (0, -0.5, 1), "Spine1": (0, -0.6, 1), "Spine2": (0, -0.6, 1), "Neck": (0, -0.35, 1), "Head": (0, -0.05, 1),
+                "UpLeg": (0.55, -0.8, -1), "Leg": (0.22, 0.45, -1), "Foot": (0.2, -1, -0.45),
                 "LeftArm": (0.5, -0.1, -1), "LeftForeArm": (0.15, -1, -0.35), "LeftHand": (0, -1, -0.25),
                 "RightArm": (0.8, -0.5, -0.7), "RightForeArm": (0.1, -1, 0.1), "RightHand": (0, -1, 0.1)},
     "JumpShot": {"UpLeg": (0.1, -0.12, -1), "Leg": (0.02, 0.25, -1), "Foot": (0.1, -0.5, -1), "Head": (0, -0.1, 1),
                  "RightShoulder": (1, 0, 0.45), "RightArm": (0.2, -0.45, 1), "RightForeArm": (-0.1, -0.15, 1), "RightHand": (0, -1, 0.35),
                  "LeftShoulder": (1, 0, 0.35), "LeftArm": (0.4, -0.8, 0.8), "LeftForeArm": (-0.4, -0.2, 1), "LeftHand": (-0.2, -0.1, 1)},
-    "Dunk": {"Spine1": (0, 0.12, 1), "Spine2": (0, 0.15, 1), "RightShoulder": (1, 0, 0.6), "RightArm": (0.25, -0.1, 1), "RightForeArm": (0.05, -0.25, 1),
+    "Layup": {"Spine1": (0, 0.12, 1), "Spine2": (0, 0.15, 1), "RightShoulder": (1, 0, 0.6), "RightArm": (0.25, -0.1, 1), "RightForeArm": (0.05, -0.25, 1),
              "RightHand": (0, -0.8, 0.7), "LeftArm": (1, 0.1, -0.35), "LeftForeArm": (0.8, -0.7, 0.1), "LeftHand": (0.7, -0.7, 0),
              "LeftUpLeg": (0.15, -1, -0.35), "LeftLeg": (0.05, 0.6, -1), "RightUpLeg": (0.12, 0.15, -1), "RightLeg": (0.02, 0.8, -1), "Foot": (0.1, -0.5, -1)},
-    "DefensiveCrouch": {"Hips": (0, -0.35, 1), "Spine": (0, -0.35, 1), "Spine1": (0, -0.4, 1), "Spine2": (0, -0.4, 1), "Neck": (0, -0.1, 1), "Head": (0, 0.05, 1),
-                        "UpLeg": (0.65, -0.85, -0.65), "Leg": (0.05, 0.5, -1), "Foot": (0.35, -1, -0.5),
-                        "Arm": (1, -0.35, -0.35), "ForeArm": (0.7, -0.8, 0.3), "Hand": (0.4, -0.7, 0.6)},
+    "DefensiveSlide": {"Hips": (0, -0.4, 1), "Spine": (0, -0.5, 1), "Spine1": (0, -0.5, 1), "Spine2": (0, -0.45, 1), "Neck": (0, -0.1, 1), "Head": (0, 0.05, 1),
+                        "UpLeg": (0.95, -0.75, -0.6), "Leg": (0.28, 0.42, -1), "Foot": (0.5, -1, -0.5),
+                        "Arm": (1, -0.45, -0.6), "ForeArm": (0.75, -0.75, 0.3), "Hand": (0.15, -0.3, 1)},
 }
 
 
@@ -696,7 +791,7 @@ def poses(arm):
         rest = min(b.tail_local.z for b in arm.data.bones if "Foot" in b.name or "Toe" in b.name)
         hips = arm.pose.bones[P + "Hips"]
         m = hips.matrix.copy()
-        m.translation.z += rest - toes + {"JumpShot": 0.35, "Dunk": 0.75}.get(name, 0)
+        m.translation.z += rest - toes + {"JumpShot": 0.35, "Layup": 0.75}.get(name, 0)
         hips.matrix = m
         bpy.context.view_layer.update()
         for b in order:
