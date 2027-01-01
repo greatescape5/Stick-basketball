@@ -193,6 +193,8 @@ namespace DH.Sim
             }
 
             if (BringUp(p, b, ref i)) { b.TouchAt = g.Time; b.GoAt = g.Time + 0.8f; return; }
+            // Just brought it up the floor and the defense is not set: keep going.
+            if (g.Config.Full && g.Time - b.TouchAt < 0.03f && p.Speed > 2 && b.DriveUntil < g.Time && g.OpenLane(p) && g.Rng.Chance(0.7f)) Drive(b);
             if (g.Time < b.DriveUntil) { Attack(p, b, d, ref i); return; }
 
             float touch = g.Time - b.TouchAt, contest = g.Contest(p);
@@ -209,16 +211,16 @@ namespace DH.Sim
             {
                 if (!m.OnFeet || !LaneClear(p, m)) continue;
                 bool under = Court.DistToRim(m.Pos) < 3 && Open(m) > 1.3f;
-                if (under && g.Rng.Chance(0.45f) || g.CallFor == m.Id && g.Time < g.CallUntil && touch > 0.3f) { PassTo(p, m, ref i); return; }
+                if (under && g.Rng.Chance(g.Config.Full ? 0.8f : 0.45f) || g.CallFor == m.Id && g.Time < g.CallUntil && touch > 0.3f) { PassTo(p, m, ref i); return; }
                 float v = ShotValue(m, Closing(m)) * 0.92f;
                 if (t == null || v > pass) { t = m; pass = v; }
             }
-            if (t != null && t.Build.R.Dunk >= 70 && Court.DistToRim(t.Pos) < 4.6f && Open(t) > 1.6f && d > 3.5f && g.Rng.Chance(0.12f)) { oop = p.Id; oopAt = g.Time; }
+            if (t != null && t.Build.R.Dunk >= 70 && Court.DistToRim(t.Pos) < 4.6f && Open(t) > 1.6f && d > 3.5f && g.Rng.Chance(g.Config.Full ? 0.3f : 0.12f)) { oop = p.Id; oopAt = g.Time; }
             if (oop == p.Id && g.Time - oopAt < 0.2f) { i.Lob = !p.Prev.Lob; b.NextThink = g.Time; return; }
 
             // Nobody between here and the rim: take it, however early it is.
             bool lane = g.OpenLane(p);
-            if (touch > 0.9f && clock > 1.5f && d < 8.5f && lane && Open(p) > 1.5f && Crowd(p) < 0.2f && g.Rng.Chance(0.08f)) { Drive(b); return; }
+            if (touch > 0.9f && clock > 1.5f && d < 8.5f && lane && Open(p) > 1.5f && Crowd(p) < 0.2f && g.Rng.Chance(g.Config.Full ? 0.35f : 0.08f)) { Drive(b); return; }
 
             // A jump shot has to be earned: settled first, then open. What counts as open loosens as the possession wears on.
             float worn = M.Clamp01((clock + b.Patience - 4) / (Hurry - 4)), room = M.Lerp(2.2f, 1.25f, M.Clamp01(worn * 1.4f)) - M.Clamp01((g.ShotRating(p) - 65) / 30f) * 0.5f, need = M.Lerp(0.75f, 0.3f, worn);
@@ -267,7 +269,7 @@ namespace DH.Sim
 
             // Nothing called, or it broke down: move it, attack, or keep working.
             b.Plan = Plan.Read;
-            float drive = (lane ? 0.24f : 0.08f) * M.Lerp(0.6f, 1.2f, (p.Build.R.Layup + p.Build.R.Speed + p.Build.R.Handles) / 297f) * (p.Build.R.Three > p.Build.R.Layup + 10 ? 0.5f : 1) + 0.2f * worn;
+            float drive = (lane ? g.Config.Full ? 0.5f : 0.24f : 0.08f) * M.Lerp(0.6f, 1.2f, (p.Build.R.Layup + p.Build.R.Speed + p.Build.R.Handles) / 297f) * (p.Build.R.Three > p.Build.R.Layup + 10 ? 0.5f : 1) + 0.2f * worn;
             if (t != null && pass > shot && g.Rng.Chance(0.5f)) PassTo(p, t, ref i);
             else if (g.Rng.Chance(drive)) Drive(b);
             else if (g.Rng.Chance(0.5f)) SizeUp(p, b, ref i);
