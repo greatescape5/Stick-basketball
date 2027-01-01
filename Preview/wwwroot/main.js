@@ -531,7 +531,8 @@ function frame(now) {
 
   const k = HEAD + PER * (demo ? 0 : q[10]), px = q[k + 6], pz = q[k + 8], bx = q[0], bz = q[2];
   swing = swing < 0 ? state[11] ? 1 : 0 : Math.max(0, Math.min(1, swing + (state[11] ? dt : -dt) / 0.9));
-  if (camMode === 0) baseline(bx, bz);
+  const own = HEAD + PER * q[3];
+  if (camMode === 0) q[3] < 0 ? baseline(bx, bz) : baseline(q[own + 6], q[own + 8]);
   else if (camMode === 2 && full) { const z = Math.max(2.5, Math.min(LEN - 2.5, bz)); a.set(13.2, 6.4, -z); b.set(-0.6 + bx * 0.25, 1, -z); }
   else if (camMode === 2) { a.set(9.4 + bx * 0.12, 4.7, -(10.4 + bz * 0.16)); b.set(bx * 0.5 - 0.2, 1.35, -(1.5 + bz * 0.42)); }
   else {

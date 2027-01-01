@@ -213,7 +213,7 @@ namespace DH.Game
                 at = new Vector3(9.4f + b.x * 0.12f, 4.7f, 10.4f + b.z * 0.16f);
                 to = new Vector3(b.x * 0.5f - 0.2f, 1.35f, 1.5f + b.z * 0.42f);
             }
-            else if (view == 0) Baseline(b, dt, out at, out to);
+            else if (view == 0) Baseline(g.Holder == null ? b : figures[g.Holder.Id].HipsAt, dt, out at, out to);
             else
             {
                 // Behind the player, looking at the basket the offense is attacking.
@@ -241,7 +241,7 @@ namespace DH.Game
         }
 
         /// <summary>
-        /// Behind the play, looking straight at the basket being attacked. When a full-court game changes ends,
+        /// Behind whoever has the ball, or the loose ball, looking straight at the basket being attacked. When a full-court game changes ends,
         /// the camera swings round the open side instead of cutting through the players.
         /// </summary>
         void Baseline(Vector3 b, float dt, out Vector3 at, out Vector3 to)
