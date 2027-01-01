@@ -214,6 +214,40 @@ def free_lats(w, co, edges, bones, unit, joint_z):
     return w
 
 
+def lip_gap(tree, x, z0, z1):
+    """Bottom and top of the slit between the lips at x, or None when they touch."""
+    zs = np.arange(z0, z1, 0.0002)
+    hit = [tree.ray_cast(Vector((x, -1, z)), Vector((0, 1, 0)))[0] for z in zs]
+    y = np.array([p.y if p else 9 for p in hit])
+    front = np.array([y[max(0, i - 30):i + 31].min() for i in range(len(y))])
+    open_ = np.nonzero(y > front + 0.007)[0]
+    return (zs[open_[0]], zs[open_[-1]] + 0.0002) if len(open_) else None
+
+
+def close_lips(co, mesh, lips):
+    """Bring the lips together so no teeth show at rest. The jaw bone still opens the mouth."""
+    faces = [tuple(p.vertices) for p in mesh.polygons if max(p.vertices) < 13380]
+    co = co.copy()
+    lo, hi = co[lips].min(0), co[lips].max(0)
+    for _ in range(4):
+        tree = BVHTree.FromPolygons(co[:13380].tolist(), faces)
+        xs = np.linspace(lo[0], hi[0], 41)
+        gaps = [lip_gap(tree, x, lo[2], hi[2]) for x in xs]
+        seen = [(x, *g) for x, g in zip(xs, gaps) if g]
+        if not seen:
+            break
+        x, a, b = np.array(seen).T
+        v = co[:13380]
+        va, vb = np.interp(v[:, 0], x, a), np.interp(v[:, 0], x, b)
+        mid, half = (va + vb) / 2, (vb - va) / 2 + 0.00025
+        side = np.where(v[:, 2] > mid, -1, 1)
+        far = np.maximum(np.abs(v[:, 2] - mid) - half, 0)
+        beyond = np.maximum(np.maximum(x.min() - v[:, 0], v[:, 0] - x.max()), 0)
+        pull = np.exp(-(far / 0.007) ** 2 - (beyond / 0.004) ** 2) * (v[:, 1] < lo[1] + 0.035)
+        co[:13380, 2] += side * half * pull
+    return co
+
+
 def write_weights(o, w, bones):
     o.vertex_groups.clear()
     for i, b in enumerate(bones):
@@ -333,15 +367,25 @@ def paint(kind, name, mesh, co, arm, sleeve):
     # Training kit from the reference sheet: a tank top over mid-thigh shorts. Painted on, and hidden under any clothes.
     H = cfg.BODIES[kind]["height"]
     h, across = z / H, x / H
-    trunk = ramp(np.where(h < 0.785, 0.48, 0.3), pos[..., 3], 0.03) * (across < 0.16) * (h < 0.88)
+    low = 0.756 if kind == "M" else 0.747  # the armholes end just under the armpits
+    trunk = ramp(0.5, pos[..., 3], 0.03) * (across < 0.16) * (h < 0.9)
     hem, waist = (0.428, 0.575) if kind == "M" else (0.437, 0.588)
-    front = y < at("LeftArm").y
-    scoop = np.where(front, 0.802 + 8 * across ** 2 + 6000 * across ** 4, 0.838 + 5000 * across ** 4)
-    armhole = 0.064 + np.clip((0.835 - h) / 0.085, 0, 1) ** 2.2 * 0.11
+    split = at("LeftArm").y
+    ridge = np.percentile(h[filled & (np.abs(across - 0.05) < 0.004) & (np.abs(y - split) < 0.015 * s) & (h > 0.8) & (h < 0.875)], 90)  # top of the shoulder
+
+    def hole(centre, half, top, drop):
+        """Distance outside a rounded opening that hangs from `top`, in body heights."""
+        f = lambda a, b: (np.clip((a - centre) / half, 0, None) ** 2.3 + np.clip((top - b) / drop, 0, None) ** 2.3 + 1e-9) ** (1 / 2.3)
+        a, e = across if centre == 0 else 2 * centre - across, 1e-4
+        here = f(a, h)
+        return (here - 1) / np.maximum(np.hypot(f(a + e, h) - here, f(a, h + e) - here) / e, 1)
+
+    neck = np.where(y < split, hole(0, 0.048, ridge - 0.008, 0.052), hole(0, 0.048, ridge - 0.008, 0.016))
+    armhole = hole(0.108, 0.042, 0.822, 0.822 - low)
     shorts = ramp(h, hem, 0.0015) * ramp(waist + 0.02, h, 0.0015) * trunk
-    top = ramp(h, waist, 0.0015) * ramp(scoop, h, 0.0015) * ramp(armhole, across, 0.0015) * trunk
+    top = ramp(h, waist, 0.0015) * ramp(neck, 0, 0.0015) * ramp(armhole, 0, 0.0015) * trunk
     kit = np.maximum(shorts, top)
-    seams = [np.abs(h - waist), np.abs(h - hem - 0.008), np.abs(h - scoop + 0.006), np.where(h > 0.74, np.abs(across - armhole + 0.005), 1)]
+    seams = [np.abs(h - waist), np.abs(h - hem - 0.008), np.abs(neck - 0.005), np.abs(armhole - 0.005)]
     seam = np.clip(1 - np.min(seams, 0) / 0.0016, 0, 1) * kit
 
     # Eyebrows follow the brow slider because they are part of the skin.
@@ -578,6 +622,9 @@ def build(kind, targets):
     dome[:13380] = np.clip((full[:13380, 2] - spec["height"] + 0.115) / 0.03, 0, 1)
     full = smooth(full, edges, dome, 6)
     full[:, 2] *= spec["height"] / full[:13380, 2].max()
+    lip = np.zeros(len(full))
+    np.maximum.at(lip, vi, sample(mask_image("mpfb_lips.jpg"), uv))
+    full = close_lips(full, mesh, np.nonzero(lip[:13380] > 0.5)[0])
     set_coords(mesh, full)
 
     # Skeleton: MPFB's Mixamo rig fitted to this body, minus the bones Mixamo does not have.
