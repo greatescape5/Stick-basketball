@@ -100,13 +100,13 @@ namespace DH.Sim
             float palmLen = (rest[B.MiddleL + s] - rest[hand]).Length() * 0.85f * Scale;
 
             // Snatching at a loose ball: the hand goes where the pose put it, in line with the arm.
-            bool snatch = grip >= Body.Snatch;
-            if (snatch) grip = 0;
+            float snatch = M.Clamp01(grip - Body.Snatch);
+            if (grip >= Body.Snatch) grip = 0;
             bool shooter = grip > 0 == (s == 1);
             // How much this hand is on the ball: fully within reach of it, and still while it hovers over a dribble.
             Vector3 off = palm - ball;
             float gap = off.Length(), flat = M.Flat(off).Length();
-            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? 0.12f : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
+            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? M.Lerp(0.12f, 0.45f, snatch) : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
             float ready = MathF.Max(hold, over);
 
             // The ragdoll's arms are longer than the model's. An empty hand keeps the shape of the pose, not the exact spot.
@@ -121,16 +121,16 @@ namespace DH.Sim
             {
                 Vector3 n = M.Norm(off, up), at = palm;
                 // High balls are carried from underneath, low ones from on top.
-                float high = snatch ? 0 : M.Clamp01((ball.Y - Pos[arm].Y) * 3);
+                float high = M.Clamp01((ball.Y - Pos[arm].Y) * 3) * (1 - snatch);
                 if (grip == 0) n = M.Norm(n - up * high * 0.9f - face * high * 0.5f, up);
                 Vector3 on = ball + n * (Court.BallR + 0.025f * Scale);
                 at = Vector3.Lerp(at, on, hold);
                 Vector3 want = M.Norm(at - Pos[arm], face) * 0.6f + face * 0.4f + up * (high * 1.2f);
                 // A shooter's wrist is cocked back under the ball, and the other hand stands up beside it.
-                if (snatch) want = M.Norm(ball - Pos[arm], face);
+                want = Vector3.Lerp(want, M.Norm(ball - Pos[arm], face), snatch);
                 if (grip != 0) want = up - face * (shooter ? 0.5f * high : -0.3f);
                 // After the push the wrist drops and the fingers follow the ball down.
-                if (grip == 0 && !snatch) want -= up * (1 - hold) * 0.5f * (1 - high);
+                if (grip == 0) want -= up * (1 - hold) * 0.5f * (1 - high) * (1 - snatch);
                 Vector3 lay = M.Norm(want + n * Vector3.Dot(want, -n) * hold, face);
                 fingers = M.Norm(Vector3.Lerp(fingers, lay, ready), lay);
                 normal = M.Norm(Vector3.Lerp(normal, -n, ready), -n);

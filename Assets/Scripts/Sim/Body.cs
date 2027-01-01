@@ -94,8 +94,8 @@ namespace DH.Sim
             return MathF.Max(M.Smooth((Vector3.Dot(d / MathF.Max(l, 1e-3f), p.Forward) + 0.7f) * 1.6f), 1 - M.Smooth((l - 0.15f) / 0.25f));
         }
 
-        /// <summary>What Rig.Solve needs to know about the hands: Grip, or Snatch while going after a loose ball.</summary>
-        public static float Hold(Player p) => p.Grab > 0.1f && (p.Act == Act.Free || p.Act == Act.Jump) && !Following(p) ? Snatch : Grip(p);
+        /// <summary>What Rig.Solve needs to know about the hands: Grip, or while going after a loose ball, Snatch plus how far into it they are from 0 to 1.</summary>
+        public static float Hold(Player p) => p.Grab > 0 && (p.Act == Act.Free || p.Act == Act.Jump) && !Following(p) ? Snatch + M.Smooth(p.Grab * 1.4f) : Grip(p);
         public const float Snatch = 4;
 
         /// <summary>The middle of the shoulders while going after a ball.</summary>
@@ -364,16 +364,21 @@ namespace DH.Sim
                 else if (p.Act == Act.Cheer) t = o[sh] + up * arm * (0.8f + 0.12f * MathF.Sin(time * 9 + s + p.Id)) + right * s * 0.3f;
                 else if (p.BoxOut) t = o[sh] + right * s * arm * 0.62f - fwd * 0.3f - up * arm * 0.3f;
                 else if (p.Stance) t = o[sh] + right * s * arm * 0.72f + fwd * 0.28f - up * arm * 0.28f;
-                if (!has && p.Grab > 0)
+                if (p.Grab > 0 && !shot)
                 {
-                    // Both hands when it is close or overhead, otherwise the near one at full stretch and the other out for balance.
-                    After(p, out _, out _, out Vector3 dir, out float low, out float far);
-                    bool near = s == p.GrabSide || far < 0.55f;
+                    // Hands come up in front first, elbows bent, and only stretch out once the ball is about to be in reach.
+                    // Both go for a close ball. The further out it is, the more the second hand stays in front of the chest.
+                    After(p, out _, out _, out _, out _, out float far);
+                    // Aimed slightly ahead of a moving ball, since hands take a moment to get there.
+                    Vector3 aim = has ? ball.Pos : ball.Pos + (ball.Vel - M.Flat(p.Vel)) * 0.05f, off = aim - o[sh], line = M.Norm(off, fwd);
+                    float near = has ? 0 : MathF.Min(off.Length(), (off + (ball.Vel - M.Flat(p.Vel)) * 0.1f).Length());
+                    float arrive = 1 - M.Smooth((near - arm - 0.1f) / 0.55f), wide = M.Smooth((far - 0.3f) / 0.5f), share = s == p.GrabSide ? 1 : 1 - wide;
+                    Vector3 set = o[sh] + M.Norm(line + fwd * 0.6f, fwd) * arm * 0.52f - up * arm * 0.12f - right * s * 0.04f;
                     // Beside the ball rather than straight behind it, so the wrist stays in line with the arm.
-                    Vector3 line = M.Norm(ball.Pos - o[sh], fwd), round = far < 0.55f ? right * s : right * s * 0.7f + up * 0.7f;
+                    Vector3 round = right * s * (1 - 0.3f * wide) + up * 0.7f * wide;
                     round = M.Norm(round - line * Vector3.Dot(round, line), up);
-                    Vector3 to = near ? ball.Pos + Vector3.Normalize(round - line * 0.45f) * (Court.BallR + 0.025f) : o[sh] - dir * arm * 0.35f + right * s * arm * 0.5f - up * arm * 0.15f;
-                    t = Vector3.Lerp(t, to, M.Smooth(p.Grab * 1.4f) * Facing(p));
+                    Vector3 to = Vector3.Lerp(set, aim + Vector3.Normalize(round - line * 0.45f) * (Court.BallR + 0.025f), arrive * share);
+                    t = Vector3.Lerp(t, to, M.Smooth(p.Grab * 1.4f) * (has ? 1 : Facing(p)));
                 }
                 o[ha] = t;
                 Vector3 hint = -up * 0.7f - fwd * 0.5f + right * s * 0.25f;
@@ -422,27 +427,46 @@ namespace DH.Sim
         bool turned;
         readonly Vector3[] hands = new Vector3[2];
 
-        /// <summary>Hands travel to and from a jump shot instead of jumping there. hands is where each was last tick, from the shoulder and as the player faces.</summary>
-        void Ease(Player p)
+        readonly Vector3[] drift = new Vector3[2];
+        float loose;
+
+        /// <summary>
+        /// Hands travel to and from a jump shot or a loose ball instead of jumping there. hands is where each was last tick, from the
+        /// shoulder and as the player faces, and drift is how fast it was going. Going after a ball they speed up and slow down like a
+        /// weight on a spring, so an arm never snaps straight or changes its mind in one frame.
+        /// </summary>
+        void Ease(Player p, float dt)
         {
-            // Quicker when snatching at a loose ball.
-            float most = p.Grab > 0 ? 0.16f : 0.095f;
-            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || p.Grab > 0);
+            const float most = 0.095f;
+            loose = p.Grab > 0 ? 1 : MathF.Max(0, loose - dt * 4);
+            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
             Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
             for (int s = 0; s < 2; s++)
             {
-                Vector3 sh = target[J.ShL + s], at = Vector3.Transform(target[J.HaL + s] - sh, back), d = at - hands[s];
-                if (shot && d.Length() > most)
+                Vector3 sh = target[J.ShL + s], at = Vector3.Transform(target[J.HaL + s] - sh, back), d = at - hands[s], was = hands[s];
+                bool held = shot && d.Length() > most;
+                if (shot && spring)
                 {
-                    at = hands[s] + d / d.Length() * most;
+                    // Critically damped: quick, with no wobble. Stiffer as it eases out, so it hands back to the normal pose.
+                    float w = M.Lerp(60, Pull, loose), e = MathF.Exp(-w * dt);
+                    Vector3 off = was - at, k = (drift[s] + off * w) * dt;
+                    at += (off + k) * e;
+                    drift[s] = (drift[s] - k * w) * e;
+                    held = true;
+                }
+                else if (held) at = was + d / d.Length() * most;
+                if (held)
+                {
                     Vector3 end = sh + Vector3.Transform(at, q), mid = (sh + target[J.HaL + s]) * 0.5f;
                     target[J.ElL + s] = Body.Bend(sh, ref end, p.Arm * 0.48f, p.Arm * 0.52f, target[J.ElL + s] - mid);
                     target[J.HaL + s] = end;
                     at = Vector3.Transform(end - sh, back);
                 }
+                if (!spring) drift[s] = started ? (at - was) / dt : Vector3.Zero;
                 hands[s] = at;
             }
         }
+        const float Pull = 42;
 
         /// <summary>Pass GameSim.Turned, so the body comes along when the simulation swaps ends.</summary>
         public void Step(Player p, Ball ball, float time, float dt, bool turn = false)
@@ -453,7 +477,7 @@ namespace DH.Sim
                 for (int i = 0; i < J.Count; i++) { Pos[i] = Court.Turn(Pos[i]); prev[i] = Court.Turn(prev[i]); }
             }
             Body.Solve(p, ball, time, target);
-            Ease(p);
+            Ease(p, dt);
             if (!started)
             {
                 started = true;

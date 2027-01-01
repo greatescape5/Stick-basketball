@@ -489,11 +489,18 @@ namespace DH.Sim
             if (Phase == Phase.Live && CanCatch(p) && (p.Act == Act.Free || p.Act == Act.Jump && !p.Released)
                 && (Ball.State == BallState.Loose || Ball.State == BallState.Shot && OffRim && Ball.Vel.Y < 0))
             {
-                // Starts a moment early, so the hands meet the ball instead of chasing it.
-                for (float t = 0; t < 0.42f && !go; t += 0.1f)
+                // Starts a moment early, so the hands meet the ball instead of chasing it, but only for one that will come within reach.
+                // Going up for a ball that then goes by is what makes arms flap.
+                Vector3 run = M.Flat(p.Vel);
+                float tall = p.Build.Height * 0.8f, room = p.Arm + (p.BoxOut ? 0 : p.Grab > 0 ? 0.35f : 0.2f);
+                for (float t = 0; t < 0.52f && !go; t += 0.1f)
                 {
-                    Vector3 at = Ball.Pos + Ball.Vel * t - new Vector3(0, 0.5f * M.G * t * t, 0), d = at - p.Pos - M.Flat(p.Vel) * t;
-                    go = M.Flat(d).Length() < (p.BoxOut ? 0.8f : 1.35f) && d.Y < p.StandReach + 0.15f;
+                    Vector3 at = Ball.Pos + Ball.Vel * t - new Vector3(0, 0.5f * M.G * t * t, 0), d = at - p.Pos - run * t;
+                    at.Y = MathF.Max(at.Y, Court.BallR); d.Y = at.Y - p.Pos.Y;
+                    // Bending brings the shoulders down and out to a low ball.
+                    float up = d.Y - M.Clamp(d.Y + p.Build.Height * 0.25f, p.Build.Height * 0.45f, tall), flat = M.Flat(d).Length();
+                    float past = MathF.Max(0, flat - 0.4f * M.Clamp01((0.62f - d.Y / p.Build.Height) * 2));
+                    go = flat < 1.2f && past * past + up * up < room * room;
                 }
             }
             if (go)
@@ -537,7 +544,7 @@ namespace DH.Sim
             foreach (Player p in Players)
             {
                 // The hands have to be out, and the ball within an arm's length of wherever the shoulders have leaned to.
-                if (!CanCatch(p) || p.Grab < 0.72f || Body.Facing(p) < 0.6f) continue;
+                if (!CanCatch(p) || p.Grab < 0.9f || Body.Facing(p) < 0.6f) continue;
                 float d = (Ball.Pos - Body.Shoulders(p)).Length() - p.Arm;
                 // A little give for someone stooping to a ball on the floor, and more the longer it lies there, so it never stays stuck at their feet.
                 float give = p.Act == Act.Jump && Human[p.Id].HasValue ? 0.06f : Ball.Pos.Y < 0.5f ? 0.05f + M.Clamp((Ball.Age - 2.5f) * 0.2f, 0, 0.6f) : 0;

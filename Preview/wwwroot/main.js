@@ -185,12 +185,13 @@ function court() {
   // Scoreboard on the fence
   boardCanvas = document.createElement('canvas'); boardCanvas.width = 512; boardCanvas.height = 192;
   boardTex = new T.CanvasTexture(boardCanvas); boardTex.encoding = T.sRGBEncoding;
-  put(box(3.3, 1.3, 0.2), steel, 4.9, 4.9, -3.05);
-  const face = new T.Mesh(new T.PlaneGeometry(3.1, 1.12), new T.MeshBasicMaterial({ map: boardTex })); face.position.set(4.9, 4.9, 2.94 ); face.rotation.y = Math.PI; scene.add(face);
+  const sign = [put(box(3.3, 1.3, 0.2), steel, 4.9, 4.9, -3.05)];
+  const face = new T.Mesh(new T.PlaneGeometry(3.1, 1.12), new T.MeshBasicMaterial({ map: boardTex })); face.position.set(4.9, 4.9, 2.94 ); face.rotation.y = Math.PI; scene.add(face); sign.push(face);
 
   // The other half, shown only for full-court games: this end turned half way round, and the left side carried on.
   far = new T.Group(); far.rotation.y = Math.PI; far.position.z = -LEN;
   for (const o of [...hoopEnd, ...back]) { const c = o.clone(); far.add(c); if (o === net) farNet = c; }
+  end0 = [...hoopEnd.slice(2), ...back, ...sign]; end1 = far.children.slice(2);
   const from = scene.children.length;
   wall(14.45, -8.4, 20.625, Math.PI / 2, 0.5); wall(14.45, 8.4, 20.625, Math.PI / 2, 0.035); put(box(0.06, 0.06, 14.45), steel, -8.4, 4, 20.625);
   for (let z = 17.5; z < 28; z += 4.1) put(post, steel, -8.4, 2, z);
@@ -201,6 +202,9 @@ function court() {
   scene.add(far, side); showCourt(false);
 }
 const LEN = 24.85;
+// Takes away whatever stands between a camera at this depth and the play: the half-court fence, or the basket at the near end of a full court.
+function clearView(z) { front.visible = !full && z < 13.4; for (const o of end0) o.visible = !full || z > 1; for (const o of end1) o.visible = z < LEN - 1; }
+let end0, end1;
 function showCourt(on) { far.visible = side.visible = on; front.visible = !on; }
 let net, farNet, sun, far, side, front, kickFar = false, netKick = 0, boardCanvas, boardTex;
 
@@ -314,7 +318,7 @@ addEventListener('keydown', e => {
   if (!playing) return;
   usingPad = false;
   if (Object.values(set.keys).includes(e.code)) e.preventDefault();
-  if (!e.repeat && e.code === set.keys.camera) camMode = 1 - camMode;
+  if (!e.repeat && e.code === set.keys.camera) camMode = (camMode + 1) % 3;
   if (!e.repeat && (e.code === set.keys.pause || e.code === 'Escape')) pause();
   keys.add(e.code);
 });
@@ -339,7 +343,7 @@ function read() {
     const free = i => !Object.values(set.pad).includes(i) && pad.buttons[i]?.pressed;   // the D-pad doubles as the right stick
     if (free(12) || free(13)) { sx = 0; sy = free(12) ? 1 : -1; usingPad = true; }
     const p = BITS.reduce((n, id, i) => n | B(id) << i, 0); if (p) usingPad = true; bits |= p; if (B('box')) boxHeld = true;
-    if (B('camera') && !padWas.c) camMode = 1 - camMode; if (B('pause') && !padWas.p) pause(); padWas = { c: B('camera'), p: B('pause') };
+    if (B('camera') && !padWas.c) camMode = (camMode + 1) % 3; if (B('pause') && !padWas.p) pause(); padWas = { c: B('camera'), p: B('pause') };
   }
   const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; }
   // The camera's view of up and right, back in game space.
@@ -348,7 +352,7 @@ function read() {
 }
 
 // ------------------------------------------------------------------ loop
-let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, last = 0, acc = 0, state = null, prevState = null, demo = true, practice = false, full = false, score = '', lesson = null, lessonIs = '', lessons = [], fresh = false;
+let game, playing = false, paused = false, figs = [], roster = [], camMode = 0, swing = -1, last = 0, acc = 0, state = null, prevState = null, demo = true, practice = false, full = false, score = '', lesson = null, lessonIs = '', lessons = [], fresh = false;
 const look = new T.Vector3(0, 1.2, -4.5);
 court(); drawBoard(0, 0); cam.position.set(12, 6, -13);
 
@@ -365,7 +369,7 @@ function start(person, alone = false, teach = false) {
   for (const t of [0, 1]) $('n' + t).textContent = full ? ['Home', 'Away'][t] : roster.filter(p => p.team === t).map(p => p.name).join(' + ');
   $('bug').classList.toggle('alone', alone); $('pmenu').hidden = true;
   $('hud').classList.toggle('teach', teach); $('lesson').hidden = !teach;
-  $('hud').hidden = demo; $('menu').hidden = person || inSettings; $('over').hidden = true; playing = person; paused = false; camMode = 0;
+  $('hud').hidden = demo; $('menu').hidden = person || inSettings; $('over').hidden = true; playing = person; paused = false; camMode = 0; swing = -1;
   if (!inSettings) document.activeElement?.blur?.();
 }
 function pause() { if (tape) return; paused = !paused; $('pmenu').hidden = !paused; $('skip').hidden = !lesson; $('replay').hidden = !!lesson; say($('call'), paused ? 'PAUSED' : 'PLAY', paused ? 6e5 : 500); }
@@ -496,6 +500,16 @@ function hud(q, w, h) {
   } else el.style.display = 'none';
   if (state[9] < 0.03) say($('say'), game.Feedback(), 1200);
 }
+// Behind the play, looking straight at the basket being attacked. When a full-court game changes ends, the camera
+// swings round the open side instead of cutting through the players.
+function baseline(x, z) {
+  // Where there is no room left to back off, it rises and looks down instead.
+  const lift = z => Math.max(0, Math.min(1, full ? (z - 21) / 3.5 : (z - 9) / 4));
+  const near = (x, z) => { const tz = z < 9 ? z * 0.45 : z - 4.95 + (full ? 2.2 * lift(z) : 0); return [x * 0.55, tz, x * -0.2, Math.max(13.5, Math.min(full ? LEN + 4.5 : 19.5, z + 7.5)) - tz]; };
+  const p = near(x, z), q = near(-x, LEN - z), k = swing * swing * (3 - 2 * swing), mix = (u, v) => u + (v - u) * k;
+  const tx = mix(p[0], -q[0]), tz = mix(p[1], LEN - q[1]), ox = mix(p[2], q[2]), oz = mix(p[3], q[3]), c = Math.cos(k * Math.PI), s = Math.sin(k * Math.PI), edge = mix(lift(z), lift(LEN - z));
+  b.set(tx, 1.4 - 0.5 * edge, -tz); a.set(tx + ox * c + oz * s, 5.2 + 0.6 * edge, -(tz + oz * c - ox * s));
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const w = innerWidth, h = innerHeight, dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -511,18 +525,22 @@ function frame(now) {
   const lit = full ? Math.max(3, Math.min(LEN - 3, q[2])) : 5; sun.position.set(9, 16, -9 - lit); sun.target.position.set(0, 0, -lit);
 
   const k = HEAD + PER * (demo ? 0 : q[10]), px = q[k + 6], pz = q[k + 8], bx = q[0], bz = q[2];
-  if (camMode === 0 && full) { const z = Math.max(2.5, Math.min(LEN - 2.5, bz)); a.set(13.2, 6.4, -z); b.set(-0.6 + bx * 0.25, 1, -z); }
-  else if (camMode === 0) { a.set(9.4 + bx * 0.12, 4.7, -(10.4 + bz * 0.16)); b.set(bx * 0.5 - 0.2, 1.35, -(1.5 + bz * 0.42)); }
+  swing = swing < 0 ? state[11] ? 1 : 0 : Math.max(0, Math.min(1, swing + (state[11] ? dt : -dt) / 0.9));
+  if (camMode === 0) baseline(bx, bz);
+  else if (camMode === 2 && full) { const z = Math.max(2.5, Math.min(LEN - 2.5, bz)); a.set(13.2, 6.4, -z); b.set(-0.6 + bx * 0.25, 1, -z); }
+  else if (camMode === 2) { a.set(9.4 + bx * 0.12, 4.7, -(10.4 + bz * 0.16)); b.set(bx * 0.5 - 0.2, 1.35, -(1.5 + bz * 0.42)); }
   else {
     // Behind the player, looking at the basket the offense is attacking.
     const f = state[11] ? -1 : 1, end = v => state[11] ? LEN - v : v, x = px * f, z = end(pz), l = Math.hypot(x, z) || 1, uz = Math.max(0.25, z / l), keep = 1 - 0.65 * Math.min(1, 9 / l);
     a.set((x + x / l * 5.2) * f, 3.1, -end(z + uz * 5.2)); b.set(x * keep * f, 1.7, -end(z * keep));
   }
   a.sub(b); a.x *= set.zoom; a.z *= set.zoom; a.y *= set.high * set.zoom; a.add(b);
+  if (camMode === 0) a.z = -Math.max(full ? -4.5 : 0, Math.min(full ? LEN + 4.5 : 19.5, -a.z));
   if (tape) tapeCam(q, dt);
   if (lockOn) lockCam(now, dt);
-  const s = tape ? 1 - Math.exp(-dt * 12) : lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode ? 5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
+  const s = tape ? 1 - Math.exp(-dt * 12) : lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode === 1 ? 5 : camMode === 0 && swing > 0 && swing < 1 ? 7 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
   cam.lookAt(look); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cam.position.y += Math.sin(now / 17) * 0.05 * shake;
+  clearView(camMode === 0 && !tape && !lockOn ? -cam.position.z : full ? LEN / 2 : 0);
   cam.updateMatrixWorld();
   if (!tape) hud(q, w, h); renderer.render(scene, cam);
 }

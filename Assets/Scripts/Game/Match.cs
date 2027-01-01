@@ -28,7 +28,10 @@ namespace DH.Game
         Transform ball, players;
         Vector3 ballWas, ballNow, look = new Vector3(0, 1.2f, 4.5f);
         Screen_ screen = Screen_.Menu;
-        bool demo = true, behind;
+        bool demo = true;
+        /// <summary>0 faces the baseline, 1 follows the player and 2 watches from the corner, or the sideline in full-court games.</summary>
+        int view;
+        float swing;
         float acc, shake, overAt = -1, callAt = -9, rumbleUntil;
         string call = "";
         int size = 2, minutes = 5, mate = (int)Archetype.StretchBig, mate2 = (int)Archetype.Lockdown, level = (int)Difficulty.Pro;
@@ -74,7 +77,7 @@ namespace DH.Game
             if (alone) c.Away = new Build[0];
             tutorial = null;
             Load(new GameSim(c));
-            behind = false;
+            view = 0;
             // The demo behind the menus restarts by itself, which must not close what is open.
             if (person) Show(Screen_.Playing);
             else if (screen != Screen_.Settings && screen != Screen_.Menu && screen != Screen_.Welcome) Show(Screen_.Menu);
@@ -96,13 +99,15 @@ namespace DH.Game
             ballWas = ballNow = Kit.U(g.World(g.Ball.Pos));
             court.Score(0, 0);
             acc = 0; overAt = -1; callAt = -9;
+            swing = g.Turned ? 1 : 0;
         }
 
         // ------------------------------------------------------------ tutorial
 
         void StartTutorial()
         {
-            demo = behind = false;
+            demo = false;
+            view = 0;
             award = null;
             tutorial = new Tutorial(roster.Slots[roster.Main].ToBuild());
             Load(tutorial.Game);
@@ -133,7 +138,7 @@ namespace DH.Game
             if (screen == Screen_.Playing)
             {
                 if (Controls.PausePressed) Show(Screen_.Paused);
-                if (Controls.CameraPressed) behind = !behind;
+                if (Controls.CameraPressed) view = (view + 1) % 3;
             }
             else MenuUpdate();
 
@@ -197,17 +202,18 @@ namespace DH.Game
             bool replay = screen == Screen_.Replay;
             if (locker) LockerView(out at, out to);
             else if (replay) ReplayView(out at, out to);
-            else if (!behind && g.Config.Full)
+            else if (view == 2 && g.Config.Full)
             {
                 float z = Mathf.Clamp(b.z, 2.5f, Court.Length - 2.5f);
                 at = new Vector3(13.2f, 6.4f, z);
                 to = new Vector3(-0.6f + b.x * 0.25f, 1, z);
             }
-            else if (!behind)
+            else if (view == 2)
             {
                 at = new Vector3(9.4f + b.x * 0.12f, 4.7f, 10.4f + b.z * 0.16f);
                 to = new Vector3(b.x * 0.5f - 0.2f, 1.35f, 1.5f + b.z * 0.42f);
             }
+            else if (view == 0) Baseline(b, dt, out at, out to);
             else
             {
                 // Behind the player, looking at the basket the offense is attacking.
@@ -222,13 +228,40 @@ namespace DH.Game
             {
                 Vector3 off = at - to;
                 at = to + new Vector3(off.x, off.y * high, off.z) * zoom;
+                // Zoomed out, it still stays in front of the trees.
+                if (view == 0) at.z = Mathf.Clamp(at.z, g.Config.Full ? -4.5f : 0, g.Config.Full ? Court.Length + 4.5f : 19.5f);
             }
-            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : behind ? 5 : 2.6f));
+            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : view == 1 ? 5 : view == 0 && swing > 0 && swing < 1 ? 7 : 2.6f));
             shake *= Mathf.Exp(-dt * 7);
             cam.transform.position = Vector3.Lerp(cam.transform.position, at, s);
             look = Vector3.Lerp(look, to, s);
             cam.transform.LookAt(look + Vector3.up * (Mathf.Sin(Time.time * 58) * 0.06f * shake));
             cam.fieldOfView = 46;
+            if (view == 0 && !locker && !replay) court.Clear(cam.transform.position.z); else court.ShowAll();
+        }
+
+        /// <summary>
+        /// Behind the play, looking straight at the basket being attacked. When a full-court game changes ends,
+        /// the camera swings round the open side instead of cutting through the players.
+        /// </summary>
+        void Baseline(Vector3 b, float dt, out Vector3 at, out Vector3 to)
+        {
+            swing = Mathf.MoveTowards(swing, g.Turned ? 1 : 0, dt / 0.9f);
+            float round = Mathf.SmoothStep(0, 1, swing);
+            Vector3 far = Kit.U(Court.Turn(Kit.S(b)));
+            Vector3 to0 = BaselineAim(b, out Vector3 off0), to1 = BaselineAim(far, out Vector3 off1);
+            to = Vector3.Lerp(to0, Kit.U(Court.Turn(Kit.S(to1))), round);
+            at = to + Quaternion.Euler(0, 180 * round, 0) * Vector3.Lerp(off0, off1, round);
+        }
+
+        Vector3 BaselineAim(Vector3 b, out Vector3 off)
+        {
+            // Where there is no room left to back off, it rises and looks down instead.
+            bool full = g.Config.Full;
+            float edge = full ? Mathf.Clamp01((b.z - 21) / 3.5f) : Mathf.Clamp01((b.z - 9) / 4);
+            Vector3 to = new Vector3(b.x * 0.55f, 1.4f - 0.5f * edge, b.z < 9 ? b.z * 0.45f : b.z - 4.95f + (full ? 2.2f * edge : 0));
+            off = new Vector3(b.x * 0.35f, 5.2f + 0.6f * edge, Mathf.Clamp(b.z + 7.5f, 13.5f, full ? Court.Length + 4.5f : 19.5f)) - to;
+            return to;
         }
 
         // ------------------------------------------------------------ HUD
