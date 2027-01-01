@@ -520,7 +520,8 @@ namespace DH.Game
             p.Top = Row("Top", 288, PlayerSpec.Cloth, p.Top);
             p.Shorts = Row("Shorts", 456, PlayerSpec.Cloth, p.Shorts);
             p.Shoes = Row("Shoes", 624, PlayerSpec.Cloth, p.Shoes);
-            if (ui.Button(new Rect(x, 796, 540, 60), p.Headband ? "Take off headband" : "Wear headband")) { p.Headband = !p.Headband; unsaved = true; }
+            if (ui.Button(new Rect(x, 796, 540, 60), p.Lefty ? "Shoots left-handed" : "Shoots right-handed")) { p.Lefty = !p.Lefty; unsaved = true; }
+            if (ui.Button(new Rect(x, 868, 540, 60), p.Headband ? "Take off headband" : "Wear headband")) { p.Headband = !p.Headband; unsaved = true; }
         }
     }
 }

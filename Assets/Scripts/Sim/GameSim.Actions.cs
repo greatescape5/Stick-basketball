@@ -136,6 +136,7 @@ namespace DH.Sim
             p.Set(Act.Gather, 99);
             p.Released = false;
             p.StickShot = false;
+            p.Hand = p.ShotHand;
             p.MeterDur = M.Lerp(0.68f, 0.56f, ShotRating(p) / 99f);
             p.FakeSpeed = p.Speed;
             p.GreenHalf = GreenWindow(p, Contest(p));
@@ -359,7 +360,7 @@ namespace DH.Sim
             p.From = M.Flat(p.Pos);
             p.To = Approach(p) * 0.5f;
             p.JumpH = MathF.Max(0.25f, Court.RimY + 0.1f - p.StandReach);
-            p.Hand = 1;
+            p.Hand = p.ShotHand;
             p.Stamina = MathF.Max(0, p.Stamina - 0.1f);
         }
 

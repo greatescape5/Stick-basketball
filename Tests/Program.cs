@@ -70,7 +70,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
                 Player p = g.Players[i];
                 Rig r = rigs[i];
                 dolls[i].Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned);
-                r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos);
+                r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
                 float palm = 9;
                 for (int b = 0; b < B.Driven; b++) whole &= (r.Pos[b] - r.Pos[B.Hips]).Length() < 1.7f && MathF.Abs(r.Turn[b].Length() - 1) < 0.01f;
                 for (int s = 0; s < 2; s++)
@@ -125,7 +125,41 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     var (slipFree, pumpFree, twistFree) = Run(6.5f, false);
     Check("planted feet do not slide", slipBall < 0.25f && slipFree < 0.25f, $"{100 * slipBall:0}% and {100 * slipFree:0}% of running speed");
     Check("the free arm pumps and the shoulders turn, with and without the ball", pumpBall > 0.35f && pumpFree > 0.45f && twistBall > 0.08f && twistFree > twistBall, $"hand travels {pumpBall:0.00} m and {pumpFree:0.00} m, shoulders {twistBall:0.00} m and {twistFree:0.00} m");
+
+    // The jump shot: pocket, set point, extension and follow-through, the same for either hand
+    foreach (bool lefty in new[] { false, true })
+    {
+        var g = new GameSim(new GameConfig { Seed = 3 });
+        g.Human[0] = default(PlayerInput);
+        var p = g.Players[0];
+        p.Build.Lefty = lefty;
+        for (int i = 0; i < 6000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0 && !g.NeedsClear && p.CanAct); i++) g.Tick();
+        var pose = new Vector3[J.Count];
+        var rig = new Rig(rest, 1.98f, p.Build);
+        int hand = lefty ? -1 : 1, sh = lefty ? J.ShL : J.ShR, arm = lefty ? B.ArmL : B.ArmR;
+        float Elbow() => MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(rig.Pos[arm] - rig.Pos[arm + 2]), Vector3.Normalize(rig.Pos[arm + 4] - rig.Pos[arm + 2])), -1, 1)) * 180 / MathF.PI;
+        float side = 0, pocket = 0, set = 0, bent = 0, knee = 180, straight = 0, after = 0;
+        for (int i = 0; i < 90; i++)
+        {
+            g.Players[2].Pos = new Vector3(7, 0, 0); g.Players[3].Pos = new Vector3(-7, 0, 0);
+            g.Human[0] = new PlayerInput { Shoot = i == 3 || p.Act == Act.Gather && p.Meter > 0 && p.Meter < 0.97f };
+            g.Tick();
+            Body.Solve(p, g.Ball, g.Time, pose);
+            rig.Solve(pose, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
+            float H = p.Build.Height, m = p.Meter;
+            if (m > 0.18f && m < 0.26f) { side = Vector3.Dot(g.Ball.Pos - p.Pos, p.RightDir) * hand; pocket = g.Ball.Pos.Y / H; }
+            if (m > 0 && m < 0.5f) knee = MathF.Min(knee, MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(pose[J.HipR] - pose[J.KnR]), Vector3.Normalize(pose[J.FtR] - pose[J.KnR])), -1, 1)) * 180 / MathF.PI);
+            if (m > 0.66f && m < 0.76f) { set = (g.Ball.Pos.Y - p.Pos.Y) / H; bent = Elbow(); }
+            if (m > 0.9f) straight = Elbow();
+            if (g.Ball.State == BallState.Shot && p.FollowThrough > 0.3f) after = MathF.Max(after, (pose[sh + 4].Y - pose[sh].Y) / p.Arm);
+        }
+        Check((lefty ? "left" : "right") + "-handed jump shot goes pocket, set point, extension, follow-through",
+            side > 0.12f && pocket < 0.62f && knee > 85 && knee < 125 && set > 1.02f && bent > 50 && bent < 110 && straight > 145 && after > 0.75f,
+            $"pocket {side:0.00} m out at {pocket:0.00} of height, knees {knee:0}, set {set:0.00} of height with elbow {bent:0}, release {straight:0}, arm up {after:0.00}");
+    }
 }
+
+Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = true, Headband = true, HeightCm = 190, WeightKg = 90, WingspanCm = 195 }.Encode()) is { Lefty: true, Headband: true });
 
 // --- a person's shot: release on the green, and tap for a pump fake
 {

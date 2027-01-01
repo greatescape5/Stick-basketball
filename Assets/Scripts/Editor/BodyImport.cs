@@ -11,13 +11,16 @@ namespace DH.EditorTools
         const string Bodies = "Assets/Art/Characters/Base/", CourtArt = "Assets/Resources/Court/";
 
         /// <summary>Raise this to make Unity import everything again with new settings.</summary>
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 3;
 
         void OnPreprocessModel()
         {
             bool court = assetPath.StartsWith(CourtArt);
-            if (!court && !assetPath.StartsWith(Bodies) || !assetImporter.importSettingsMissing) return;
+            if (!court && !assetPath.StartsWith(Bodies)) return;
             ModelImporter m = (ModelImporter)assetImporter;
+            // Always set. Worked-out normals for the face and build shapes split at tight folds, which leaves bright edges around the eyes, nose and mouth.
+            if (!court) m.importBlendShapeNormals = ModelImporterNormals.None;
+            if (!assetImporter.importSettingsMissing) return;
             m.importAnimation = false;
             if (court || assetPath.Contains("DH_Extras_")) { m.animationType = ModelImporterAnimationType.None; return; }
             m.animationType = ModelImporterAnimationType.Human;

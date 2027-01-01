@@ -32,7 +32,7 @@ namespace DH.Sim
         public BodyType Body;
         public int HeightCm, WeightKg, WingspanCm, Shoulders = 50;
         public int Skin = 5, Top, Shorts = 1, Shoes;
-        public bool Headband;
+        public bool Headband, Lefty;
         public readonly int[] Points = new int[Attributes];
 
         /// <summary>Experience, badge counts and win-loss records. See Progress.cs.</summary>
@@ -61,7 +61,7 @@ namespace DH.Sim
         public PlayerSpec Rebuild(Archetype a, BodyType body)
         {
             PlayerSpec s = New(a, body);
-            s.Name = Name; s.Skin = Skin; s.Top = Top; s.Shorts = Shorts; s.Shoes = Shoes; s.Headband = Headband; s.Progress = Progress;
+            s.Name = Name; s.Skin = Skin; s.Top = Top; s.Shorts = Shorts; s.Shoes = Shoes; s.Headband = Headband; s.Lefty = Lefty; s.Progress = Progress;
             s.AutoSpend();
             s.Fix();
             return s;
@@ -167,7 +167,7 @@ namespace DH.Sim
             return new Build
             {
                 Name = Name, Archetype = Archetype, Height = HeightCm / 100f, Weight = WeightKg, Wingspan = WingspanCm / 100f, Shoulders = Shoulders,
-                Skin = Skins[Skin], Top = Cloth[Top], Shorts = Cloth[Shorts], Shoes = Cloth[Shoes], Headband = Headband, Female = Body == BodyType.Female,
+                Skin = Skins[Skin], Top = Cloth[Top], Shorts = Cloth[Shorts], Shoes = Cloth[Shoes], Headband = Headband, Lefty = Lefty, Female = Body == BodyType.Female,
                 R = new Ratings
                 {
                     Layup = r[0], Dunk = r[1], Mid = r[2], Three = r[3], Handles = r[4], Passing = r[5], Perimeter = r[6], Interior = r[7],
@@ -178,7 +178,7 @@ namespace DH.Sim
 
         // ---------------------------------------------------------------- saving
 
-        public string Encode() => string.Join(";", "2", Name, (int)Archetype, (int)Body, HeightCm, WeightKg, WingspanCm, Shoulders, Skin, Top, Shorts, Shoes, Headband ? 1 : 0, string.Join(",", Points), Progress.Encode());
+        public string Encode() => string.Join(";", "2", Name, (int)Archetype, (int)Body, HeightCm, WeightKg, WingspanCm, Shoulders, Skin, Top, Shorts, Shoes, (Headband ? 1 : 0) + (Lefty ? 2 : 0), string.Join(",", Points), Progress.Encode());
 
         /// <summary>Null when the text is not a saved player.</summary>
         public static PlayerSpec Decode(string s)
@@ -192,7 +192,7 @@ namespace DH.Sim
             PlayerSpec p = new PlayerSpec
             {
                 Name = f[1], Archetype = (Archetype)n[0], Body = (BodyType)n[1], HeightCm = n[2], WeightKg = n[3], WingspanCm = n[4], Shoulders = n[5],
-                Skin = n[6], Top = n[7], Shorts = n[8], Shoes = n[9], Headband = n[10] == 1
+                Skin = n[6], Top = n[7], Shorts = n[8], Shoes = n[9], Headband = (n[10] & 1) == 1, Lefty = (n[10] & 2) == 2
             };
             string[] pts = f[13].Split(',');
             for (int i = 0; i < Attributes && i < pts.Length; i++) int.TryParse(pts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out p.Points[i]);

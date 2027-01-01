@@ -10,8 +10,8 @@ namespace DH.Sim
     public sealed class Reel
     {
         public const int Keep = 600, Before = 270, After = 100, MaxClips = 6;
-        /// <summary>Numbers per frame: the ball, then facing, hot and the joints for each player.</summary>
-        public const int Head = 3, Per = 2 + J.Count * 3;
+        /// <summary>Numbers per frame: the ball, then facing, hot, the shooting grip and the joints for each player.</summary>
+        public const int Head = 3, Per = 3 + J.Count * 3;
 
         public sealed class Clip
         {
@@ -44,7 +44,8 @@ namespace DH.Sim
                 int k = Head + Per * i;
                 f[k] = g.WorldFacing(g.Players[i]);
                 f[k + 1] = g.Players[i].Hot ? 1 : 0;
-                for (int j = 0; j < J.Count; j++) Put(f, k + 2 + j * 3, g.World(dolls[i].Pos[j]));
+                f[k + 2] = Body.Grip(g.Players[i]);
+                for (int j = 0; j < J.Count; j++) Put(f, k + 3 + j * 3, g.World(dolls[i].Pos[j]));
             }
             film.Enqueue(f);
             if (film.Count > Keep) film.Dequeue();

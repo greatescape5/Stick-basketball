@@ -40,6 +40,31 @@ namespace DH.Sim
         /// <summary>The share of a cycle each foot spends on the floor.</summary>
         static float Planted(float speed) => M.Lerp(0.62f, 0.36f, speed / 6.5f);
 
+        /// <summary>
+        /// Where the ball is during a jump shot. m is the meter: down into the pocket by the shooting hip, up the shooting side to the
+        /// set point above the eyes, a beat there, then out to full extension at the perfect release.
+        /// </summary>
+        static void ShotPath(Player p, float m, out float f, out float r, out float y)
+        {
+            float H = p.Build.Height, set = M.Smooth((m - 0.22f) / 0.36f), push = M.Smooth((m - 0.78f) / 0.19f);
+            r = p.Hand * M.Lerp(H * 0.1f, H * 0.035f, set);
+            // Out around the chin rather than through it.
+            f = M.Lerp(0.27f + 0.07f * MathF.Sin(set * MathF.PI), 0.44f, push);
+            y = M.Lerp(M.Lerp(H * 0.56f, H * 1.08f, set), H * 0.81f + p.Arm * 0.86f, push);
+        }
+
+        /// <summary>
+        /// How the hands hold a jump shot, for Rig.Solve. The sign is the shooting hand, 1 right and -1 left. The size is 1 with the ball
+        /// in hand and up to 2 on the follow-through, when the wrist has snapped. 0 is any other time.
+        /// </summary>
+        public static float Grip(Player p)
+        {
+            if (p.Act == Act.Gather && !p.Released || p.Act == Act.PumpFake) return p.Hand;
+            return Following(p) ? p.Hand * (1 + M.Smooth(p.FollowThrough / 0.2f)) : 0;
+        }
+
+        static bool Following(Player p) => p.FollowThrough > 0 && (p.Act == Act.Gather || p.Act == Act.Free);
+
         public static Vector3 BallPoint(Player p, bool dribbling)
         {
             float H = p.Build.Height, f = 0.3f, r = 0, y = H * 0.6f;
@@ -60,12 +85,10 @@ namespace DH.Sim
             }
             else if (p.Act == Act.Gather)
             {
-                float k = M.Smooth(p.T / p.MeterDur);
-                y = M.Lerp(H * 0.52f, p.StandReach * 0.97f, k);
-                f = M.Lerp(0.34f, 0.2f, k);
-                r = 0.1f * k;
+                ShotPath(p, p.T / p.MeterDur, out f, out r, out y);
             }
-            else if (p.Act == Act.PumpFake) { y = H * M.Lerp(0.95f, 0.65f, p.T / p.Dur); }
+            // A fake shows the ball on its way up, then brings it back to the pocket.
+            else if (p.Act == Act.PumpFake) ShotPath(p, 0.3f + 0.2f * MathF.Sin(M.Clamp01(p.T / p.Dur) * MathF.PI), out f, out r, out y);
             else if (p.Act == Act.Layup)
             {
                 float k = M.Smooth(p.T / p.Dur / 0.84f);
@@ -117,7 +140,8 @@ namespace DH.Sim
             if (p.Stance) crouch = 0.62f;
             else if (p.Post) crouch = 0.5f;
             else if (p.Act == Act.Dribble) crouch = 0.6f;
-            else if (p.Act == Act.Gather) crouch = M.Lerp(0.55f, 0, p.T / (p.MeterDur * 0.6f));
+            else if (p.Act == Act.Gather) crouch = p.Released ? 0.1f : 0.68f * M.Smooth(p.T / p.MeterDur / 0.18f + 0.3f) * (1 - M.Smooth((p.T / p.MeterDur - 0.26f) / 0.3f));
+            else if (p.Act == Act.PumpFake) crouch = 0.5f;
             else if (p.Act == Act.Jump && !p.Released) crouch = M.Lerp(0.6f, 0, p.T / 0.16f);
             else if (p.Act == Act.Steal) crouch = 0.45f;
             else if (p.Act == Act.GetUp) crouch = M.Lerp(1.1f, 0.2f, p.T / p.Dur);
@@ -143,8 +167,9 @@ namespace DH.Sim
             o[J.Head] = neck + Vector3.Normalize(up + fwd * (lean * 0.4f + 0.08f)) * H * 0.095f;
 
             // The chest twists against the hips, led by the arm opposite the front foot.
+            bool shooting = Grip(p) != 0;
             float free = has ? 0.6f : 1;
-            float twist = swing * M.Lerp(0.06f, 0.36f, run) * M.Lerp(0.3f, 1, ahead) * free, turn = swing * M.Lerp(0.05f, 0.2f, run) * ahead;
+            float twist = swing * M.Lerp(0.06f, 0.36f, run) * M.Lerp(0.3f, 1, ahead) * free + (shooting ? p.Hand * 0.2f : 0), turn = swing * M.Lerp(0.05f, 0.2f, run) * ahead;
             // The shoulder over the ball dips with each push.
             float dip = pounding && p.Act == Act.Free ? p.Hand * (0.5f - M.Clamp01(ball.Pos.Y / DribbleTop(p))) * 0.14f : 0;
             Vector3 shR = Vector3.Normalize(right + fwd * twist - up * dip), hiR = Vector3.Normalize(right - fwd * turn + up * (MathF.Sin(p.Stride * 2 * MathF.PI) * 0.05f * run * ahead));
@@ -172,7 +197,8 @@ namespace DH.Sim
                     bool lead = drive && s == -p.Hand;
                     float tuck = drive ? (lead ? 0.2f : 0.05f) : 0.03f;
                     if (p.Act == Act.Dunk && p.Dunk == DunkStyle.BetweenLegs) tuck = lead ? 0.3f : 0.02f;
-                    at = o[hip] - Vector3.UnitY * (H * (0.47f - tuck)) + fwd * (lead ? 0.28f : -0.16f) + right * s * 0.03f;
+                    if (p.Act == Act.Gather) at = o[hip] - Vector3.UnitY * (H * 0.485f) + fwd * (s == p.Hand ? 0.03f : -0.03f) + right * s * 0.05f;
+                    else at = o[hip] - Vector3.UnitY * (H * (0.47f - tuck)) + fwd * (lead ? 0.28f : -0.16f) + right * s * 0.03f;
                 }
                 else
                 {
@@ -218,11 +244,29 @@ namespace DH.Sim
                 Vector3 uArm = Vector3.Normalize(-up * MathF.Cos(lift) + fwd * MathF.Sin(lift) + right * s * (0.14f + 0.1f * run));
                 Vector3 lArm = Vector3.Normalize(-up * MathF.Cos(lift + bend) + fwd * MathF.Sin(lift + bend) + inward);
                 Vector3 loose = o[sh] + (uArm * 0.48f + lArm * 0.52f) * arm, t = loose;
-                bool strong = s == p.Hand;
+                bool strong = s == p.Hand, shot = false;
+                float grip = MathF.Abs(Grip(p));
 
-                if (has)
+                if (has && grip > 0)
                 {
-                    Vector3 grip = ball.Pos + right * s * 0.1f;
+                    // The shooting hand is behind and under the ball, and the other only steadies the side of it.
+                    shot = true;
+                    float m = p.Act == Act.Gather ? p.T / p.MeterDur : 0.3f, set = M.Smooth((m - 0.22f) / 0.36f), push = M.Smooth((m - 0.78f) / 0.19f);
+                    Vector3 from = strong
+                        ? -fwd * M.Lerp(M.Lerp(0.6f, 0.62f, set), 0.8f, push) - up * M.Lerp(M.Lerp(0.5f, 0.78f, set), 0.6f, push) + right * s * M.Lerp(0.6f, 0.05f, set)
+                        : right * s - fwd * 0.25f - up * 0.1f;
+                    t = ball.Pos + Vector3.Normalize(from) * (Court.BallR + 0.025f);
+                }
+                else if (grip > 0)
+                {
+                    // Held high with the wrist down until the arms drop.
+                    shot = true;
+                    Vector3 high = strong ? up * 0.87f + fwd * 0.49f - right * s * 0.06f : up * 0.72f + fwd * 0.42f - right * s * 0.02f;
+                    t = Vector3.Lerp(loose, o[sh] + high * arm, grip - 1);
+                }
+                else if (has)
+                {
+                    Vector3 grasp = ball.Pos + right * s * 0.1f;
                     if (IsDribbling(p, true) && p.Act != Act.Gather && p.DribblePhase > 0)
                     {
                         bool active = p.Act == Act.Dribble ? Vector3.Dot(ball.Pos - p.Pos, right) * s > 0 : strong;
@@ -242,7 +286,7 @@ namespace DH.Sim
                     }
                     else if ((p.Act == Act.Layup && p.T > p.Dur * 0.5f || p.Act == Act.Dunk && p.Dunk != DunkStyle.TwoHand && p.T > p.Dur * 0.4f) && !strong)
                         t = o[sh] + fwd * 0.3f + right * s * 0.22f - up * arm * 0.2f;
-                    else t = grip - fwd * 0.03f;
+                    else t = grasp - fwd * 0.03f;
                 }
                 else if (p.Act == Act.Dunk) t = Vector3.Lerp(t, ball.Pos, M.Clamp01(p.T / p.Dur));
                 else if (p.Act == Act.Hang) t = strong || p.Dunk == DunkStyle.TwoHand
@@ -257,7 +301,10 @@ namespace DH.Sim
                 else if (p.BoxOut) t = o[sh] + right * s * arm * 0.62f - fwd * 0.3f - up * arm * 0.3f;
                 else if (p.Stance) t = o[sh] + right * s * arm * 0.72f + fwd * 0.28f - up * arm * 0.28f;
                 o[ha] = t;
-                o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, -up * 0.7f - fwd * 0.5f + right * s * 0.25f);
+                Vector3 hint = -up * 0.7f - fwd * 0.5f + right * s * 0.25f;
+                // The shooting elbow swings from behind the pocket to under the ball, in line with the rim. The other points out.
+                if (shot) hint = Vector3.Lerp(hint, strong ? fwd - up * 0.55f + right * s * 0.1f : fwd * 0.35f - up * 0.6f + right * s * 0.8f, M.Smooth((t.Y - o[sh].Y + 0.3f) * 2));
+                o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, hint);
             }
         }
 

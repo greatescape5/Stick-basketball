@@ -18,7 +18,7 @@ namespace DH.Sim
         public float Height, Weight, Wingspan, Shoulders = 50;
         public Ratings R;
         public uint Skin, Top, Shorts, Shoes;
-        public bool Headband, Female;
+        public bool Headband, Female, Lefty;
 
         public static readonly string[] Labels =
             { "Playmaker", "Sharpshooter", "Slasher", "Hi-Flyer", "Lockdown", "Glass Cleaner", "Stretch Big", "Two-Way" };

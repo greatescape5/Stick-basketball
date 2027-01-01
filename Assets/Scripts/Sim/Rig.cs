@@ -57,8 +57,8 @@ namespace DH.Sim
         /// <summary>Which way the palm faces at rest.</summary>
         Vector3 FrontOf(int s) => Vector3.Cross(rest[B.MiddleL + s] - rest[B.HandL + s], rest[B.IndexL + s] - rest[B.PinkyL + s]) * (s == 0 ? -1 : 1);
 
-        /// <summary>ball is the centre of the ball. A hand close to it is laid on its surface.</summary>
-        public void Solve(Vector3[] j, float yaw, Vector3 ball)
+        /// <summary>ball is the centre of the ball. A hand close to it is laid on its surface. grip is from Body.Grip.</summary>
+        public void Solve(Vector3[] j, float yaw, Vector3 ball, float grip = 0)
         {
             Vector3 up = Vector3.UnitY, face = M.Dir(yaw);
             float H = tall;
@@ -79,10 +79,10 @@ namespace DH.Sim
             Child(B.Neck, B.Spine2, Quaternion.Slerp(chest, head, 0.5f));
             Child(B.Head, B.Neck, head);
 
-            for (int s = 0; s < 2; s++) { Arm(s, j, ball, chest, face); Leg(s, j, hips, yaw, H); }
+            for (int s = 0; s < 2; s++) { Arm(s, j, ball, chest, face, grip); Leg(s, j, hips, yaw, H); }
         }
 
-        void Arm(int s, Vector3[] j, Vector3 ball, Quaternion chest, Vector3 face)
+        void Arm(int s, Vector3[] j, Vector3 ball, Quaternion chest, Vector3 face, float grip)
         {
             int col = B.ShoulderL + s, arm = B.ArmL + s, fore = B.ForeL + s, hand = B.HandL + s;
             Vector3 up = Vector3.UnitY, sh = j[J.ShL + s], palm = j[J.HaL + s], el = j[J.ElL + s];
@@ -99,6 +99,7 @@ namespace DH.Sim
             float a = (rest[fore] - rest[arm]).Length() * Scale * arms, b = (rest[hand] - rest[fore]).Length() * Scale * arms;
             float palmLen = (rest[B.MiddleL + s] - rest[hand]).Length() * 0.85f * Scale;
 
+            bool shooter = grip > 0 == (s == 1);
             // How much this hand is on the ball: fully within reach of it, and still while it hovers over a dribble.
             Vector3 off = palm - ball;
             float gap = off.Length(), flat = M.Flat(off).Length();
@@ -118,18 +119,27 @@ namespace DH.Sim
                 Vector3 n = M.Norm(off, up), at = palm;
                 // High balls are carried from underneath, low ones from on top.
                 float high = M.Clamp01((ball.Y - Pos[arm].Y) * 3);
-                n = M.Norm(n - up * high * 0.9f - face * high * 0.5f, up);
+                if (grip == 0) n = M.Norm(n - up * high * 0.9f - face * high * 0.5f, up);
                 Vector3 on = ball + n * (Court.BallR + 0.025f * Scale);
                 at = Vector3.Lerp(at, on, hold);
                 Vector3 want = M.Norm(at - Pos[arm], face) * 0.6f + face * 0.4f + up * (high * 1.2f);
+                // A shooter's wrist is cocked back under the ball, and the other hand stands up beside it.
+                if (grip != 0) want = up - face * (shooter ? 0.5f * high : -0.3f);
                 // After the push the wrist drops and the fingers follow the ball down.
-                want -= up * (1 - hold) * 0.5f * (1 - high);
+                if (grip == 0) want -= up * (1 - hold) * 0.5f * (1 - high);
                 Vector3 lay = M.Norm(want + n * Vector3.Dot(want, -n) * hold, face);
                 fingers = M.Norm(Vector3.Lerp(fingers, lay, ready), lay);
                 normal = M.Norm(Vector3.Lerp(normal, -n, ready), -n);
                 palm = Vector3.Lerp(empty, at, ready);
             }
             else palm = empty;
+            // The follow-through: the shooting wrist has snapped down, and the other hand stays up with the palm in.
+            float snap = M.Clamp01(MathF.Abs(grip) - 1);
+            if (snap > 0)
+            {
+                fingers = M.Norm(Vector3.Lerp(fingers, shooter ? face * 0.85f - up * 0.5f : up + face * 0.35f, snap), face);
+                normal = M.Norm(Vector3.Lerp(normal, shooter ? -up * 0.85f - face * 0.5f : -side, snap), -up);
+            }
             Vector3 wrist = palm - fingers * palmLen;
 
             Vector3 d = wrist - Pos[arm];

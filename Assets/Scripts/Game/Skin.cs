@@ -150,11 +150,11 @@ namespace DH.Game
             return o;
         }
 
-        /// <summary>yaw is in radians.</summary>
-        public void Draw(Vector3[] at, float yaw, Vector3 ball)
+        /// <summary>yaw is in radians. grip is from Body.Grip.</summary>
+        public void Draw(Vector3[] at, float yaw, Vector3 ball, float grip = 0)
         {
             for (int i = 0; i < J.Count; i++) joints[i] = Kit.S(at[i]);
-            rig.Solve(joints, yaw, Kit.S(ball));
+            rig.Solve(joints, yaw, Kit.S(ball), grip);
             for (int i = 0; i < B.Driven; i++)
             {
                 System.Numerics.Quaternion q = rig.Turn[i];

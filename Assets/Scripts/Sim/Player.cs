@@ -68,6 +68,8 @@ namespace DH.Sim
         /// <summary>Slot of the opponent this player guards. Swapped when a person switches matchups.</summary>
         public int Guards;
 
+        /// <summary>The hand this player shoots with.</summary>
+        public int ShotHand => Build.Lefty ? -1 : 1;
         public Vector3 Forward => M.Dir(Facing);
         public Vector3 RightDir => M.Right(Facing);
         public bool Airborne => Pos.Y > 0.02f;

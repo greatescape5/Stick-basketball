@@ -25,7 +25,7 @@ namespace DH.Game
         readonly Transform[] feet = new Transform[2];
         readonly Material line;
         readonly float k;
-        float yaw, yawWas;
+        float yaw, yawWas, grip;
         bool posed;
 
         public Ragdoll Doll => doll;
@@ -92,6 +92,7 @@ namespace DH.Game
             bool first = now[J.Pelvis] == Vector3.zero;
             doll.Step(player, g.Ball, g.Time, GameSim.Dt, g.Turned);
             for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(g.World(doll.Pos[i])); if (first) was[i] = now[i]; }
+            grip = Body.Grip(player);
             yawWas = yaw;
             yaw = g.WorldFacing(player) * Mathf.Rad2Deg;
             if (first) yawWas = yaw;
@@ -110,9 +111,10 @@ namespace DH.Game
         public void Show(float[] a, float[] b, int k, float t)
         {
             Vector3 V(float[] f, int i) => new Vector3(f[i], f[i + 1], f[i + 2]);
-            for (int i = 0; i < J.Count; i++) { was[i] = V(a, k + 2 + i * 3); now[i] = V(b, k + 2 + i * 3); }
+            for (int i = 0; i < J.Count; i++) { was[i] = V(a, k + 3 + i * 3); now[i] = V(b, k + 3 + i * 3); }
             yawWas = a[k] * Mathf.Rad2Deg;
             yaw = b[k] * Mathf.Rad2Deg;
+            grip = a[k + 2];
             Draw(t, false, Vector3.Lerp(new Vector3(a[0], a[1], a[2]), new Vector3(b[0], b[1], b[2]), t));
         }
 
@@ -120,6 +122,7 @@ namespace DH.Game
         public void Restore(GameSim g)
         {
             for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(g.World(doll.Pos[i]));
+            grip = Body.Grip(player);
             yaw = yawWas = g.WorldFacing(player) * Mathf.Rad2Deg;
         }
 
@@ -150,7 +153,7 @@ namespace DH.Game
             {
                 team.gameObject.SetActive(!posed);
                 team.position = ring.position - Vector3.up * 0.003f;
-                skin.Draw(at, Mathf.LerpAngle(yawWas, yaw, t) * Mathf.Deg2Rad, ball);
+                skin.Draw(at, Mathf.LerpAngle(yawWas, yaw, t) * Mathf.Deg2Rad, ball, grip);
                 return;
             }
             foreach (Limb l in limbs)
