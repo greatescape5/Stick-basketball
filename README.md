@@ -48,6 +48,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Tutorial lessons | `Tutorial.cs` |
 | Where the court's trees, buildings and lights go | `CageCourt.cs` |
 | How the player models follow the game | `Rig.cs` |
+| Running, dribbling and arm swing | `Body.cs`, following `Docs/movement-spec.md` |
 | Replay recording and highlight clips | `Reel.cs` (viewer in `Game/Replay.cs`) |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
 

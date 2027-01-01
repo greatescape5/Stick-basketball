@@ -446,7 +446,7 @@ namespace DH.Sim
             if (p.Act != Act.Layup && p.Act != Act.Dunk && p.Act != Act.Hang) p.Pos += M.Flat(p.Vel) * Dt;
             p.Pos.X = M.Clamp(p.Pos.X, -Court.FenceX + 0.35f, Court.FenceX - 0.35f);
             p.Pos.Z = Config.Full ? M.Clamp(p.Pos.Z, -2.4f, Court.Length + 2.4f) : M.Clamp(p.Pos.Z, -1.9f, Court.FenceFrontZ - 0.35f);
-            p.Stride += p.Speed * Dt;
+            p.Stride = (p.Stride + p.Speed * Dt / Body.Cycle(p)) % 1f;
             float drain = p.Sprinting && p.Speed > 4 ? M.Lerp(0.12f, 0.065f, p.Build.R.Stamina / 99f) : -0.075f;
             p.Stamina = M.Clamp01(p.Stamina - drain * Dt);
         }

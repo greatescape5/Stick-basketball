@@ -24,13 +24,29 @@ namespace DH.Sim
     {
         public static bool IsDribbling(Player p, bool live) => live && (p.Act == Act.Free || p.Act == Act.Dribble);
 
+        /// <summary>How high the middle of the ball comes up on a dribble.</summary>
+        static float DribbleTop(Player p) => p.Build.Height * (p.Act == Act.Dribble ? 0.36f : p.Post ? 0.4f : 0.5f);
+
+        /// <summary>Metres covered by one full cycle of two steps. Longer with speed, and short when sliding or backing up.</summary>
+        public static float Cycle(Player p)
+        {
+            float v = p.Speed;
+            return M.Lerp(0.4f + 0.12f * v, 1.1f + 0.36f * v, Straight(p));
+        }
+
+        /// <summary>1 when running the way the player faces, 0 when going sideways or backwards.</summary>
+        static float Straight(Player p) => M.Smooth((Vector3.Dot(M.Norm(M.Flat(p.Vel), p.Forward), p.Forward) - 0.2f) * 1.6f);
+
+        /// <summary>The share of a cycle each foot spends on the floor.</summary>
+        static float Planted(float speed) => M.Lerp(0.62f, 0.36f, speed / 6.5f);
+
         public static Vector3 BallPoint(Player p, bool dribbling)
         {
             float H = p.Build.Height, f = 0.3f, r = 0, y = H * 0.6f;
             if (dribbling)
             {
                 bool move = p.Act == Act.Dribble;
-                float top = H * (move ? 0.36f : p.Post ? 0.4f : 0.5f), ph = p.DribblePhase % 1f;
+                float top = DribbleTop(p), ph = p.DribblePhase % 1f;
                 float u = ph < 0.5f ? 1 - 4 * ph * ph : 1 - 4 * (1 - ph) * (1 - ph);
                 y = Court.BallR + (top - Court.BallR) * u;
                 f = 0.3f + M.Clamp01(p.Speed / 7f) * 0.25f;
@@ -110,7 +126,11 @@ namespace DH.Sim
             crouch += 0.02f * MathF.Sin(time * 2.4f + p.Id * 1.7f);
 
             float legU = H * 0.25f, legL = H * 0.25f, hipH = H * 0.5f - crouch * H * 0.12f;
-            float bob = speed > 0.5f ? MathF.Abs(MathF.Sin(p.Stride * 2.6f)) * 0.035f : 0;
+            // The stride. swing is 1 when the left foot is furthest forward and -1 when the right one is.
+            float going = M.Clamp01(speed / 1.2f), run = M.Smooth((speed - 1.5f) / 3.5f), ahead = Straight(p), plant = Planted(speed);
+            float swing = MathF.Cos(p.Stride * 2 * MathF.PI) * going;
+            // Lowest as a foot takes the weight, highest between steps.
+            float bob = -MathF.Cos((p.Stride - plant * 0.5f) * 4 * MathF.PI) * M.Lerp(0.008f, 0.03f, run) * going - 0.035f * run;
             float lean = M.Clamp(Vector3.Dot(vel, fwd) * 0.035f, -0.12f, 0.26f) + crouch * 0.3f;
             if (p.Act == Act.Charge) lean = -0.15f;
             if (p.Act == Act.Hang) lean = 0.1f;
@@ -119,23 +139,29 @@ namespace DH.Sim
             Vector3 pelvis = p.Pos + up * (hipH + bob) - fwd * crouch * 0.12f;
             Vector3 chest = pelvis + spine * H * 0.22f, neck = pelvis + spine * H * 0.335f;
             o[J.Pelvis] = pelvis; o[J.Chest] = chest; o[J.Neck] = neck;
+            bool pounding = has && IsDribbling(p, true) && p.DribblePhase > 0;
             o[J.Head] = neck + Vector3.Normalize(up + fwd * (lean * 0.4f + 0.08f)) * H * 0.095f;
 
-            // The shoulders twist against the stride.
-            float twist = speed > 1 && !has ? MathF.Sin(p.Stride * 2.6f) * 0.25f : 0;
-            Vector3 shR = Vector3.Normalize(right - fwd * twist);
+            // The chest twists against the hips, led by the arm opposite the front foot.
+            float free = has ? 0.6f : 1;
+            float twist = swing * M.Lerp(0.06f, 0.36f, run) * M.Lerp(0.3f, 1, ahead) * free, turn = swing * M.Lerp(0.05f, 0.2f, run) * ahead;
+            // The shoulder over the ball dips with each push.
+            float dip = pounding && p.Act == Act.Free ? p.Hand * (0.5f - M.Clamp01(ball.Pos.Y / DribbleTop(p))) * 0.14f : 0;
+            Vector3 shR = Vector3.Normalize(right + fwd * twist - up * dip), hiR = Vector3.Normalize(right - fwd * turn + up * (MathF.Sin(p.Stride * 2 * MathF.PI) * 0.05f * run * ahead));
             float shW = H * 0.118f * (0.88f + p.Build.Shoulders * 0.0024f), hipW = H * 0.055f;
             Vector3 shC = pelvis + spine * H * 0.305f;
             o[J.ShL] = shC - shR * shW; o[J.ShR] = shC + shR * shW;
-            o[J.HipL] = pelvis - right * hipW; o[J.HipR] = pelvis + right * hipW;
+            o[J.HipL] = pelvis - hiR * hipW; o[J.HipR] = pelvis + hiR * hipW;
 
-            Legs(p, o, speed, vdir, fwd, right, legU, legL, crouch, air, H);
-            Arms(p, ball, o, has, air, speed, fwd, right, H, time);
+            Legs(p, o, speed, vdir, fwd, right, legU, legL, crouch, air, H, ahead, plant);
+            Arms(p, ball, o, has, speed, fwd, right, H, time, swing, run * M.Lerp(0.35f, 1, ahead));
         }
 
-        static void Legs(Player p, Vector3[] o, float speed, Vector3 vdir, Vector3 fwd, Vector3 right, float legU, float legL, float crouch, bool air, float H)
+        static void Legs(Player p, Vector3[] o, float speed, Vector3 vdir, Vector3 fwd, Vector3 right, float legU, float legL, float crouch, bool air, float H, float ahead, float plant)
         {
             float foot = 0.07f, wide = H * (0.06f + crouch * 0.12f);
+            // Sliding feet stand wide enough that they never cross.
+            if (!air) wide = MathF.Max(wide, MathF.Min(0.45f, Cycle(p) * plant * 0.55f + 0.05f) * (1 - ahead) * M.Clamp01(speed / 1.2f) * MathF.Abs(Vector3.Dot(vdir, right)));
             for (int s = -1; s <= 1; s += 2)
             {
                 int hip = s < 0 ? J.HipL : J.HipR, kn = hip + 2, ft = hip + 4;
@@ -150,25 +176,48 @@ namespace DH.Sim
                 }
                 else
                 {
-                    float ph = p.Stride * 2.6f + (s < 0 ? 0 : MathF.PI);
-                    float k = M.Clamp01(speed / 1.2f), len = M.Clamp(speed * 0.085f, 0, 0.52f);
-                    at = p.Pos + right * s * wide + vdir * MathF.Sin(ph) * len * k + fwd * (crouch * 0.03f * s);
-                    at.Y = p.Pos.Y + foot + MathF.Max(0, MathF.Cos(ph)) * (0.05f + 0.045f * speed) * k;
+                    // Where this foot is in its cycle: on the floor first, then swinging through.
+                    float ph = p.Stride + (s < 0 ? 0 : 0.5f), k = M.Clamp01(speed / 1.2f);
+                    ph -= MathF.Floor(ph);
+                    float half = Cycle(p) * plant * 0.5f, x, y;
+                    if (ph < plant)
+                    {
+                        // Carried straight back at the speed the body moves forward, so it stays put on the floor.
+                        float q = ph / plant;
+                        x = half * (1 - 2 * q);
+                        y = 0.09f * M.Smooth((q - 0.6f) / 0.4f) * M.Clamp01(speed / 4) * ahead;
+                    }
+                    else
+                    {
+                        // Heel up behind, then the knee drives through.
+                        float q = (ph - plant) / (1 - plant), w = 1 - q, v = M.Clamp01(speed / 7);
+                        float off = 0.09f * M.Clamp01(speed / 4) * ahead, kick = M.Lerp(0.05f, 0.18f + 0.62f * v, ahead), knee = M.Lerp(0.05f, 0.1f + 0.3f * v, ahead);
+                        float back = half * M.Lerp(0.9f, 1.25f, ahead), front = half * M.Lerp(0.9f, 1.3f, ahead);
+                        x = -half * w * w * w - back * 3 * w * w * q + front * 3 * w * q * q + half * q * q * q;
+                        y = off * w * w * w + kick * 3 * w * w * q + knee * 3 * w * q * q;
+                    }
+                    // Runners land closer to the middle than they stand.
+                    at = p.Pos + right * s * M.Lerp(wide, H * 0.045f, k * ahead * M.Clamp01(speed / 4)) + vdir * (x - 0.05f * ahead) * k + fwd * (crouch * 0.03f * s);
+                    at.Y = p.Pos.Y + foot + y * k;
                 }
                 o[ft] = at;
                 o[kn] = Bend(o[hip], ref o[ft], legU, legL, fwd + right * s * 0.25f * crouch);
             }
         }
 
-        static void Arms(Player p, Ball ball, Vector3[] o, bool has, bool air, float speed, Vector3 fwd, Vector3 right, float H, float time)
+        static void Arms(Player p, Ball ball, Vector3[] o, bool has, float speed, Vector3 fwd, Vector3 right, float H, float time, float swing, float run)
         {
             float arm = p.Arm;
             Vector3 up = Vector3.UnitY;
             for (int s = -1; s <= 1; s += 2)
             {
                 int sh = s < 0 ? J.ShL : J.ShR, el = sh + 2, ha = sh + 4;
-                float swing = MathF.Sin(p.Stride * 2.6f + (s < 0 ? MathF.PI : 0)) * M.Clamp01(speed / 4f);
-                Vector3 t = o[sh] - up * arm * (0.78f - 0.2f * M.Clamp01(speed / 5f)) + fwd * (0.16f + swing * 0.34f) + right * s * 0.05f;
+                // Swings from the shoulder, opposite the legs: hip pocket to chest height, with the elbow bending more in front.
+                float w = swing * s, lift = -0.12f * run + w * M.Lerp(0.3f, 0.85f, run), bend = M.Lerp(0.35f, 1.5f, run) + w * 0.35f * run;
+                Vector3 inward = right * -s * run * (0.1f + 0.14f * MathF.Max(0, w));
+                Vector3 uArm = Vector3.Normalize(-up * MathF.Cos(lift) + fwd * MathF.Sin(lift) + right * s * (0.14f + 0.1f * run));
+                Vector3 lArm = Vector3.Normalize(-up * MathF.Cos(lift + bend) + fwd * MathF.Sin(lift + bend) + inward);
+                Vector3 loose = o[sh] + (uArm * 0.48f + lArm * 0.52f) * arm, t = loose;
                 bool strong = s == p.Hand;
 
                 if (has)
@@ -180,10 +229,16 @@ namespace DH.Sim
                         if (active)
                         {
                             // The palm rides the top of the ball and waits up high while it is on the floor.
-                            float low = H * 0.36f + p.Pos.Y;
+                            float low = DribbleTop(p) - H * 0.05f + p.Pos.Y;
                             t = new Vector3(ball.Pos.X, MathF.Max(ball.Pos.Y + 0.1f, low), ball.Pos.Z);
                         }
-                        else t = o[sh] + fwd * 0.34f + right * s * 0.2f - up * arm * 0.35f;
+                        else
+                        {
+                            // Up as a guard when slow, pumping when on the move.
+                            Vector3 guard = o[sh] + fwd * (0.34f + 0.03f * MathF.Sin(time * 3 + p.Id)) + right * s * 0.2f - up * arm * 0.35f;
+                            Vector3 calm = o[sh] + (loose - o[sh]) * 0.9f + fwd * 0.04f;
+                            t = Vector3.Lerp(guard, calm, p.Act == Act.Dribble ? 0 : M.Smooth((speed - 2) / 2.2f));
+                        }
                     }
                     else if ((p.Act == Act.Layup && p.T > p.Dur * 0.5f || p.Act == Act.Dunk && p.Dunk != DunkStyle.TwoHand && p.T > p.Dur * 0.4f) && !strong)
                         t = o[sh] + fwd * 0.3f + right * s * 0.22f - up * arm * 0.2f;

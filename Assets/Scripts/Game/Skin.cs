@@ -16,6 +16,8 @@ namespace DH.Game
         readonly Quaternion[] rest = new Quaternion[B.Driven];
         readonly SV3[] joints = new SV3[J.Count];
         readonly List<Material> made = new List<Material>();
+        struct Finger { public Transform T; public Quaternion Rest; public Vector3 Axis; public int Hand; }
+        readonly List<Finger> fingers = new List<Finger>();
         Rig rig;
 
         /// <summary>Null when the model has not been downloaded or its skeleton is not what we expect.</summary>
@@ -50,6 +52,12 @@ namespace DH.Game
             }
             rig = new Rig(at, b.Female ? 1.85f : 1.98f, b);
 
+            for (int h = 0; h < 2; h++)
+                foreach (string f in new[] { "Index", "Middle", "Ring", "Pinky" })
+                    for (int i = 1; i < 4; i++)
+                        if (by.TryGetValue((h == 0 ? "LeftHand" : "RightHand") + f + i, out Transform t))
+                            fingers.Add(new Finger { T = t, Rest = t.localRotation, Axis = Quaternion.Inverse(t.parent.rotation) * Kit.U(rig.Knuckles(h)), Hand = h });
+
             string kind = b.Female ? "F" : "M";
             int who = 0;
             foreach (char c in b.Name) who = (who * 31 + c) & 0xFFFF;
@@ -58,7 +66,7 @@ namespace DH.Game
             skin.SetTexture("_Mask", Resources.Load<Texture2D>("DH_Body_" + kind + "_TintMask"));
             skin.SetTexture("_Looks", Resources.Load<Texture2D>("DH_Body_" + kind + "_Looks"));
             skin.SetColor("_Skin", Kit.Hex(b.Skin)); skin.SetColor("_Top", Kit.Hex(b.Top)); skin.SetColor("_Shorts", Kit.Hex(b.Shorts));
-            Material eyes = Own(Kit.Lit(Color.white, 0.6f));
+            Material eyes = Own(Kit.Lit(Color.white, 0.3f));
             eyes.mainTexture = Resources.Load<Texture2D>("DH_Body_EyesMouth_BaseColor");
 
             Dictionary<string, float> shape = Shape(b, kind, who);
@@ -152,6 +160,7 @@ namespace DH.Game
                 System.Numerics.Quaternion q = rig.Turn[i];
                 bones[i].SetPositionAndRotation(Kit.U(rig.Pos[i]), new Quaternion(q.X, q.Y, q.Z, q.W) * rest[i]);
             }
+            foreach (Finger f in fingers) f.T.localRotation = Quaternion.AngleAxis(rig.Curl[f.Hand] * Mathf.Rad2Deg, f.Axis) * f.Rest;
         }
     }
 }

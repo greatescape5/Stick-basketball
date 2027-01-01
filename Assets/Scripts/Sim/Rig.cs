@@ -27,6 +27,11 @@ namespace DH.Sim
     {
         public readonly Vector3[] Pos = new Vector3[B.Driven];
         public readonly Quaternion[] Turn = new Quaternion[B.Driven];
+        /// <summary>Which way each palm faces, and how far each hand is turned from its forearm in radians.</summary>
+        public readonly Vector3[] Palm = new Vector3[2];
+        public readonly float[] Twist = new float[2];
+        /// <summary>How far to bend each finger joint, in radians: loosely closed when empty, and spread over the ball.</summary>
+        public readonly float[] Curl = new float[2];
         /// <summary>Overall size compared with the model.</summary>
         public readonly float Scale;
 
@@ -41,6 +46,16 @@ namespace DH.Sim
             arms = M.Clamp(b.Wingspan / b.Height / 1.03f, 0.95f, 1.1f);
             wide = (b.Shoulders - 50) * 0.0006f;
         }
+
+        /// <summary>At rest: the axis that closes this hand's fingers.</summary>
+        public Vector3 Knuckles(int s)
+        {
+            Vector3 f = rest[B.MiddleL + s] - rest[B.HandL + s];
+            return Vector3.Normalize(Vector3.Cross(f, FrontOf(s)));
+        }
+
+        /// <summary>Which way the palm faces at rest.</summary>
+        Vector3 FrontOf(int s) => Vector3.Cross(rest[B.MiddleL + s] - rest[B.HandL + s], rest[B.IndexL + s] - rest[B.PinkyL + s]) * (s == 0 ? -1 : 1);
 
         /// <summary>ball is the centre of the ball. A hand close to it is laid on its surface.</summary>
         public void Solve(Vector3[] j, float yaw, Vector3 ball)
@@ -71,40 +86,56 @@ namespace DH.Sim
         {
             int col = B.ShoulderL + s, arm = B.ArmL + s, fore = B.ForeL + s, hand = B.HandL + s;
             Vector3 up = Vector3.UnitY, sh = j[J.ShL + s], palm = j[J.HaL + s], el = j[J.ElL + s];
-            Vector3 off = palm - ball;
-            bool hold = off.Length() < 0.25f;
+            Vector3 chestUp = Vector3.Transform(up, chest), chestFwd = Vector3.Transform(Vector3.UnitZ, chest), side = Vector3.Transform(Vector3.UnitX, chest) * (s == 0 ? -1 : 1);
 
-            // The collarbone lifts with the arm.
-            Vector3 reach = M.Norm(palm - sh, -up), chestUp = Vector3.Transform(up, chest), chestFwd = Vector3.Transform(Vector3.UnitZ, chest);
-            float lift = M.Smooth(Vector3.Dot(reach, chestUp) * 0.5f + 0.35f) * 0.5f;
-            Quaternion raise = Quaternion.CreateFromAxisAngle(chestFwd, s == 0 ? -lift : lift);
-            Child(col, B.Spine2, Quaternion.Normalize(raise * chest));
+            // The shoulder blade lifts with the arm, and slides forward and back as it swings.
+            Vector3 reach = M.Norm(palm - sh, -up);
+            float lift = M.Smooth(Vector3.Dot(reach, chestUp) * 0.5f + 0.35f) * 0.5f, slide = M.Clamp(Vector3.Dot(M.Norm(el - sh, -up), chestFwd), -0.7f, 0.8f) * 0.32f;
+            Quaternion raise = Quaternion.CreateFromAxisAngle(chestFwd, s == 0 ? -lift : lift), swing = Quaternion.CreateFromAxisAngle(chestUp, s == 0 ? slide : -slide);
+            Child(col, B.Spine2, Quaternion.Normalize(swing * raise * chest));
             Vector3 along = rest[arm] - rest[col];
             Pos[arm] = Pos[col] + Vector3.Transform(along * Scale + M.Norm(along, up) * wide, Turn[col]);
 
-            // Where the wrist has to be for the palm to end up in the right place.
-            Vector3 fwd = M.Norm(palm - Pos[arm], face), fingers, normal;
+            float a = (rest[fore] - rest[arm]).Length() * Scale * arms, b = (rest[hand] - rest[fore]).Length() * Scale * arms;
             float palmLen = (rest[B.MiddleL + s] - rest[hand]).Length() * 0.85f * Scale;
-            if (hold)
+
+            // How much this hand is on the ball: fully within reach of it, and still while it hovers over a dribble.
+            Vector3 off = palm - ball;
+            float gap = off.Length(), flat = M.Flat(off).Length();
+            float hold = 1 - M.Smooth((gap - 0.2f) / 0.12f), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
+            float ready = MathF.Max(hold, over);
+
+            // The ragdoll's arms are longer than the model's. An empty hand keeps the shape of the pose, not the exact spot.
+            float ratio = (a + b + palmLen) / MathF.Max(0.3f, (el - sh).Length() + (palm - el).Length());
+            Vector3 empty = Pos[arm] + (palm - sh) * ratio;
+            Vector3 forearm = M.Norm(palm - el, -up);
+
+            // An empty hand carries on from the forearm with the palm turned in, or forward when the arm is out or up.
+            float open = M.Clamp01(MathF.Abs(Vector3.Dot(forearm, side)) * 1.2f + MathF.Max(0, forearm.Y) * 0.8f - 0.25f);
+            Vector3 fingers = forearm, normal = M.Norm(side * -(1 - open) - up * 0.25f * (1 - open) + face * open, -up);
+            if (ready > 0)
             {
-                Vector3 n = M.Norm(off, up);
+                Vector3 n = M.Norm(off, up), at = palm;
                 // High balls are carried from underneath, low ones from on top.
-                float over = M.Clamp01((ball.Y - Pos[arm].Y) * 3);
-                n = M.Norm(n - up * over * 0.9f - face * over * 0.5f, up);
-                normal = -n;
-                palm = ball + n * (Court.BallR + 0.025f * Scale);
-                Vector3 want = fwd * 0.6f + face * 0.4f + up * (over * 1.2f);
-                fingers = M.Norm(want - normal * Vector3.Dot(want, normal), up);
+                float high = M.Clamp01((ball.Y - Pos[arm].Y) * 3);
+                n = M.Norm(n - up * high * 0.9f - face * high * 0.5f, up);
+                Vector3 on = ball + n * (Court.BallR + 0.025f * Scale);
+                at = Vector3.Lerp(at, on, hold);
+                Vector3 want = M.Norm(at - Pos[arm], face) * 0.6f + face * 0.4f + up * (high * 1.2f);
+                // After the push the wrist drops and the fingers follow the ball down.
+                want -= up * (1 - hold) * 0.5f * (1 - high);
+                Vector3 lay = M.Norm(want + n * Vector3.Dot(want, -n) * hold, face);
+                fingers = M.Norm(Vector3.Lerp(fingers, lay, ready), lay);
+                normal = M.Norm(Vector3.Lerp(normal, -n, ready), -n);
+                palm = Vector3.Lerp(empty, at, ready);
             }
-            else { fingers = fwd; normal = default; }
+            else palm = empty;
             Vector3 wrist = palm - fingers * palmLen;
 
-            float a = (rest[fore] - rest[arm]).Length() * Scale * arms, b = (rest[hand] - rest[fore]).Length() * Scale * arms;
             Vector3 d = wrist - Pos[arm];
-            float l = d.Length(), over_ = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);
-            a *= over_; b *= over_;
-            Vector3 mid = (sh + j[J.HaL + s]) * 0.5f, hint = el - mid;
-            Vector3 side = Vector3.Transform(Vector3.UnitX, chest) * (s == 0 ? -1 : 1);
+            float l = d.Length(), stretch = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);
+            a *= stretch; b *= stretch;
+            Vector3 hint = el - (sh + j[J.HaL + s]) * 0.5f;
             hint = M.Norm(hint, -up) + side * 0.25f - up * 0.15f;
             Vector3 elbow = Reach(Pos[arm], ref wrist, a, b, hint);
 
@@ -112,22 +143,20 @@ namespace DH.Sim
             if (tb.LengthSquared() < 1e-5f) tb = hint;
             Put(arm, Pos[arm], Aim(rest[fore] - rest[arm], rb, elbow - Pos[arm], tb));
             Quaternion lower = Aim(rest[hand] - rest[fore], rb, wrist - elbow, tb);
-            Quaternion h = lower;
-            if (hold)
-            {
-                Vector3 rf = rest[B.MiddleL + s] - rest[hand], across = rest[B.IndexL + s] - rest[B.PinkyL + s];
-                Vector3 rn = Vector3.Cross(rf, across) * (s == 0 ? 1 : -1);
-                h = Aim(rf, rn, fingers, normal);
-                // Half of the twist happens in the forearm, as it does in a real one.
-                Vector3 axis = M.Norm(wrist - elbow, up);
-                Quaternion rel = Quaternion.Normalize(h * Quaternion.Conjugate(lower));
-                float t = 2 * MathF.Atan2(Vector3.Dot(new Vector3(rel.X, rel.Y, rel.Z), axis), rel.W);
-                while (t > MathF.PI) t -= 2 * MathF.PI;
-                while (t < -MathF.PI) t += 2 * MathF.PI;
-                lower = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(axis, M.Clamp(t, -2, 2) * 0.55f) * lower);
-            }
+            Vector3 rf = rest[B.MiddleL + s] - rest[hand], rn = FrontOf(s);
+            Quaternion h = Aim(rf, rn, fingers, normal);
+            // Half of the twist happens in the forearm, as it does in a real one.
+            Vector3 axis = M.Norm(wrist - elbow, up);
+            Quaternion rel = Quaternion.Normalize(h * Quaternion.Conjugate(lower));
+            float tw = 2 * MathF.Atan2(Vector3.Dot(new Vector3(rel.X, rel.Y, rel.Z), axis), rel.W);
+            while (tw > MathF.PI) tw -= 2 * MathF.PI;
+            while (tw < -MathF.PI) tw += 2 * MathF.PI;
+            lower = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(axis, M.Clamp(tw, -2, 2) * 0.55f) * lower);
             Put(fore, elbow, lower);
             Put(hand, wrist, h);
+            Palm[s] = Vector3.Transform(M.Norm(rn - rf * (Vector3.Dot(rn, rf) / rf.LengthSquared()), up), h);
+            Twist[s] = tw;
+            Curl[s] = M.Lerp(M.Lerp(0.55f, 0.12f, open), 0.12f, ready);
         }
 
         void Leg(int s, Vector3[] j, Quaternion hips, float yaw, float H)

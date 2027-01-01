@@ -16,20 +16,29 @@ Shader "DH/Body"
     {
         Tags { "RenderType"="Opaque" }
         CGPROGRAM
-        #pragma surface surf Standard fullforwardshadows
+        #pragma surface surf Standard fullforwardshadows vertex:vert
         #pragma target 3.0
         sampler2D _MainTex, _Mask, _Looks;
         fixed4 _Skin, _Top, _Shorts, _Hair;
-        struct Input { float2 uv_MainTex; float3 viewDir; };
+        struct Input { float2 uv_MainTex; float3 worldPos; float3 worldNormal; };
+        // Tight spots like eyelids and lips can have triangles squeezed to nothing, whose normals would shine as bright specks.
+        void vert (inout appdata_full v)
+        {
+            float n = dot(v.normal, v.normal);
+            v.normal = n > 1e-6 && n < 1e6 ? v.normal / sqrt(n) : float3(0, 1, 0);
+        }
         void surf (Input i, inout SurfaceOutputStandard o)
         {
             fixed3 b = tex2D(_MainTex, i.uv_MainTex).rgb, m = tex2D(_Mask, i.uv_MainTex).rgb, l = tex2D(_Looks, i.uv_MainTex).rgb;
             half hair = max(m.g, l.g * 0.92) * (1 - m.r);
             fixed3 kit = lerp(_Top.rgb, _Shorts.rgb, l.r) * 2.0;
             o.Albedo = b * lerp(lerp(_Skin.rgb * 1.15, _Hair.rgb, hair), kit, m.r);
-            o.Smoothness = lerp(lerp(0.36, 0.16, hair), 0.08, m.r);
+            // Where the surface turns sharply within a pixel, such as nostrils and eyelids, a shine would sparkle, so it is softened.
+            float3 wn = i.worldNormal;
+            half sharp = saturate((dot(fwidth(wn), 1) - 0.15) * 2);
+            o.Smoothness = lerp(lerp(0.36, 0.16, hair), 0.08, m.r) * (1 - sharp);
             // A little light through the edges keeps skin from looking like clay.
-            half rim = 1 - saturate(dot(normalize(i.viewDir), o.Normal));
+            half rim = 1 - saturate(dot(normalize(_WorldSpaceCameraPos - i.worldPos), wn));
             o.Emission = _Skin.rgb * half3(1, 0.62, 0.5) * rim * rim * rim * 0.1 * (1 - m.r) * (1 - hair);
         }
         ENDCG

@@ -56,7 +56,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     var rest = Enumerable.Range(0, B.Count).Select(i => new Vector3(n[i * 3], n[i * 3 + 1], n[i * 3 + 2])).ToArray();
     bool whole = true;
     float low = 9;
-    int held = 0, touch = 0;
+    int held = 0, touch = 0, near = 0, facing = 0;
     for (int seed = 1; seed <= 3; seed++)
     {
         var g = new GameSim(Cfg(seed));
@@ -78,6 +78,9 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
                     low = MathF.Min(low, r.Pos[B.FootL + s].Y);
                     Vector3 at = r.Pos[B.HandL + s] + Vector3.Transform((rest[B.MiddleL + s] - rest[B.HandL + s]) * 0.85f * r.Scale, r.Turn[B.HandL + s]);
                     palm = MathF.Min(palm, (at - g.Ball.Pos).Length() - Court.BallR);
+                    if (g.Ball.State != BallState.Held || g.Ball.Holder != p.Id || (at - g.Ball.Pos).Length() > Court.BallR + 0.06f) continue;
+                    near++;
+                    if (Vector3.Dot(r.Palm[s], Vector3.Normalize(g.Ball.Pos - at)) > 0.5f) facing++;
                 }
                 if (p.Act != Act.Gather || g.Ball.State != BallState.Held || g.Ball.Holder != p.Id) continue;
                 held++;
@@ -87,6 +90,41 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     }
     Check("player models never stretch apart or sink into the floor", whole && low > 0.04f, $"lowest ankle {low:0.00} m");
     Check("shooters keep a hand on the ball", held > 100 && touch > held * 0.95f, $"{100f * touch / Math.Max(1, held):0}% of {held} ticks");
+    Check("the palm faces the ball, never the back of the hand", near > 1000 && facing > near * 0.98f, $"{100f * facing / Math.Max(1, near):0.0}% of {near}");
+
+    // A straight run with the ball: planted feet stay put and the free arm pumps.
+    (float, float, float) Run(float speed, bool ball)
+    {
+        var p = new Player { Build = Build.Create(Archetype.Slasher), Vel = new Vector3(0, 0, speed) };
+        var doll = new Ragdoll();
+        var r = new Rig(rest, 1.98f, p.Build);
+        var b = new Ball { State = ball ? BallState.Held : BallState.Loose, Holder = 0, Pos = new Vector3(0, -9, 0) };
+        float slip = 0, back = 9, front = -9, twist = 0;
+        Vector3 was = default;
+        for (int t = 0; t < 400; t++)
+        {
+            p.Pos += p.Vel * GameSim.Dt;
+            p.Stride = (p.Stride + speed * GameSim.Dt / Body.Cycle(p)) % 1f;
+            if (ball) { p.DribblePhase += 1.75f * GameSim.Dt + 1e-4f; b.Pos = Body.BallPoint(p, true); }
+            doll.Step(p, b, t * GameSim.Dt, GameSim.Dt);
+            r.Solve(doll.Pos, 0, b.Pos);
+            Vector3 foot = r.Pos[B.FootL];
+            if (t > 100)
+            {
+                // The first half of its time on the floor, before the heel peels up.
+                if (p.Stride is > 0.1f and < 0.18f) slip = MathF.Max(slip, M.Flat(foot - was).Length() / GameSim.Dt / speed);
+                float z = r.Pos[B.HandL].Z - r.Pos[B.Spine2].Z;
+                back = MathF.Min(back, z); front = MathF.Max(front, z);
+                twist = MathF.Max(twist, MathF.Abs(r.Pos[B.ArmL].Z - r.Pos[B.ArmR].Z));
+            }
+            was = foot;
+        }
+        return (slip, front - back, twist);
+    }
+    var (slipBall, pumpBall, twistBall) = Run(6, true);
+    var (slipFree, pumpFree, twistFree) = Run(6.5f, false);
+    Check("planted feet do not slide", slipBall < 0.25f && slipFree < 0.25f, $"{100 * slipBall:0}% and {100 * slipFree:0}% of running speed");
+    Check("the free arm pumps and the shoulders turn, with and without the ball", pumpBall > 0.35f && pumpFree > 0.45f && twistBall > 0.08f && twistFree > twistBall, $"hand travels {pumpBall:0.00} m and {pumpFree:0.00} m, shoulders {twistBall:0.00} m and {twistFree:0.00} m");
 }
 
 // --- a person's shot: release on the green, and tap for a pump fake

@@ -40,7 +40,9 @@ namespace DH.Sim
         public PlayerInput In, Prev;
 
         // Dribbling
-        public float DribblePhase, Stride;
+        public float DribblePhase;
+        /// <summary>How far through a cycle of two steps, 0 to 1. The left foot lands at 0 and the right at a half.</summary>
+        public float Stride;
         public int Hand = 1;                 // 1 right, -1 left
         public DribbleMove Move;
         public int MoveSide;
