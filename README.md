@@ -2,6 +2,8 @@
 
 Arcade street basketball for Steam by Dirty Harry Studios. It has one court, physics-driven players, dribbling, the shot meter, 2v2, 3v3 and full-court 5v5 against the CPU, a free shootaround, remappable controls, and a Locker with five player slots that level up.
 
+Every change so far, and where to adjust it, is in the [update log](CHANGELOG.md). Add a line there with each change.
+
 ## Play it in Unity
 
 1. Install Unity 6.3 LTS from Unity Hub, with Windows Build Support.
