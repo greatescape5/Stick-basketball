@@ -514,6 +514,8 @@ namespace DH.Sim
                 if (p.Grab <= 0) { p.GrabSide = Vector3.Dot(at - p.Pos, p.RightDir) >= 0 ? 1 : -1; p.GrabAt = at; }
                 p.GrabAt += (at - p.GrabAt) * 0.5f;
             }
+            // Hands wait for the body to turn round, so nobody has the ball before they have reached for it.
+            if (go && p.Grab >= 0.3f && Body.Facing(p) < 0.6f) return;
             p.Grab = M.Clamp01(p.Grab + Dt / (go ? 0.15f : -0.16f));
         }
 
