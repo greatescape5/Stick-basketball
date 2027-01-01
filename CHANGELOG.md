@@ -9,6 +9,20 @@ Every change to the game, newest first. To change something, give Claude its num
 
 **Adding an entry:** put it at the top with the next number. Never renumber old ones. If a change replaces or undoes an earlier one, say so in both.
 
+## January 1, 2027: physics
+
+In [PR 5](https://github.com/greatescape5/stick-basketball/pull/5).
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 43 | **Hands catch the ball** | A loose ball counts as caught only within reach of the hands. It used to be anything within 0.7 m. One that arrives too fast comes off the hands, and one that hits someone who can't catch bounces off them. | `TryCatch` and `OffBodies` in [`GameSim.cs`](Assets/Scripts/Sim/GameSim.cs) | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+| 42 | **Reach, lean and bend for loose balls** | Players bend down for a ball on the floor, lean out for one beside them, and reach up for one overhead, then bring it in. Builds on 20. | When they go: `Grab` in [`GameSim.cs`](Assets/Scripts/Sim/GameSim.cs). How far they bend and lean: `After` in [`Body.cs`](Assets/Scripts/Sim/Body.cs) | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+| 41 | **Body leans with its momentum** | Forward out of a start, back against a stop, and into turns. On a cut, the outside foot stays planted. | The `p.Push` and `p.Dig` lines in [`Body.cs`](Assets/Scripts/Sim/Body.cs) | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+| 40 | **Players have momentum** | They need time to reach speed, curve when they turn, and plant a foot for a sharp cut or stop. Heavier, slower players take longer. Speed left at takeoff carries through a jump shot. | `Drive` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs). The jump shot's braking: `StepGather`, same file | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+| 39 | **Passes leave from the ball** | A pass starts near where the ball is. It used to jump up to the chest first. | `FromHands` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+| 38 | **The release decides makes and misses** | There is no roll for whether a shot goes in. The release sets the ball's speed and direction, and the rim does the rest. Green always drops, early is short and late is long. Ratings, defenders and tiredness set how much other shots vary. | `Wobble`, `Touch` (layups) and `Mistimed` in [`GameSim.cs`](Assets/Scripts/Sim/GameSim.cs) | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+| 37 | **Physics ball** | The ball has spin and grip. Backspin checks up, it kicks off the rim and board, and it ends up rolling. | `Hit`, `Walls`, `Rim` and `Board` in [`Ball.cs`](Assets/Scripts/Sim/Ball.cs) | [`4ad43b4`](https://github.com/greatescape5/stick-basketball/commit/4ad43b4) |
+
 ## January 1, 2027: jump shot, movement and court
 
 In [PR 3](https://github.com/greatescape5/stick-basketball/pull/3).
