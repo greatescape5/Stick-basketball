@@ -44,7 +44,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Top speeds | `Run` in `GameSim.Actions.cs` |
 | Acceleration, braking and cuts | `Drive` in `GameSim.Actions.cs` |
 | Reaching, leaning and bending for loose balls | When: `Grab` in `GameSim.cs`. How far: `After` in `Body.cs` |
-| How quickly hands move to a loose ball | `Pull` in `Body.cs` |
+| How quickly hands move to a loose ball | `Pull` and `Quickest` in `Body.cs` |
 | Default camera | `BaselineAim` in `Match.cs` |
 | Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
