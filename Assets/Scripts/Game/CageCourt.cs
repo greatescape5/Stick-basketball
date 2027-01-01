@@ -9,6 +9,7 @@ namespace DH.Game
         Transform root;
         readonly Transform net, far, farNet, side;
         GameObject front;
+        readonly Transform near;
         bool kickFar;
         readonly TextMesh board;
         readonly Material steel;
@@ -65,6 +66,14 @@ namespace DH.Game
             root = side;
             Side();
             root = keep;
+            // The street behind the camera at half court. The far end takes its place in full-court games.
+            near = new GameObject("Near end").transform;
+            near.SetParent(root, false);
+            root = near;
+            System.Random r = new System.Random(14);
+            foreach (Vector3 t in new[] { new Vector3(-9, 1.1f, 21.5f), new Vector3(-3.5f, 1, 23), new Vector3(3, 1.2f, 22), new Vector3(9, 1, 23.5f), new Vector3(15, 1.1f, 21.5f) }) Tree(r, t);
+            Block("BlockD", new Vector2(-14, 35), 0xB48A6A, 180); Block("BlockA", new Vector2(0, 36), 0x94543F, 180); Block("BlockB", new Vector2(14, 35), 0xA87860, 180);
+            root = keep;
             Full(false);
         }
 
@@ -82,6 +91,7 @@ namespace DH.Game
             far.gameObject.SetActive(on);
             side.gameObject.SetActive(on);
             front.SetActive(!on);
+            near.gameObject.SetActive(!on);
         }
 
         public void Score(int a, int b) => board.text = $"<color=#5AA0FF>{a}</color> <color=#D8F23C>:</color> <color=#FF9D42>{b}</color>";
@@ -182,6 +192,9 @@ namespace DH.Game
             // The rest of the city, fading into the haze.
             Block("BlockD", new Vector2(-32, -24), 0x8F6A58, 30, 1.25f); Block("BlockB", new Vector2(-9, -42), 0x8A5A4A, 0, 1.6f); Block("BlockA", new Vector2(8, -46), 0x9A7A64, 0, 1.9f);
             Block("BlockD", new Vector2(28, -30), 0xA07260, -15, 1.1f); Block("BlockB", new Vector2(-52, 8), 0x84604F, 90, 1.7f); Block("BlockA", new Vector2(-50, 26), 0x96705C, 90, 1.6f);
+            // Across the court from the benches, far enough back to stay behind every camera.
+            foreach (Vector3 t in new[] { new Vector3(22.5f, 1.1f, -5), new Vector3(23.5f, 1, 1.5f), new Vector3(22.5f, 1.2f, 8), new Vector3(23.5f, 1, 14.5f), new Vector3(22.5f, 1.1f, 21), new Vector3(23.5f, 1, 28) }) Tree(r, t);
+            Block("BlockC", new Vector2(31, -6), 0xA8604C, -90); Block("BlockD", new Vector2(31, 8), 0x9C6C56, -90); Block("BlockA", new Vector2(31, 22), 0xB48A6A, -90); Block("BlockB", new Vector2(31, 36), 0x94543F, -90);
             foreach (Vector3 p in new[] { new Vector3(-9.6f, -3.8f, 0), new Vector3(9.6f, -3.8f, 0), new Vector3(-9.6f, 13, 90) }) Prop("Lamp", new Vector3(p.x, 0, p.y), p.z);
             Bench(2); Bench(6.4f);
             Prop("Bin", new Vector3(-7.95f, 0, 4.2f));

@@ -48,7 +48,7 @@ namespace DH.Sim
                     return Make(a, "Moose", 2.08f, 116, 2.19f, 0x3B2219, 0x5B4B8A, 0x17181B, 0x17181B, false,
                         66, 80, 42, 28, 38, 46, 48, 90, 40, 90, 93, 95, 58, 76, 93, 74);
                 case Archetype.StretchBig:
-                    return Make(a, "Lars", 2.10f, 110, 2.17f, 0xEDD0B6, 0xD9D2C0, 0x2A2D33, 0xFFFFFF, false,
+                    return Make(a, "Lars", 2.10f, 110, 2.17f, 0xEDD0B6, 0x2C4470, 0x2A2D33, 0xFFFFFF, false,
                         70, 62, 74, 75, 44, 58, 42, 66, 38, 64, 60, 72, 56, 60, 82, 72);
                 default:
                     return Make(a, "Jay", 1.98f, 98, 2.06f, 0xA0724D, 0x2B2D31, 0x8A8D93, 0xECECEC, true,
