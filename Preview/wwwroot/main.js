@@ -7,9 +7,9 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? 
 // ------------------------------------------------------------------ bindings: [id, label, default key, default pad button]
 const ACTIONS = [
   ['up', 'Move up', 'KeyW'], ['left', 'Move left', 'KeyA'], ['down', 'Move down', 'KeyS'], ['right', 'Move right', 'KeyD'],
-  ['sup', 'Up: layup, rebound, hands up', 'ArrowUp'], ['sleft', 'Stick left', 'ArrowLeft'], ['sdown', 'Down: step back, shoot, stay low, box out', 'ArrowDown'], ['sright', 'Stick right', 'ArrowRight'],
+  ['sup', 'Up: layup, hands up', 'ArrowUp'], ['sleft', 'Stick left', 'ArrowLeft'], ['sdown', 'Down: step back, shoot, stay low, box out', 'ArrowDown'], ['sright', 'Stick right', 'ArrowRight'],
   ['sprint', 'Sprint', 'ShiftLeft', 7], ['stance', 'Post up, stay low, box out', 'KeyQ', 6], ['shoot', 'Shoot, steal', 'Space', 2], ['pass', 'Pass, switch player', 'KeyE', 0],
-  ['bounce', 'Bounce pass, take charge', 'KeyR', 1], ['lob', 'Lob, block', 'KeyF', 3], ['screen', 'Call for a screen', 'KeyC', 4], ['icon', 'Icon pass (hold)', 'Tab', 5],
+  ['bounce', 'Bounce pass, take charge', 'KeyR', 1], ['lob', 'Lob, block, rebound', 'KeyF', 3], ['screen', 'Call for a screen', 'KeyC', 4], ['icon', 'Icon pass (hold)', 'Tab', 5],
   ['box', 'Box score (hold)', 'Backspace', 8], ['camera', 'Change camera', 'KeyV', 11], ['pause', 'Pause', 'KeyP', 9],
 ];
 const BITS = ['sprint', 'stance', 'shoot', 'pass', 'bounce', 'lob', 'screen', 'icon'];
@@ -37,7 +37,7 @@ function help() {
     ['Alley-oop', `Double ${K_('lob')}`, `Double ${P_('lob')}`],
     ['Icon pass, screen', `${K_('icon')}, ${K_('screen')}`, `${P_('icon')}, ${P_('screen')}`],
     ['Stay low, hands up', `${K_('sdown')}, ${K_('sup')}`, `${P_('stance')}, RS up`],
-    ['Shot in the air: rebound, box out', `${K_('sup')}, hold ${K_('sdown')}`, `D-pad up, hold ${P_('stance')}`],
+    ['Shot in the air: rebound, box out', `${K_('lob')}, hold ${K_('sdown')}`, `${P_('lob')}, hold ${P_('stance')}`],
     ['Steal, block', `${K_('shoot')}, ${K_('lob')}`, `${P_('shoot')}, ${P_('lob')}`],
     ['Take charge, switch (hold: matchup)', `${K_('bounce')}, ${K_('pass')}`, `${P_('bounce')}, ${P_('pass')}`],
     ['Box score, camera, pause', `${K_('box')}, ${K_('camera')}, ${K_('pause')}`, `${P_('box')}, ${P_('camera')}, ${P_('pause')}`],
@@ -468,11 +468,11 @@ function follow() {
   lesson = game.Lesson();
   if (lesson[3]) { roster = JSON.parse(game.Players()); figs.forEach(f => f.dispose()); figs = roster.map(p => new Figure(p)); state = prevState = game.State(); }
 }
-const jumpKey = () => usingPad ? 'D-pad up' : K_('sup'), lowKey = () => usingPad ? P_('stance') : K_('sdown');
+const lowKey = () => usingPad ? P_('stance') : K_('sdown');
 function drawLesson() {
   const [n, count, passed] = lesson, l = lessons[n]; if (!l) { endLessons(); return; }
   const is = [n, count, usingPad, sony].join(); if (is === lessonIs) return; lessonIs = is;
-  const word = id => ({ move: usingPad ? 'LS' : K_('up') + K_('left') + K_('down') + K_('right'), moves: usingPad ? 'RS' : `${K_('sleft')} ${K_('sdown')} ${K_('sright')}`, up: usingPad ? 'RS up' : K_('sup'), jump: jumpKey(), low: lowKey() })[id] ?? hint(id), el = $('lesson').children;
+  const word = id => ({ move: usingPad ? 'LS' : K_('up') + K_('left') + K_('down') + K_('right'), moves: usingPad ? 'RS' : `${K_('sleft')} ${K_('sdown')} ${K_('sright')}`, up: usingPad ? 'RS up' : K_('sup'), low: lowKey() })[id] ?? hint(id), el = $('lesson').children;
   el[0].textContent = `Lesson ${n + 1} of ${lessons.length}`; el[1].textContent = passed ? 'Nice' : l.title;
   el[2].innerHTML = l.text.replace(/{(\w+)}/g, (_, id) => `<kbd>${esc(word(id))}</kbd>`); el[3].innerHTML = Array.from({ length: l.need }, (_, i) => `<i${i < count ? ' class="on"' : ''}></i>`).join('');
 }
@@ -492,7 +492,7 @@ function hud(q, w, h) {
   const time = v => `${Math.floor(Math.ceil(v) / 60)}:${String(Math.ceil(v) % 60).padStart(2, '0')}`;
   const mid = full ? `${state[12] > 4 ? 'OT' : 'Q' + state[12]}  ${time(state[13])}   ${state[4] === 4 ? 'FREE THROW' : state[4] === 0 ? 'CHECK BALL' : Math.ceil(state[14])}` : practice ? 'SHOOTAROUND' : warn ? 'TAKE IT BACK' : state[4] === 0 ? 'CHECK BALL' : mine ? 'YOUR BALL' : 'DEFENSE'; $('mid').textContent = mid; $('mid').classList.toggle('warn', !!warn);
   $('myname').textContent = roster[me].name; $('mybuild').textContent = `${roster[me].label}, ${roster[me].ovr}`; $('stam').style.width = state[k + 2] * 100 + '%';
-  const h_ = hint, tip = state[4] === 4 ? (state[3] === me ? `Hold ${h_('shoot')}, release in the green` : 'Free throw') : !practice && state[4] === 1 && state[17] ? `${jumpKey()} rebound, hold ${lowKey()} to box out` : practice && state[3] !== me ? `${h_('pass')} get the ball back, ${h_('pause')} pause or leave` : mine ? (state[3] === me ? `${h_('shoot')} shoot, ${h_('pass')} pass, ${usingPad ? 'RS' : 'arrows'} dribble, ${h_('sprint')} + ${usingPad ? 'RS up' : h_('sup')} dunk` : `${h_('pass')} call for ball`) : `${h_('shoot')} steal, ${h_('lob')} block, hold ${lowKey()} to stay low, ${h_('pass')} switch`;
+  const h_ = hint, tip = state[4] === 4 ? (state[3] === me ? `Hold ${h_('shoot')}, release in the green` : 'Free throw') : !practice && state[4] === 1 && state[17] ? `${h_('lob')} rebound, hold ${lowKey()} to box out` : practice && state[3] !== me ? `${h_('pass')} get the ball back, ${h_('pause')} pause or leave` : mine ? (state[3] === me ? `${h_('shoot')} shoot, ${h_('pass')} pass, ${usingPad ? 'RS' : 'arrows'} dribble, ${h_('sprint')} + ${usingPad ? 'RS up' : h_('sup')} dunk` : `${h_('pass')} call for ball`) : `${h_('shoot')} steal, ${h_('lob')} block, hold ${lowKey()} to stay low, ${h_('pass')} switch`;
   if ($('keys').textContent !== tip) $('keys').textContent = tip;
   const live = $('live'); if (live.hidden === boxHeld) { live.hidden = !boxHeld; if (boxHeld) live.firstElementChild.innerHTML = boxTable(); }
   // While icon pass is held, each teammate wears the button that throws to them.

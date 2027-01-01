@@ -35,9 +35,8 @@ namespace DH.Sim
             bool low = i.Stance || i.Stick.Y < -0.6f;
             if (Ball.State != BallState.Held)
             {
-                // Up goes for the rebound. The lob button only swats at their shot, so it cannot throw away the ball just caught.
-                bool swat = Ball.State == BallState.Shot && !OffRim && Ball.Shooter >= 0 && Players[Ball.Shooter].Team != p.Team;
-                if (i.Stick.Y > 0.6f && w.Stick.Y <= 0.6f || swat && Down(i.Lob, w.Lob)) { Jump(p); return; }
+                // The same button as a block. Secure stops it from throwing away the ball just caught.
+                if (Down(i.Lob, w.Lob)) { Jump(p); return; }
                 p.BoxOut = p.Stance = low && Ball.Shooter >= 0;
                 return;
             }
@@ -63,7 +62,7 @@ namespace DH.Sim
             }
 
             // Lob and bounce wait a moment for a second tap, which turns them into an alley-oop or a special pass.
-            if (Down(i.Lob, w.Lob))
+            if (Down(i.Lob, w.Lob) && Time > p.NoLobUntil)
             {
                 if (Time - p.LobAt < DoubleTap) { p.LobAt = -9; if (!AlleyOop(p)) Pass(p, true, false, false); return; }
                 p.LobAt = Time;
@@ -149,7 +148,31 @@ namespace DH.Sim
             p.Set(Act.Jump, 9);
             p.Released = false;
             p.JumpH = p.Leap;
+            p.Load = LoadTime(p);
+            p.ArmsUp = 0;
+            // The foot that is further through its stride takes the last step.
+            p.StepSide = p.Stride < 0.5f ? 1 : -1;
         }
+
+        /// <summary>
+        /// A block goes up off a quick dip. For a rebound there is time for a real one: a last step, knees bent and arms back,
+        /// as long as it takes for the top of the jump to meet the ball.
+        /// </summary>
+        float LoadTime(Player p)
+        {
+            if (!Rebounding) return 0.1f;
+            return M.Clamp(Spare(p), Human[p.Id].HasValue ? 0.1f : 0.14f, 0.27f);
+        }
+
+        /// <summary>How long until a jumper has to leave the floor to meet the ball near the top of their jump. Below zero it is too late.</summary>
+        internal float Spare(Player p)
+        {
+            float y = Ball.Pos.Y - p.StandReach - p.Leap * 0.65f, v = Ball.Vel.Y, root = v * v + 2 * M.G * y;
+            return root < 0 ? -1 : (v + MathF.Sqrt(root)) / M.G - MathF.Sqrt(2 * p.Leap / M.G) * 0.41f;
+        }
+
+        /// <summary>A miss is off the rim or a shot is loose, so a jump is for the ball and not at a shooter.</summary>
+        internal bool Rebounding => Phase == Phase.Live && Ball.Shooter >= 0 && (Ball.State == BallState.Loose || Ball.State == BallState.Shot && OffRim);
 
         // ---------------------------------------------------------------- rebounding
 
@@ -165,7 +188,7 @@ namespace DH.Sim
         void Reach(Player p)
         {
             if (Phase != Phase.Live || p.Released || Ball.Shooter < 0 || Ball.State != BallState.Loose && !(Ball.State == BallState.Shot && OffRim)) return;
-            float v = MathF.Sqrt(2 * M.G * p.JumpH), t0 = p.T - 0.07f, best = 99;
+            float v = MathF.Sqrt(2 * M.G * p.JumpH), t0 = p.T - p.Load, best = 99;
             Vector3 go = default;
             for (float t = 0.05f; t < 0.7f; t += 0.05f)
             {
@@ -387,7 +410,8 @@ namespace DH.Sim
             if (Ball.Holder == p.Id && Ball.State == BallState.Held) Fumble(p, push);
             p.Vel = p.Vel * 0.35f + push;
             p.Set(Act.Down, dur);
-            p.Impact = push * 2f + new Vector3(0, 0.8f, 0); p.ImpactSeq++;
+            // Hit on the way up, they stop rising.
+            p.Impact = push * 2f + new Vector3(0, p.Airborne ? -2.5f : 0.8f, 0); p.ImpactSeq++;
             Emit(Ev.Knockdown, p.Id, push.Length());
         }
 
@@ -406,6 +430,7 @@ namespace DH.Sim
             p.StealCooldown -= Dt;
             p.MoveCooldown -= Dt;
             p.FollowThrough = MathF.Max(0, p.FollowThrough - Dt);
+            p.Land = MathF.Max(0, p.Land - Dt / 0.28f);
             bool mine = Ball.State == BallState.Held && Ball.Holder == p.Id;
             Vector3 was = p.Vel;
             if (p.Act != Act.Free) p.Plant = 0;
@@ -421,7 +446,7 @@ namespace DH.Sim
                 case Act.Dunk: StepDunk(p); break;
                 case Act.Hang:
                     p.Vel = Vector3.Zero;
-                    if (p.T > 0.12f && (!(p.In.Stick.Length() > 0.6f) || p.T > 1.1f)) { p.JumpH = 0; p.Set(Act.Jump, 9); p.Released = true; p.Vel = Vector3.Zero; }
+                    if (p.T > 0.12f && (!(p.In.Stick.Length() > 0.6f) || p.T > 1.1f)) { p.JumpH = p.Load = 0; p.Set(Act.Jump, 9); p.Released = true; p.Vel = Vector3.Zero; }
                     break;
                 case Act.Dribble:
                     if (p.Move == DribbleMove.Spin) p.Spin = p.MoveSide * 2 * MathF.PI * M.Smooth(p.T / p.Dur);
@@ -549,7 +574,7 @@ namespace DH.Sim
             {
                 float t = p.T - up, v = M.G * apex;
                 p.Pos.Y = MathF.Max(0, v * t - 0.5f * M.G * t * t);
-                if (p.Released && p.Pos.Y <= 0) { p.Set(Act.Free, 0); return; }
+                if (p.Released && p.Pos.Y <= 0) { p.Set(Act.Free, 0); p.Land = 1; return; }
             }
             if (p.Released) return;
             float contest = Contest(p);
@@ -682,7 +707,7 @@ namespace DH.Sim
         }
 
         /// <summary>Come down from wherever the jump ended.</summary>
-        static void Drop(Player p) { p.JumpH = 0; p.Released = true; p.Spin = 0; p.Set(Act.Jump, 9); }
+        static void Drop(Player p) { p.JumpH = p.Load = 0; p.Released = true; p.Spin = 0; p.Set(Act.Jump, 9); }
 
         void StepJump(Player p)
         {
@@ -692,13 +717,19 @@ namespace DH.Sim
             if (p.Released) p.Pos.Y = MathF.Max(0, p.Pos.Y - M.G * p.T * Dt);
             else
             {
-                const float crouch = 0.07f;
-                float t = p.T - crouch, v = MathF.Sqrt(2 * M.G * p.JumpH);
+                float t = p.T - p.Load, v = MathF.Sqrt(2 * M.G * p.JumpH);
+                // Arms drive up with the legs, and come down once the ball is gone or the body is falling.
+                bool gone = Ball.State == BallState.Held && Players[Ball.Holder].Team == p.Team || Ball.State == BallState.Held && !Players[Ball.Holder].Airborne && Players[Ball.Holder].Act != Act.Gather;
+                // No use reaching for a rebound that has dropped past them.
+                gone |= Rebounding && (Ball.Pos.Y < p.Pos.Y + p.Build.Height * 0.85f || M.FlatDist(Ball.Pos, p.Pos) > 2.2f);
+                bool up = t > -0.05f && t < v / M.G + 0.04f && !gone;
+                p.ArmsUp = M.Clamp01(p.ArmsUp + Dt / (up ? 0.17f : -0.22f));
                 if (t < 0) return;
                 p.Pos.Y = v * t - 0.5f * M.G * t * t;
             }
-            if (p.Pos.Y > 0 || p.T < 0.1f) return;
+            if (p.Pos.Y > 0 || p.T < p.Load + 0.03f) return;
             p.Pos.Y = 0;
+            p.Land = 1;
             p.Set(Act.Free, 0);
         }
 

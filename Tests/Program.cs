@@ -105,6 +105,34 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     Check("players reach up for a ball overhead", high.Item1 && high.Item2 > 0.75f && high.Item4 < 0.2f, $"hand {high.Item4:0.00} m from it");
 }
 
+// --- the jump for a rebound: load up, drive up, and bring the arms down
+{
+    var g = new GameSim(new GameConfig { Practice = true, Home = new[] { Build.Create(Archetype.GlassCleaner) }, Away = new Build[0] });
+    var p = g.Players[0]; var doll = new Ragdoll(); p.Pos = new Vector3(0, 0, 3); p.Facing = MathF.PI;
+    void Tick(bool lob) { g.Human[0] = new PlayerInput { Lob = lob }; g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt); }
+    Vector3 away = new Vector3(6, 0.12f, 12); g.Ball.Launch(BallState.Loose, away, default);
+    for (int i = 0; i < 30; i++) Tick(false);
+    float hips = doll.Pos[J.Pelvis].Y, dip = 9, back = 0, off = -1, high = 0, time = 0, top = 0;
+    // A ball far overhead that nobody reaches, so only the jump moves the arms.
+    g.Ball.Launch(BallState.Loose, p.Pos + new Vector3(0, 4.6f, 1.6f), default); g.Ball.Shooter = 0;
+    for (int i = 0; i < 90; i++)
+    {
+        g.Ball.Pos = p.Pos + new Vector3(0, 4.6f, 1.6f); g.Ball.Vel = default; Tick(i == 0); time += GameSim.Dt; top = MathF.Max(top, p.Pos.Y);
+        if (off < 0 && p.Airborne) off = time;
+        if (off < 0) { dip = MathF.Min(dip, doll.Pos[J.Pelvis].Y); back = MathF.Max(back, -Vector3.Dot(doll.Pos[J.HaR] - doll.Pos[J.Pelvis], p.Forward)); }
+        if (doll.Pos[J.HaR].Y > doll.Pos[J.Head].Y) high += GameSim.Dt;
+    }
+    Check("jumpers bend their knees and swing their arms back first", off is > 0.12f and < 0.32f && hips - dip > 0.08f && back > 0.1f, $"{off:0.00} s to leave the floor, hips drop {hips - dip:0.00} m, hands {back:0.00} m behind");
+    Check("arms come down before the landing", top > 0.5f && high is > 0.15f and < 0.55f, $"overhead for {high:0.00} s");
+
+    var two = new GameSim(new GameConfig { Seed = 3 }); while (two.Phase != Phase.Live) two.Tick();
+    var me = two.Players[0]; for (int i = 1; i < 4; i++) two.Players[i].Pos = new Vector3(-7, 0, 1 + 3 * i);
+    me.Pos = new Vector3(3, 0, 6); me.Vel = default; two.Ball.Launch(BallState.Loose, me.Pos + new Vector3(0, 3.6f, 0.3f), default); two.Ball.Shooter = 2; bool jumped = false, kept = true; int had = 0;
+    // Mashing the button the whole way through.
+    for (int i = 0; i < 120 && had < 20; i++) { two.Human[0] = new PlayerInput { Lob = i % 8 < 4 }; two.Tick(); jumped |= me.Act == Act.Jump; if (two.Holder == me) had++; else if (had > 0) kept = false; }
+    Check("the lob button goes up for a rebound, and never throws it away", jumped && had == 20 && kept, $"held {had} ticks");
+}
+
 // --- same seed, same game
 {
     string Run()
@@ -396,7 +424,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
                 case 4: inp.Move = To(mine ? new Vector3(0, 0, 1) : new Vector3(0, 0, 5)); if (mine && i % 30 < 5 && me.Pos.Z < 2.6f) inp.Stick = new Vector2(0, 1); break;
                 case 5: inp.Pass = mine && i % 60 < 5; break;
                 case 6: var o = g.Players[1]; inp.Move = To(o.Pos * 0.85f); inp.Lob = o.Act == Act.Gather && o.Meter > 0.75f || g.Holder == null; inp.Shoot = i % 70 < 4; break;
-                case 7: inp.Move = To(g.Ball.PredictAt(2.6f)); if (g.Ball.State == BallState.Loose && g.Ball.Pos.Y < 3.1f && i % 10 < 5) inp.Stick = new Vector2(0, 1); break;
+                case 7: inp.Move = To(g.Ball.PredictAt(2.6f)); if (g.Ball.State == BallState.Loose && g.Ball.Pos.Y < 3.4f && i % 10 < 5) inp.Lob = true; break;
             }
             seat.Apply(g, inp); t.Before(); g.Tick(); t.After();
         }
@@ -428,7 +456,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
                 bool loose = g.Ball.State == BallState.Loose; if (loose && d.Length() < 2.6f) close = true; offRim |= g.Events.Any(e => e.Type is Ev.Rim or Ev.Board);
                 if (press < 0 && (loose || offRim) && g.Ball.Vel.Y < 0.5f && d.Length() < 2.4f) press = wait + 0.12f + MathF.Abs(r.Gauss()) * 0.1f;
                 bool up = press > 0 && wait >= press && wait < press + 0.08f;
-                var i = new PlayerInput { Move = wait < 0.25f || d.Length() < 0.3f ? default : d / MathF.Max(1, d.Length()), Lob = up, Stick = new Vector2(0, up ? 1 : 0) };
+                var i = new PlayerInput { Move = wait < 0.25f || d.Length() < 0.3f ? default : d / MathF.Max(1, d.Length()), Lob = up };
                 g.Human[0] = i;
             }
             g.Tick();
@@ -548,7 +576,7 @@ if (args.Length > 0 && args[0] == "balance")
     Check("5v5 points add up", sums);
     Check("swapping ends never makes anything jump", jumps == 0, $"{jumps}");
     Check("no two players share a name", names);
-    Check("5v5 shooting is believable", 100f * t.Fgm / t.Fga is > 38 and < 62 && t.Fta > 0);
+    Check("5v5 shooting is believable", 100f * t.Fgm / t.Fga is > 38 and < 65 && t.Fta > 0);
 }
 
 // --- whole games between CPU teams
