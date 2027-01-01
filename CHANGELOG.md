@@ -9,6 +9,15 @@ Every change to the game, newest first. To change something, give Claude its num
 
 **Adding an entry:** put it at the top with the next number. Never renumber old ones. If a change replaces or undoes an earlier one, say so in both.
 
+## January 1, 2027: computer offense
+
+In [PR 6](https://github.com/greatescape5/stick-basketball/pull/6).
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 48 | **Computer players run an offense** | The player with the ball picks one of four things: a pick and roll, a give and go, going one on one, or reading the defense. Off the ball, teammates cut, change spots more often, and keep moving while a pass is in the air. Screeners roll to the basket or pop out for a jumper. In 5v5, a player bringing it up keeps going if the lane is open. | How often each is picked: `pick`, `give` and `iso` in `Touch`. Cuts and spots: `OffBall`. Screens: `UseScreen` and `Roll`. All in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`3979ee9`](https://github.com/greatescape5/stick-basketball/commit/3979ee9) |
+| 47 | **No more instant shots** | Computer players, your teammates included, hold the ball or make a dribble move before a jump shot, and need room to take one. They need less room the longer the possession lasts. A good shooter left wide open can still shoot off the pass, and anyone who catches it under the basket goes straight up. | `HoldLeast`, `HoldMost` and `Hurry` above `Touch`, and `room` in `Offense`, in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`3979ee9`](https://github.com/greatescape5/stick-basketball/commit/3979ee9) |
+
 ## January 1, 2027: physics
 
 In [PR 5](https://github.com/greatescape5/stick-basketball/pull/5).
