@@ -193,7 +193,11 @@ namespace DH.Sim
             Quaternion flat = Quaternion.CreateFromAxisAngle(up, yaw), loose = Quaternion.Slerp(flat, Turn[shin], 0.6f);
             Vector3 body = Vector3.Transform(up, hips);
             if (body.Y < 0.5f) off = 1;
-            Put(foot, ankle, Quaternion.Slerp(flat, loose, off));
+            // Toes stop at the floor.
+            Quaternion q = Quaternion.Slerp(flat, loose, off);
+            for (int i = 0; i < 6 && off > 0.01f && ankle.Y + Vector3.Transform(new Vector3(0, -rest[foot].Y, 0.19f) * Scale, q).Y < 0; i++)
+                q = Quaternion.Slerp(flat, loose, off *= 0.6f);
+            Put(foot, ankle, q);
         }
 
         /// <summary>How thick the shoes are under the heel.</summary>

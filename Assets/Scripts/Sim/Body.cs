@@ -278,11 +278,16 @@ namespace DH.Sim
                 {
                     // A cut stands on the outside foot, which stays where it landed.
                     if (p.Dig > 0.02f && s == p.PlantSide) at = Vector3.Lerp(at, new Vector3(p.PlantFoot.X, p.Pos.Y + foot, p.PlantFoot.Z), M.Smooth(p.Dig));
+                    // The other one is already on its way, so they never end up side by side.
+                    else if (p.Dig > 0.02f) at += right * s * 0.16f * M.Smooth(p.Dig);
                     // Slow or standing, a step toward the ball with the near foot and the other left behind to balance.
                     if (p.Grab > 0)
                     {
                         After(p, out _, out _, out Vector3 dir, out float low, out float far);
                         at += dir * ((s == p.GrabSide ? 0.34f : -0.26f) * MathF.Max(low * 0.7f, far) * M.Smooth(p.Grab) * (1 - M.Clamp01(speed / 3)));
+                        // Beside a ball on the floor, never through it.
+                        Vector3 off = M.Flat(at - p.GrabAt);
+                        if (p.GrabAt.Y - p.Pos.Y < 0.35f && off.Length() < 0.26f) at += (M.Norm(off, right * s) * 0.26f - off) * M.Smooth(p.Grab);
                     }
                 }
                 o[ft] = at;
