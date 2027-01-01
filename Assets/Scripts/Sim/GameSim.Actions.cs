@@ -496,7 +496,7 @@ namespace DH.Sim
             else yaw = M.Yaw(Ball.Pos - p.Pos);
             // Turning to run is slower with speed behind it. Going for a loose ball, they square up to it.
             if (!ball && p.Grab > 0.1f && M.FlatDist(p.GrabAt, p.Pos) > 0.25f) yaw = M.Yaw(p.GrabAt - p.Pos);
-            p.Facing = M.TurnTo(p.Facing, yaw, M.Lerp(12, 8, p.Speed / 7) * Dt);
+            p.Facing = M.TurnTo(p.Facing, yaw, M.Lerp(12, p.Grab > 0.1f ? 12 : 8, p.Speed / 7) * Dt);
         }
 
         /// <summary>

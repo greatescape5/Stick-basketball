@@ -537,9 +537,11 @@ namespace DH.Sim
             foreach (Player p in Players)
             {
                 // The hands have to be out, and the ball within an arm's length of wherever the shoulders have leaned to.
-                if (!CanCatch(p) || p.Grab < 0.72f) continue;
-                float d = (Ball.Pos - Body.Shoulders(p)).Length() - p.Arm - Court.BallR;
-                if (d > (p.Act == Act.Jump && Human[p.Id].HasValue ? 0.12f : 0.03f)) continue;
+                if (!CanCatch(p) || p.Grab < 0.72f || Body.Facing(p) < 0.6f) continue;
+                float d = (Ball.Pos - Body.Shoulders(p)).Length() - p.Arm;
+                // A little give for someone stooping to a ball on the floor, and more the longer it lies there, so it never stays stuck at their feet.
+                float give = p.Act == Act.Jump && Human[p.Id].HasValue ? 0.06f : Ball.Pos.Y < 0.5f ? 0.05f + M.Clamp((Ball.Age - 2.5f) * 0.2f, 0, 0.6f) : 0;
+                if (d > give) continue;
                 float reb = p.Team == Possession ? p.Build.R.OffReb : p.Build.R.DefReb;
                 float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0) - (Human[p.Id].HasValue && p.Act == Act.Jump ? 0.2f : 0);
                 if (s < score) { score = s; best = p; }
@@ -645,7 +647,7 @@ namespace DH.Sim
         public float Wobble(Player p, float contest)
         {
             if (Phase == Phase.FreeThrow) return M.Lerp(0.017f, 0.008f, (ShotRating(p) - 50) / 45f);
-            return M.Lerp(0.015f, 0.0081f, ShotRating(p) / 99f) * (1 + 0.9f * contest) * (1.2f - 0.2f * p.Stamina);
+            return M.Lerp(0.0138f, 0.0085f, ShotRating(p) / 99f) * (1 + 0.9f * contest) * (1.2f - 0.2f * p.Stamina);
         }
 
         /// <summary>Releasing this far outside the green, as a share of the meter, makes the shot that much short or long.</summary>

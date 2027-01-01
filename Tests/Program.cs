@@ -82,21 +82,24 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     float stop = Until(g, Vector2.UnitY, q => { dug |= q.Dig > 0.5f; return q.Vel.Z >= 0; }), slid = from - p.Pos.Z, back = Until(g, Vector2.UnitY, q => q.Vel.Z > 4);
     Check("a sprinter needs time to start, and plants a foot to turn back", start is > 0.3f and < 0.9f && dug && stop is > 0.1f and < 0.4f && slid > 0.3f && back > 0.15f, $"{start:0.00} s to speed, {stop:0.00} s and {slid:0.0} m to stop, {back:0.00} s back to speed");
 
-    (bool, float, float, float) Fetch(Vector3 at, Vector3 vel)
+    (bool, float, float, float, float) Fetch(Vector3 at, Vector3 vel)
     {
         var g = new GameSim(new GameConfig { Seed = 3 }); while (g.Phase != Phase.Live) g.Tick();
         for (int i = 1; i < 4; i++) g.Players[i].Pos = new Vector3(-7, 0, 1 + 3 * i);
-        var p = g.Players[0]; p.Pos = new Vector3(3, 0, 6); p.Vel = default; p.Facing = 0; var doll = new Ragdoll(); float low = 9, gap = 9, tip = 0;
+        var p = g.Players[0]; p.Pos = new Vector3(3, 0, 6); p.Vel = default; p.Facing = 0; var doll = new Ragdoll(); float low = 9, gap = 9, tip = 0, back = 0;
         g.Ball.Launch(BallState.Loose, p.Pos + at, vel); g.Ball.Shooter = g.Ball.Passer = -1;
         for (int i = 0; i < 90 && g.Ball.State == BallState.Loose; i++)
         {
             g.Human[0] = default(PlayerInput); var was = g.Ball.Pos; g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt);
             low = MathF.Min(low, doll.Pos[J.Neck].Y / p.Build.Height); tip = MathF.Max(tip, M.Flat(doll.Pos[J.Neck] - doll.Pos[J.Pelvis]).Length());
+            back = MathF.Max(back, -Vector3.Dot(Vector3.Normalize(doll.Pos[J.Neck] - doll.Pos[J.Pelvis]), p.Forward));
             gap = MathF.Min((doll.Pos[J.HaL] - was).Length(), (doll.Pos[J.HaR] - was).Length()) - Court.BallR;
         }
-        return (g.Holder == p, low, tip, gap);
+        return (g.Holder == p, low, tip, gap, back);
     }
-    var floor = Fetch(new Vector3(0.2f, 0.12f, 0.7f), default); var wide = Fetch(new Vector3(1.05f, 1.3f, 0.6f), new Vector3(0, 2, 0)); var high = Fetch(new Vector3(0, 3.6f, 0.5f), default);
+    var floor = Fetch(new Vector3(0.2f, 0.12f, 0.7f), default); var wide = Fetch(new Vector3(0.8f, 1.3f, 0.5f), new Vector3(0, 2, 0)); var high = Fetch(new Vector3(0, 3.6f, 0.5f), default);
+    var behind = Fetch(new Vector3(0.1f, 0.12f, -0.8f), default);
+    Check("players turn round for a ball behind them instead of bending backwards", behind.Item1 && behind.Item5 < 0.25f, $"leaning back {behind.Item5:0.00}");
     Check("players bend down for a ball on the floor", floor.Item1 && floor.Item2 < 0.66f && floor.Item4 < 0.2f, $"neck down to {floor.Item2:0.00} of height, hand {floor.Item4:0.00} m from it");
     Check("players lean out for a ball beside them", wide.Item1 && wide.Item3 > 0.2f && wide.Item4 < 0.2f, $"leaning {wide.Item3:0.00} m, hand {wide.Item4:0.00} m from it");
     Check("players reach up for a ball overhead", high.Item1 && high.Item2 > 0.75f && high.Item4 < 0.2f, $"hand {high.Item4:0.00} m from it");
@@ -120,32 +123,36 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     var rest = Enumerable.Range(0, B.Count).Select(i => new Vector3(n[i * 3], n[i * 3 + 1], n[i * 3 + 2])).ToArray();
     bool whole = true;
     float low = 9;
-    int held = 0, touch = 0, near = 0, facing = 0;
+    int held = 0, touch = 0, near = 0, facing = 0; var caught = new List<float>(); var cocked = new List<float>();
     for (int seed = 1; seed <= 3; seed++)
     {
         var g = new GameSim(Cfg(seed));
         var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
         var rigs = g.Players.Select(p => new Rig(rest, 1.98f, p.Build)).ToArray();
+        bool loose = false;
         for (int t = 0; t < 9000; t++)
         {
             g.Tick();
+            bool taken = loose && g.Ball.State == BallState.Held && g.Phase == Phase.Live; loose = g.Ball.State == BallState.Loose;
             for (int i = 0; i < rigs.Length; i++)
             {
                 Player p = g.Players[i];
                 Rig r = rigs[i];
                 dolls[i].Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned);
-                r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
-                float palm = 9;
+                r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos, Body.Hold(p));
+                float palm = 9, wrist = 0;
                 for (int b = 0; b < B.Driven; b++) whole &= (r.Pos[b] - r.Pos[B.Hips]).Length() < 1.7f && MathF.Abs(r.Turn[b].Length() - 1) < 0.01f;
                 for (int s = 0; s < 2; s++)
                 {
                     low = MathF.Min(low, r.Pos[B.FootL + s].Y);
                     Vector3 at = r.Pos[B.HandL + s] + Vector3.Transform((rest[B.MiddleL + s] - rest[B.HandL + s]) * 0.85f * r.Scale, r.Turn[B.HandL + s]);
-                    palm = MathF.Min(palm, (at - g.Ball.Pos).Length() - Court.BallR);
+                    float gap = (at - g.Ball.Pos).Length() - Court.BallR;
+                    if (gap < palm) { palm = gap; wrist = MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(at - r.Pos[B.HandL + s]), Vector3.Normalize(r.Pos[B.HandL + s] - r.Pos[B.ForeL + s])), -1, 1)) * 180 / MathF.PI; }
                     if (g.Ball.State != BallState.Held || g.Ball.Holder != p.Id || (at - g.Ball.Pos).Length() > Court.BallR + 0.06f) continue;
                     near++;
                     if (Vector3.Dot(r.Palm[s], Vector3.Normalize(g.Ball.Pos - at)) > 0.5f) facing++;
                 }
+                if (taken && g.Ball.Holder == p.Id) { caught.Add(palm); cocked.Add(wrist); }
                 if (p.Act != Act.Gather || g.Ball.State != BallState.Held || g.Ball.Holder != p.Id) continue;
                 held++;
                 if (palm < 0.06f) touch++;
@@ -153,6 +160,8 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         }
     }
     Check("player models never stretch apart or sink into the floor", whole && low > 0.04f, $"lowest ankle {low:0.00} m");
+    caught.Sort(); cocked.Sort();
+    Check("loose balls are caught in the hand, with a straight wrist", caught.Count > 15 && caught[caught.Count * 9 / 10] < 0.2f && cocked[cocked.Count * 9 / 10] < 65, $"{caught.Count} catches, palm {caught[caught.Count / 2]:0.00} m off and wrist bent {cocked[cocked.Count / 2]:0} degrees, 9 in 10 within {caught[caught.Count * 9 / 10]:0.00} m and {cocked[cocked.Count * 9 / 10]:0}");
     Check("shooters keep a hand on the ball", held > 100 && touch > held * 0.95f, $"{100f * touch / Math.Max(1, held):0}% of {held} ticks");
     Check("the palm faces the ball, never the back of the hand", near > 1000 && facing > near * 0.98f, $"{100f * facing / Math.Max(1, near):0.0}% of {near}");
 
@@ -212,11 +221,11 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
             g.Tick();
             Body.Solve(p, g.Ball, g.Time, pose);
             doll.Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned);
-            rig.Solve(doll.Pos, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
+            rig.Solve(doll.Pos, g.WorldFacing(p), g.Ball.Pos, Body.Hold(p));
             Vector3 nowL = rig.Pos[B.HandL] - rig.Pos[B.Hips], nowR = rig.Pos[B.HandR] - rig.Pos[B.Hips];
             if (i > 0) fast = MathF.Max(fast, MathF.Max((nowL - wasL).Length(), (nowR - wasR).Length()));
             wasL = nowL; wasR = nowR;
-            rig.Solve(pose, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
+            rig.Solve(pose, g.WorldFacing(p), g.Ball.Pos, Body.Hold(p));
             float H = p.Build.Height, m = p.Meter;
             if (m > 0.18f && m < 0.26f) { side = Vector3.Dot(g.Ball.Pos - p.Pos, p.RightDir) * hand; pocket = g.Ball.Pos.Y / H; }
             if (m > 0 && m < 0.5f) knee = MathF.Min(knee, MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(pose[J.HipR] - pose[J.KnR]), Vector3.Normalize(pose[J.FtR] - pose[J.KnR])), -1, 1)) * 180 / MathF.PI);

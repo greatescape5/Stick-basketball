@@ -76,12 +76,27 @@ namespace DH.Sim
             float H = p.Build.Height, w = M.Smooth(p.Grab), y = p.GrabAt.Y - p.Pos.Y;
             Vector3 d = M.Flat(p.GrabAt - p.Pos);
             dir = M.Norm(d, p.Forward);
+            // Backs do not bend backwards: the lean for a ball behind goes out to the side, and fades until they have turned round.
+            float ahead = Vector3.Dot(dir, p.Forward), turned = M.Smooth(1 + MathF.Min(0, ahead - 0.1f) * 1.4f);
+            if (ahead < 0.1f) dir = M.Norm(dir - p.Forward * (ahead - 0.1f), p.Forward);
             low = p.Airborne ? 0 : M.Clamp01((0.62f - y / H) * 2);
             far = M.Clamp01((d.Length() - 0.35f) / 0.7f);
             float high = M.Clamp01((y / H - 0.82f) * 3);
-            knees = w * low * 1.35f;
-            tip = w * M.Lerp(far * (0.5f - 0.2f * high), 0.8f + 0.35f * far, low);
+            knees = w * low * 1.55f;
+            tip = w * turned * M.Lerp(far * (0.5f - 0.2f * high), 0.95f + 0.22f * far, low);
         }
+
+        /// <summary>How well placed the hands are for the ball they are after: 1 in front or close in, 0 well behind the back.</summary>
+        public static float Facing(Player p)
+        {
+            Vector3 d = M.Flat(p.GrabAt - p.Pos);
+            float l = d.Length();
+            return MathF.Max(M.Smooth((Vector3.Dot(d / MathF.Max(l, 1e-3f), p.Forward) + 0.7f) * 1.6f), 1 - M.Smooth((l - 0.15f) / 0.25f));
+        }
+
+        /// <summary>What Rig.Solve needs to know about the hands: Grip, or Snatch while going after a loose ball.</summary>
+        public static float Hold(Player p) => p.Grab > 0.1f && (p.Act == Act.Free || p.Act == Act.Jump) && !Following(p) ? Snatch : Grip(p);
+        public const float Snatch = 4;
 
         /// <summary>The middle of the shoulders while going after a ball.</summary>
         public static Vector3 Shoulders(Player p)
@@ -172,7 +187,7 @@ namespace DH.Sim
             else if (p.Act == Act.Steal) crouch = 0.45f;
             else if (p.Act == Act.GetUp) crouch = M.Lerp(1.1f, 0.2f, p.T / p.Dur);
             else if (p.Act == Act.Free && has) crouch = 0.3f;
-            crouch += p.Dig * 0.42f;
+            crouch += p.Dig * 0.3f;
             After(p, out float knees, out float tip, out Vector3 after, out _, out _);
             crouch = MathF.Max(crouch * (1 - M.Smooth(p.Grab) * 0.5f), knees);
             if (air) crouch = 0;
@@ -189,8 +204,8 @@ namespace DH.Sim
             if (p.Act == Act.Hang) lean = 0.1f;
             float side = M.Clamp(Vector3.Dot(vel, right) * 0.02f, -0.1f, 0.1f);
             // Into the push: forward out of a start, back against a stop, and over toward the inside of a turn.
-            lean += M.Clamp(Vector3.Dot(p.Push, fwd) * 0.016f, -0.3f, 0.22f);
-            side += M.Clamp(Vector3.Dot(p.Push, right) * 0.02f, -0.32f, 0.32f);
+            lean += M.Clamp(Vector3.Dot(p.Push, fwd) * 0.02f, -0.28f, 0.26f);
+            side += M.Clamp(Vector3.Dot(p.Push, right) * 0.032f, -0.48f, 0.48f);
             Vector3 spine = Vector3.Normalize(up + fwd * lean + right * side);
             if (p.Grab > 0) spine = Vector3.Normalize(Vector3.Lerp(spine, up * MathF.Cos(tip) + after * MathF.Sin(tip), M.Smooth(p.Grab)));
             Vector3 pelvis = p.Pos + up * (hipH + bob) - fwd * crouch * 0.12f;
@@ -349,8 +364,11 @@ namespace DH.Sim
                     // Both hands when it is close or overhead, otherwise the near one at full stretch and the other out for balance.
                     After(p, out _, out _, out Vector3 dir, out float low, out float far);
                     bool near = s == p.GrabSide || far < 0.55f;
-                    Vector3 to = near ? ball.Pos + right * s * 0.1f : o[sh] - dir * arm * 0.35f + right * s * arm * 0.5f - up * arm * 0.15f;
-                    t = Vector3.Lerp(t, to, M.Smooth(p.Grab * 1.4f));
+                    // Beside the ball rather than straight behind it, so the wrist stays in line with the arm.
+                    Vector3 line = M.Norm(ball.Pos - o[sh], fwd), round = far < 0.55f ? right * s : right * s * 0.7f + up * 0.7f;
+                    round = M.Norm(round - line * Vector3.Dot(round, line), up);
+                    Vector3 to = near ? ball.Pos + Vector3.Normalize(round - line * 0.45f) * (Court.BallR + 0.025f) : o[sh] - dir * arm * 0.35f + right * s * arm * 0.5f - up * arm * 0.15f;
+                    t = Vector3.Lerp(t, to, M.Smooth(p.Grab * 1.4f) * Facing(p));
                 }
                 o[ha] = t;
                 Vector3 hint = -up * 0.7f - fwd * 0.5f + right * s * 0.25f;
