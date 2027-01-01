@@ -1,4 +1,4 @@
-"""Renders check sheets from the built .blend files. Usage: python render_previews.py M turn|faces|sliders|poses|build|close|tones [out folder] [samples]"""
+"""Renders check sheets from the built .blend files. Usage: python render_previews.py M turn|faces|sliders|poses|build|back|close|tones [out folder] [samples]"""
 import json
 import math
 import os
@@ -101,6 +101,14 @@ def main():
             sc.frame_set(1)
             jump = n == "JumpShot"
             shot(a, (0, -0.1, 1.5 if jump else mid[2]), 2.95 if jump else 2.3, 560 if jump else 760, 760)
+    elif sheet == "back":  # upper body from behind: A-pose, T-pose, jump shot, defense
+        chest = arm.data.bones["mixamorig:Spine2"].head_local.z
+        shot(180, (0, 0, chest + 0.05), 1.0, 700, 700)
+        for n, up in (("TPose", 0.05), ("JumpShot", 0.4), ("DefensiveCrouch", -0.3)):
+            arm.animation_data.action = bpy.data.actions["DH_Test_" + n]
+            sc.frame_set(1)
+            shot(180, (0, 0, chest + up), 1.0, 700, 700)
+        cols = 4
     elif sheet == "close":  # eyes, mouth, ears, hands
         cols = 3
         hand = arm.data.bones["mixamorig:LeftHandMiddle1"].head_local
