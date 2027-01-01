@@ -59,6 +59,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Running, dribbling and arm swing | `Body.cs`, following `Docs/movement-spec.md` |
 | Replay recording and highlight clips | `Reel.cs` (viewer in `Game/Replay.cs`) |
 | CPU skill | The three numbers at the top of `Cpu.cs` |
+| How long CPU players hold the ball, and what they run | `HoldLeast`, `HoldMost`, `Hurry` and `Touch` in `Cpu.cs` |
 
 After a change, run the checks. They play 60 CPU games of 2v2 24 of 3v3 and 16 of 5v5, and print a box score per build:
 

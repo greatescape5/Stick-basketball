@@ -452,6 +452,35 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     Check("a person near a miss gets a fair share of the rebounds", got > near * 0.35f, $"{got} of {near} near, {misses} misses");
 }
 
+// --- offense: size it up, run something, and keep moving, for the computer and for a person's teammate
+{
+    (float held, float moved, float still, int used, int shots) Watch(bool person)
+    {
+        var held = new List<float>(); int moved = 0, used = 0, still = 0, off = 0;
+        for (int s = 0; s < 16; s++)
+        {
+            var g = new GameSim(Cfg(700 + s)); int last = -1, moves = 0; float got = 0, mine = 0; var was = new Act[4];
+            while (g.Phase != Phase.Over && g.Time < 1500)
+            {
+                // The person brings it to the top, waits two seconds and passes.
+                var me = g.Players[0]; bool on = person && g.Holder == me && g.Phase == Phase.Live && !g.NeedsClear; mine = on ? mine + GameSim.Dt : 0;
+                g.Human[0] = on ? new PlayerInput { Move = new Vector2(-me.Pos.X, 7.6f - me.Pos.Z) * 0.5f, Pass = mine > 2 && (int)(mine * 10) % 3 == 0 } : null;
+                int screen = g.ScreenFor; g.Tick(); if (screen >= 0 && g.ScreenFor < 0) used++;
+                var h = g.Holder; if (g.Phase != Phase.Live || h == null) { if (g.Ball.State != BallState.Pass) last = -1; for (int k = 0; k < 4; k++) was[k] = g.Players[k].Act; continue; }
+                if (h.Id != last || g.NeedsClear) { last = h.Id; got = g.Time; moves = 0; }
+                if (h.Act == Act.Dribble && was[h.Id] != Act.Dribble) moves++;
+                if (h.Act == Act.Gather && was[h.Id] != Act.Gather && (!person || h.Id == 1)) { held.Add(g.Time - got); if (moves > 0) moved++; }
+                foreach (var p in g.Players) { was[p.Id] = p.Act; if (p.Team == h.Team && p != h && !g.NeedsClear) { off++; if (p.Speed < 0.5f) still++; } }
+            }
+        }
+        held.Sort(); return (held[held.Count / 2], moved / (float)held.Count, still / (float)off, used, held.Count);
+    }
+    var cpu = Watch(false); var mate = Watch(true);
+    string Say((float held, float moved, float still, int used, int shots) w) => $"{w.shots} jump shots, held {w.held:0.0} s, {100 * w.moved:0}% after a dribble move, {w.used} screens used, off the ball standing {100 * w.still:0}% of the time";
+    Check("the computer works for a jump shot", cpu.held > 1.8f && cpu.moved > 0.4f && cpu.used > 50 && cpu.still < 0.35f, Say(cpu));
+    Check("a teammate holds or dribbles before shooting a person's pass", mate.held > 1.5f && mate.still < 0.35f, Say(mate));
+}
+
 // --- replays
 {
     int clips = 0; bool whole = true, moves = true; var names = new HashSet<string>(); int winners = 0, capped = 0;

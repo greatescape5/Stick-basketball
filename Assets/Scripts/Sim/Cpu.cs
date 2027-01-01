@@ -6,8 +6,19 @@ namespace DH.Sim
     /// <summary>CPU players. They only produce controller input, so they play by exactly the same rules as a person.</summary>
     sealed class Cpu
     {
+        /// <summary>What a ball handler means to do with this touch.</summary>
+        enum Plan { Read, PickAndRoll, GiveAndGo, Iso }
+
         sealed class Brain
         {
+            // This touch: when it began, how long to hold the ball before a jump shot, and what has been tried so far.
+            public float TouchAt, HeldAt = -9, Settle, Patience, GoAt;
+            public int Moves;
+            public Plan Plan;
+            public bool Called;
+            /// <summary>Where a drive bends round a screen, until the handler is past it.</summary>
+            public Vector3? Via;
+
             public float NextThink, ReleaseAt, SpotUntil, CutUntil, JumpAt = -1, GoUpAt = -1, DriveUntil, ProbeSide = 1, NextSteal;
             public Vector3 SpotAt, Seen;
             public int JumpFor = -1;
@@ -33,6 +44,7 @@ namespace DH.Sim
             Brain b = brains[p.Id];
             PlayerInput i = default;
             Ball ball = g.Ball;
+            if (g.NeedsClear) clearedAt = g.Time;
             if (ball.State == BallState.Held && ball.Holder == p.Id) Offense(p, b, ref i);
             else if (ball.State == BallState.Loose || ball.State == BallState.Shot) Rebound(p, b, ref i);
             else if (g.Possession == p.Team) OffBall(p, b, ref i);
@@ -64,6 +76,7 @@ namespace DH.Sim
             {
                 b.SpotAt = Court.Turn(b.SpotAt); b.Seen = Court.Turn(b.Seen);
                 b.SpotUntil = b.CutUntil = b.DriveUntil = 0;
+                b.Via = null;
             }
         }
 
@@ -124,19 +137,53 @@ namespace DH.Sim
             return (pGreen + (1 - pGreen) * g.MakeChance(p, contest, timing * 0.6f)) * g.Points(p.Pos) / (g.Config.Full ? 2f : 1f);
         }
 
+        /// <summary>Shortest and longest time a player sizes things up before a jump shot, in seconds. Open catch-and-shoot looks skip it.</summary>
+        const float HoldLeast = 1.3f, HoldMost = 3.0f;
+        /// <summary>Seconds into a possession before a team settles for a contested shot.</summary>
+        const float Hurry = 13;
+
+        float clearedAt = -9;
+
+        /// <summary>A new touch: decide how long to hold it and what to run.</summary>
+        void Touch(Player p, Brain b, float clock)
+        {
+            Ratings r = p.Build.R;
+            b.TouchAt = g.Time;
+            b.Moves = 0;
+            b.Called = false;
+            b.Via = null;
+            b.DriveUntil = 0;
+            b.NextThink = g.Time + g.Rng.Range(0.25f, 0.5f);
+            b.Settle = g.Rng.Range(HoldLeast, HoldMost);
+            b.GoAt = g.Time + g.Rng.Range(0.9f, 2.2f);
+            b.Patience = g.Rng.Range(-1.5f, 1.5f);
+            // A good shooter left alone once the ball has moved may let it go in rhythm.
+            if (clock > 2.5f && Court.DistToRim(p.Pos) > 4 && Open(p) > 2.3f && g.ShotRating(p) > 68 && g.Rng.Chance((g.ShotRating(p) - 45) / 90f)) b.Settle = 0.15f;
+
+            float pick = 0.34f, give = 0.26f, iso = r.Three > r.Layup + 10 ? 0 : M.Lerp(0.05f, 0.35f, (r.Handles - 50) / 45f), x = g.Rng.Next();
+            b.Plan = Court.DistToRim(p.Pos) < 4.5f ? Plan.Read : x < pick ? Plan.PickAndRoll : x < pick + give ? Plan.GiveAndGo : x < pick + give + iso ? Plan.Iso : Plan.Read;
+            // Caught it under the basket: go straight up.
+            if (!g.NeedsClear && Court.DistToRim(p.Pos) < 3.2f && g.Contest(p) < 0.6f) b.DriveUntil = g.Time + 1.2f;
+        }
+
         void Offense(Player p, Brain b, ref PlayerInput i)
         {
             b.JumpAt = -1;
+            float clock = g.Time - MathF.Max(g.PossessionStart, clearedAt);
+            if (g.Time - b.HeldAt > 0.1f) Touch(p, b, clock);
+            b.HeldAt = g.Time;
             if (p.Act == Act.Gather)
             {
                 i.Shoot = p.Meter + 1.5f * GameSim.Dt / p.MeterDur < b.ReleaseAt;
                 return;
             }
             if (!p.CanAct) return;
-            float d = Court.DistToRim(p.Pos), clock = g.Time - g.PossessionStart;
+            float d = Court.DistToRim(p.Pos);
 
             if (g.NeedsClear)
             {
+                b.TouchAt = g.Time;
+                b.GoAt = g.Time + 0.8f;
                 Vector3 dir = M.Norm(M.Flat(p.Pos) + new Vector3(0, 0, 2.5f), Vector3.UnitZ);
                 Go(p, dir * 7.7f, ref i, 0.5f);
                 if (!g.Rng.Chance(0.012f)) return;
@@ -145,68 +192,152 @@ namespace DH.Sim
                 return;
             }
 
-            if (BringUp(p, b, ref i)) return;
-            float contest = g.Contest(p);
-            bool driving = g.Time < b.DriveUntil;
-            if (driving)
-            {
-                Go(p, Vector3.Zero, ref i, 0.5f);
-                float help = Crowd(p);
-                Player mate = null;
-                for (int k = 0; g.MateAt(p, k) is Player m; k++) if (LaneClear(p, m) && (mate == null || Open(m) > Open(mate))) mate = m;
-                if (d < g.DunkRange(p) * 0.92f && g.CanDunk(p) && (help < 0.55f || p.Build.R.Dunk > 78 && g.Rng.Chance(0.4f)))
-                {
-                    Stick(p, ref i, 0, g.OpenLane(p) ? -1 : 1, -p.Forward);
-                    b.DriveUntil = 0;
-                }
-                else if (d < 2.7f)
-                {
-                    if (contest > 0.6f && mate != null && Open(mate) > 2.2f && g.Rng.Chance(0.5f)) PassTo(p, mate, ref i);
-                    else { i.Sprint = false; Stick(p, ref i, 0, 1, p.Forward); }
-                    b.DriveUntil = 0;
-                }
-                else if (help > 0.75f && g.Rng.Chance(0.03f) && p.MoveCooldown <= 0) Move(p, b, ref i);
-                return;
-            }
+            if (BringUp(p, b, ref i)) { b.TouchAt = g.Time; b.GoAt = g.Time + 0.8f; return; }
+            if (g.Time < b.DriveUntil) { Attack(p, b, d, ref i); return; }
 
-            // Probe around the arc and keep the dribble alive.
-            float ang = MathF.Atan2(p.Pos.X, p.Pos.Z) + b.ProbeSide * 0.25f;
-            if (MathF.Abs(ang) > 1.1f) b.ProbeSide = -MathF.Sign(ang);
-            float ring = p.Build.R.Three > 65 ? 7.1f : 6.0f;
-            Go(p, new Vector3(MathF.Sin(ang), 0, MathF.Cos(ang)) * ring, ref i);
-            i.Move *= 0.55f;
+            float touch = g.Time - b.TouchAt, contest = g.Contest(p);
+            bool late = g.Config.Full && (g.ShotClock < 5 || g.GameClock < 4);
 
-            if (g.Time < b.NextThink || clock < 0.6f) return;
+            Dribbling(p, b, touch, ref i);
+            if (g.Time < b.NextThink) return;
             b.NextThink = g.Time + g.Rng.Range(0.22f, 0.45f);
-            float need = M.Lerp(1.02f, 0.45f, (clock - 2) / 11f);
-            if (g.Config.Full && g.ShotClock < 4 || g.Config.Full && g.GameClock < 3) need = 0.15f;
 
-            float shot = ShotValue(p, contest);
+            // Someone is open at the rim, or is asking for it.
             Player t = null;
             float pass = 0;
             for (int k = 0; g.MateAt(p, k) is Player m; k++)
             {
-                float v = !m.OnFeet || !LaneClear(p, m) ? 0 : ShotValue(m, g.Contest(m)) * 0.92f;
-                if (Court.DistToRim(m.Pos) < 2.6f && Open(m) > 1.4f) v = 1.05f;
-                if (g.CallFor >= 0 && g.Time < g.CallUntil && m.Id == g.CallFor) v += 0.7f;
+                if (!m.OnFeet || !LaneClear(p, m)) continue;
+                bool under = Court.DistToRim(m.Pos) < 3 && Open(m) > 1.3f;
+                if (under && g.Rng.Chance(0.45f) || g.CallFor == m.Id && g.Time < g.CallUntil && touch > 0.3f) { PassTo(p, m, ref i); return; }
+                float v = ShotValue(m, Closing(m)) * 0.92f;
                 if (t == null || v > pass) { t = m; pass = v; }
             }
-            float lane = g.OpenLane(p) ? 1 : 0.35f;
-            float drive = (0.62f + 0.55f * lane) * M.Lerp(0.65f, 1.12f, (p.Build.R.Layup + p.Build.R.Speed + p.Build.R.Handles) / 297f);
-
-            if (t != null && t.Build.R.Dunk >= 70 && Court.DistToRim(t.Pos) < 4.6f && Open(t) > 1.6f && d > 3.5f && g.Rng.Chance(0.35f)) { oop = p.Id; oopAt = g.Time; }
+            if (t != null && t.Build.R.Dunk >= 70 && Court.DistToRim(t.Pos) < 4.6f && Open(t) > 1.6f && d > 3.5f && g.Rng.Chance(0.12f)) { oop = p.Id; oopAt = g.Time; }
             if (oop == p.Id && g.Time - oopAt < 0.2f) { i.Lob = !p.Prev.Lob; b.NextThink = g.Time; return; }
 
-            if (shot >= need && shot >= drive * 0.9f && shot >= pass)
+            // Nobody between here and the rim: take it, however early it is.
+            bool lane = g.OpenLane(p);
+            if (touch > 0.9f && clock > 1.5f && d < 8.5f && lane && Open(p) > 1.5f && Crowd(p) < 0.2f && g.Rng.Chance(0.08f)) { Drive(b); return; }
+
+            // A jump shot has to be earned: settled first, then open. What counts as open loosens as the possession wears on.
+            float worn = M.Clamp01((clock + b.Patience - 4) / (Hurry - 4)), room = M.Lerp(2.2f, 1.25f, M.Clamp01(worn * 1.4f)) - M.Clamp01((g.ShotRating(p) - 65) / 30f) * 0.5f, need = M.Lerp(0.75f, 0.3f, worn);
+            bool settled = touch >= b.Settle && clock >= 3.2f;
+            float shot = ShotValue(p, Closing(p));
+            if (late && (g.ShotClock < 2.5f || g.GameClock < 2 || contest < 0.5f) || settled && Open(p) >= room && shot >= need && g.Rng.Chance(b.Settle < 0.5f ? 0.9f : 0.7f))
             {
-                i.Shoot = !p.Prev.Shoot;
-                b.ReleaseAt = 1 + g.Rng.Gauss() * timing * M.Lerp(1.25f, 0.8f, g.ShotRating(p) / 99f);
+                Shoot(p, b, ref i);
+                return;
             }
-            else if (pass >= need * 0.85f && pass > drive) PassTo(p, t, ref i);
-            else if (drive >= need * 0.8f || clock > 9) { b.DriveUntil = g.Time + 2.2f; }
-            else if (g.Rng.Chance(0.35f)) Move(p, b, ref i);
-            else if (g.Rng.Chance(0.25f)) i.Screen = true;
-            else if (t != null && g.Rng.Chance(0.5f) && LaneClear(p, t)) PassTo(p, t, ref i);
+            if (late) { Drive(b); return; }
+            if (g.Time < b.GoAt) { if (touch > 0.5f && g.Rng.Chance(0.12f)) SizeUp(p, b, ref i); return; }
+
+            switch (b.Plan)
+            {
+                case Plan.PickAndRoll:
+                    if (!b.Called)
+                    {
+                        b.Called = true;
+                        i.Screen = true;
+                        b.GoAt = g.Time + 0.3f;
+                        return;
+                    }
+                    if (g.ScreenFor == p.Id && g.Time < g.ScreenUntil)
+                    {
+                        if (!ScreenSet(p)) return;
+                        UseScreen(p, b);
+                        return;
+                    }
+                    break;
+                case Plan.GiveAndGo:
+                    Player to = null;
+                    for (int k = 0; g.MateAt(p, k) is Player m; k++)
+                        if (m.OnFeet && LaneClear(p, m) && Court.DistToRim(m.Pos) > 4 && Open(m) > 1.2f && (to == null || Open(m) > Open(to))) to = m;
+                    if (to == null) { if (touch > 3) b.Plan = Plan.Read; break; }
+                    PassTo(p, to, ref i);
+                    b.Plan = Plan.Read;
+                    b.CutUntil = g.Time + 2.2f;
+                    b.SpotUntil = b.CutUntil;
+                    return;
+                case Plan.Iso:
+                    if (b.Moves < 2 && touch < 4) { SizeUp(p, b, ref i); return; }
+                    Drive(b);
+                    return;
+            }
+
+            // Nothing called, or it broke down: move it, attack, or keep working.
+            b.Plan = Plan.Read;
+            float drive = (lane ? 0.24f : 0.08f) * M.Lerp(0.6f, 1.2f, (p.Build.R.Layup + p.Build.R.Speed + p.Build.R.Handles) / 297f) * (p.Build.R.Three > p.Build.R.Layup + 10 ? 0.5f : 1) + 0.2f * worn;
+            if (t != null && pass > shot && g.Rng.Chance(0.5f)) PassTo(p, t, ref i);
+            else if (g.Rng.Chance(drive)) Drive(b);
+            else if (g.Rng.Chance(0.5f)) SizeUp(p, b, ref i);
+            else if (t != null && touch > 2 && g.Rng.Chance(0.5f)) PassTo(p, t, ref i);
+        }
+
+        /// <summary>Feet while nothing is on: stand and read it first, then work along the arc.</summary>
+        void Dribbling(Player p, Brain b, float touch, ref PlayerInput i)
+        {
+            bool waiting = b.Plan == Plan.PickAndRoll && g.ScreenFor == p.Id && g.Time < g.ScreenUntil;
+            float ring = p.Build.R.Three > 65 ? 7.1f : 6.0f, d = Court.DistToRim(p.Pos);
+            if (waiting || touch < b.Settle * 0.55f && d > 4.5f) return;
+            float ang = MathF.Atan2(p.Pos.X, p.Pos.Z) + b.ProbeSide * 0.25f;
+            if (MathF.Abs(ang) > 1.1f) b.ProbeSide = -MathF.Sign(ang);
+            Go(p, new Vector3(MathF.Sin(ang), 0, MathF.Cos(ang)) * ring, ref i);
+            i.Move *= 0.55f;
+        }
+
+        void Shoot(Player p, Brain b, ref PlayerInput i)
+        {
+            i.Shoot = !p.Prev.Shoot;
+            b.ReleaseAt = 1 + g.Rng.Gauss() * timing * M.Lerp(1.25f, 0.8f, g.ShotRating(p) / 99f);
+        }
+
+        void Drive(Brain b) => b.DriveUntil = g.Time + 2.2f;
+
+        /// <summary>A dribble move to shift the defender. It can turn into a drive.</summary>
+        void SizeUp(Player p, Brain b, ref PlayerInput i)
+        {
+            if (p.MoveCooldown > 0) return;
+            b.Moves++;
+            b.NextThink = g.Time + 0.42f;   // look up as soon as it is done: that is when there is room to shoot
+            Move(p, b, ref i);
+        }
+
+        /// <summary>Going at the rim: round the screen if there is one, then finish, kick it out, or pull it back.</summary>
+        void Attack(Player p, Brain b, float d, ref PlayerInput i)
+        {
+            if (b.Via is Vector3 via)
+            {
+                if (M.FlatDist(p.Pos, via) < 0.6f || d < Court.DistToRim(via) + 0.1f) b.Via = null;
+                else { Go(p, p.Pos + M.Norm(M.Flat(via - p.Pos), -p.Pos) * 3, ref i, 0.5f); return; }
+            }
+            Go(p, Vector3.Zero, ref i, 0.5f);
+            float help = Crowd(p), contest = g.Contest(p);
+            // Shaken loose by a move or a screen: a shooter pulls up instead of going all the way.
+            if (b.Moves > 0 && d > 3.8f && Open(p) > 2.2f && help > 0.1f && g.Time - b.TouchAt > 1 && g.ShotRating(p) > 62 && g.Rng.Chance(0.1f))
+            {
+                b.DriveUntil = 0;
+                Shoot(p, b, ref i);
+                return;
+            }
+            Player mate = null;
+            for (int k = 0; g.MateAt(p, k) is Player m; k++) if (m.OnFeet && LaneClear(p, m) && (mate == null || Open(m) > Open(mate))) mate = m;
+            if (d < g.DunkRange(p) * 0.92f && g.CanDunk(p) && (help < 0.55f || p.Build.R.Dunk > 78 && g.Rng.Chance(0.4f)))
+            {
+                Stick(p, ref i, 0, g.OpenLane(p) ? -1 : 1, -p.Forward);
+                b.DriveUntil = 0;
+            }
+            else if (d < 2.7f)
+            {
+                if (contest > 0.5f && mate != null && Open(mate) > 2f && g.Rng.Chance(0.6f)) PassTo(p, mate, ref i);
+                else { i.Sprint = false; Stick(p, ref i, 0, 1, p.Forward); }
+                b.DriveUntil = 0;
+            }
+            // The defense has collapsed: find whoever they left.
+            else if (d < 5 && help > 0.6f && mate != null && Open(mate) > 2.4f && g.Rng.Chance(0.12f)) { PassTo(p, mate, ref i); b.DriveUntil = 0; }
+            else if (help > 0.75f && g.Rng.Chance(0.03f) && p.MoveCooldown <= 0) SizeUp(p, b, ref i);
+            // Walled off: back it out and start again.
+            else if (d > 3.5f && contest > 0.5f && p.Speed < 2 && b.DriveUntil - g.Time < 1.2f) { b.DriveUntil = 0; b.Plan = Plan.Read; b.GoAt = g.Time + 0.7f; }
         }
 
         /// <summary>An icon pass, the same way a person picks a receiver.</summary>
@@ -229,12 +360,17 @@ namespace DH.Sim
             float r = g.Rng.Next();
             b.ProbeSide = -b.ProbeSide;
             Vector3 side = p.RightDir * -p.Hand;
+            // Shooters step back for room; drivers go side to side.
+            if (Court.DistToRim(p.Pos) is > 4 and < 7.6f && p.Act == Act.Free && g.ShotRating(p) > 65 && Open(p) < 2 && g.Rng.Chance(0.5f)) r = 0.7f;
             if (r < 0.6f) Stick(p, ref i, -p.Hand, 0, side);
             else if (r < 0.8f) Stick(p, ref i, 0, -1, -p.Forward);
             else Stick(p, ref i, -p.Hand, -1, Vector3.Normalize(side - p.Forward));
-            if (r < 0.6f && g.Rng.Chance(0.55f)) b.DriveUntil = g.Time + 2.2f;
+            if (r < 0.6f && g.Rng.Chance(0.15f)) Drive(b);
             i.Sprint = false;
         }
+
+        /// <summary>How contested a jumper will be by the time it goes: defenders close about a metre while it is going up.</summary>
+        float Closing(Player p) => MathF.Max(g.Contest(p), M.Clamp01((3.1f - Open(p)) / 1.8f) * 0.65f);
 
         float Open(Player p)
         {
@@ -269,21 +405,19 @@ namespace DH.Sim
         {
             Ball ball = g.Ball;
             if (ball.State == BallState.Pass && ball.Target == p.Id) { if (ball.Age > 0.12f) Go(p, ball.PassTo, ref i, 2); return; }
-            Player h = g.Holder;
+            // Keep moving while a pass is in the air, as if it had already arrived.
+            Player h = g.Holder ?? (ball.State == BallState.Pass && ball.Target >= 0 ? g.Players[ball.Target] : null);
             if (h == null || !p.CanAct) return;
             if (h.Id == g.Inbounder && p.Id == g.Outlet) { Go(p, new Vector3(p.Pos.X * 0.3f, 0, Court.Length - 3.5f), ref i, 2); return; }
 
-            if (g.ScreenFor == h.Id && g.Time < g.ScreenUntil && g.Mate(h) == p)
+            if (g.ScreenFor == h.Id && g.Time < g.ScreenUntil && Screener(h) == p)
             {
-                Player guard = null;
-                foreach (Player o in g.Players)
-                    if (o.Team != p.Team && (guard == null || M.FlatDist(o.Pos, h.Pos) < M.FlatDist(guard.Pos, h.Pos))) guard = o;
-                if (guard != null)
+                Vector3? at = ScreenSpot(h, p);
+                if (at is Vector3 spot)
                 {
-                    Vector3 side = M.Right(M.Yaw(-h.Pos)) * (Vector3.Dot(p.Pos - guard.Pos, M.Right(M.Yaw(-h.Pos))) >= 0 ? 1 : -1);
-                    Vector3 at = guard.Pos + side * 0.78f;
-                    if (M.FlatDist(at, p.Pos) > 0.3f) Go(p, at, ref i, 2.5f);
-                    else if (g.ScreenUntil - g.Time < 1.4f) { b.CutUntil = g.Time + 1.5f; g.ScreenFor = -1; }
+                    b.CutUntil = 0;
+                    if (M.FlatDist(spot, p.Pos) > 0.3f) Go(p, spot, ref i, 2.5f);
+                    else if (g.ScreenUntil - g.Time < 1.4f) Roll(p);
                     return;
                 }
             }
@@ -296,20 +430,84 @@ namespace DH.Sim
             }
             if (g.Time > b.SpotUntil)
             {
-                if (g.Rng.Chance(0.28f) && !g.NeedsClear && Court.DistToRim(p.Pos) > 3 && !MateCutting(p)) { b.CutUntil = g.Time + 1.6f; b.SpotUntil = b.CutUntil; return; }
-                b.SpotUntil = g.Time + g.Rng.Range(1.8f, 3.4f);
+                // Everyone stays out of the way of a player going one on one.
+                bool iso = !g.Human[h.Id].HasValue && brains[h.Id].Plan == Plan.Iso;
+                // An overplayed or forgotten defender is worth cutting behind.
+                float cut = iso ? 0.06f : Open(p) < 1.3f || Unwatched(p) ? 0.4f : 0.22f;
+                if (g.Rng.Chance(cut) && !g.NeedsClear && Court.DistToRim(p.Pos) > 3 && !MateCutting(p)) { b.CutUntil = g.Time + 1.8f; b.SpotUntil = b.CutUntil; return; }
+                b.SpotUntil = g.Time + g.Rng.Range(1.3f, 2.7f);
                 float r = p.Build.R.Three > 60 ? 7.15f : 4.6f, bestS = -99;
+                Vector3 old = b.SpotAt;
                 for (int k = -2; k <= 2; k++)
                 {
                     float a = k * 0.66f;
                     Vector3 at = new Vector3(M.Clamp(MathF.Sin(a) * r, -7.2f, 7.2f), 0, MathF.Max(0.4f, MathF.Cos(a) * r));
                     float s = MathF.Min(M.FlatDist(at, h.Pos), 6) + g.Rng.Range(0, 1.5f) - M.FlatDist(at, p.Pos) * 0.15f;
+                    if (M.FlatDist(at, old) < 1) s -= 1.6f;   // do not just stand there
                     foreach (Player o in g.Players)   // keep off the spot another teammate has picked
                         if (o.Team == p.Team && o != p && o != h) s -= MathF.Max(0, 4.5f - M.FlatDist(brains[o.Id].SpotAt, at)) * 1.5f;
                     if (s > bestS) { bestS = s; b.SpotAt = at; }
                 }
             }
             Go(p, b.SpotAt, ref i, 4);
+        }
+
+        int screener = -1;
+        float screenKey = -1;
+
+        /// <summary>The teammate nearest the handler when the screen was called. It stays their job until it is over.</summary>
+        Player Screener(Player h)
+        {
+            if (screenKey != g.ScreenUntil) { screenKey = g.ScreenUntil; screener = g.Mate(h)?.Id ?? -1; }
+            return screener >= 0 && g.Players[screener].Team == h.Team && screener != h.Id ? g.Players[screener] : g.Mate(h);
+        }
+
+        /// <summary>Beside the handler's defender, on whichever side the screener is coming from.</summary>
+        Vector3? ScreenSpot(Player h, Player p)
+        {
+            Player guard = null;
+            foreach (Player o in g.Opponents(h)) if (guard == null || M.FlatDist(o.Pos, h.Pos) < M.FlatDist(guard.Pos, h.Pos)) guard = o;
+            if (guard == null) return null;
+            Vector3 right = M.Right(M.Yaw(-h.Pos));
+            return guard.Pos + right * (Vector3.Dot(p.Pos - guard.Pos, right) >= 0 ? 0.78f : -0.78f);
+        }
+
+        bool ScreenSet(Player h)
+        {
+            Player s = Screener(h);
+            return s != null && s.Speed < 1.5f && ScreenSpot(h, s) is Vector3 at && M.FlatDist(at, s.Pos) < 0.45f;
+        }
+
+        /// <summary>Drive off the screener's outside shoulder while they roll.</summary>
+        void UseScreen(Player h, Brain b)
+        {
+            Player s = Screener(h);
+            Vector3 right = M.Right(M.Yaw(-h.Pos));
+            b.Via = s.Pos + right * (Vector3.Dot(s.Pos - h.Pos, right) >= 0 ? 0.8f : -0.8f);
+            b.Plan = Plan.Read;
+            b.Moves++;
+            Drive(b);
+            Roll(s);
+        }
+
+        /// <summary>The screen is done. Big finishers roll to the rim; shooters sometimes pop out for a jumper.</summary>
+        void Roll(Player p)
+        {
+            Brain b = brains[p.Id];
+            g.ScreenFor = -1;
+            if (p.Build.R.Three > 72 && g.Rng.Chance(0.5f))
+            {
+                b.SpotAt = M.Norm(M.Flat(p.Pos), Vector3.UnitZ) * 7.15f;
+                b.SpotUntil = g.Time + 2.2f;
+            }
+            else b.CutUntil = b.SpotUntil = g.Time + 1.8f;
+        }
+
+        /// <summary>Their defender has drifted well off to help.</summary>
+        bool Unwatched(Player p)
+        {
+            foreach (Player o in g.Opponents(p)) if (o.Guards == p.Slot) return M.FlatDist(o.Pos, p.Pos) > 3;
+            return true;
         }
 
         bool MateCutting(Player p)
