@@ -161,6 +161,7 @@ namespace DH.Sim
                 Step(p);
             }
             Contacts();
+            foreach (Player p in Players) Grab(p);
             StepBall();
             if (Phase == Phase.Live) { if (Config.Full) Clocks(); else Clearing(); }
             if (Config.Practice) Feed();
@@ -253,7 +254,8 @@ namespace DH.Sim
         {
             Vector3 from = new Vector3(Rng.Range(-4, 4), 2.4f, 6);
             Vector3 aim = Court.Rim + new Vector3(Rng.Chance(0.5f) ? 0.27f : -0.27f, 0, Rng.Range(0, 0.1f));
-            Ball.Launch(BallState.Shot, from, Ball.Arc(from, aim, 4.6f, out _));
+            Vector3 v = Ball.Arc(from, aim, 4.6f, out _);
+            Ball.Launch(BallState.Shot, from, v, Ball.Back(v, 18));
             Ball.Target = Ball.Passer = -1;
             Ball.Shooter = 0;
             Ball.ShotLive = false;
@@ -343,12 +345,19 @@ namespace DH.Sim
             if (flip || wasShot) PossessionStart = Time;
             if (flip) ShotClock = ShotClockFull; else if (wasShot) ShotClock = MathF.Max(ShotClock, 14);
             Ball.Shooter = Ball.Passer = -1;
+            if (p.Grab > 0)
+            {
+                // After any change of ends, so this is in today's directions. The hands bring it in from here.
+                Vector3 d = Ball.Pos - p.Pos;
+                p.CatchOff = new Vector3(Vector3.Dot(d, p.Forward), d.Y, Vector3.Dot(d, p.RightDir));
+            }
             Give(p);
         }
 
         void Loose(Vector3 vel)
         {
-            Ball.Launch(BallState.Loose, Ball.Pos, vel);
+            // Knocked out of someone's hands, it tumbles forward the way it goes.
+            Ball.Launch(BallState.Loose, Ball.Pos, vel, Ball.Back(vel, -M.Flat(vel).Length() * 2));
             Ball.Target = -1;
         }
 
@@ -448,7 +457,53 @@ namespace DH.Sim
             }
             if (Phase != Phase.Live) return;
             if (Ball.State == BallState.Pass) FlyPass(before);
-            if (Ball.State == BallState.Loose) TryCatch();
+            if (Ball.State != BallState.Loose) return;
+            TryCatch();
+            if (Ball.State == BallState.Loose) OffBodies();
+        }
+
+        /// <summary>Anyone in no position to catch a loose ball is just something for it to bounce off.</summary>
+        void OffBodies()
+        {
+            foreach (Player p in Players)
+            {
+                if (CanCatch(p)) continue;
+                bool down = !p.OnFeet && p.Act != Act.Stagger;
+                Ball.Glance(p.Pos, down ? 0.25f : p.Build.Height * 0.85f, down ? 0.3f : 0.19f, M.Flat(p.Vel));
+            }
+        }
+
+        bool CanCatch(Player p) => p.OnFeet && Time >= p.NoCatchUntil && p.Act != Act.Layup && p.Act != Act.Dunk && p.Act != Act.Hang && p.Act != Act.Gather;
+
+        /// <summary>Stretch, lean or bend toward a ball nobody has. The hands have to get there before TryCatch counts it.</summary>
+        void Grab(Player p)
+        {
+            if (Holder == p)
+            {
+                // Bring it in, and stand back up with it. Quicker if there is already something else to do.
+                p.Grab = MathF.Max(0, p.Grab - Dt / (p.Act == Act.Free || p.Act == Act.Jump ? 0.3f : 0.08f));
+                p.GrabAt = Ball.Pos;
+                return;
+            }
+            bool go = false;
+            if (Phase == Phase.Live && CanCatch(p) && (p.Act == Act.Free || p.Act == Act.Jump && !p.Released)
+                && (Ball.State == BallState.Loose || Ball.State == BallState.Shot && OffRim && Ball.Vel.Y < 0))
+            {
+                // Starts a moment early, so the hands meet the ball instead of chasing it.
+                for (float t = 0; t < 0.42f && !go; t += 0.1f)
+                {
+                    Vector3 at = Ball.Pos + Ball.Vel * t - new Vector3(0, 0.5f * M.G * t * t, 0), d = at - p.Pos - M.Flat(p.Vel) * t;
+                    go = M.Flat(d).Length() < (p.BoxOut ? 0.8f : 1.35f) && d.Y < p.StandReach + 0.15f;
+                }
+            }
+            if (go)
+            {
+                Vector3 at = Ball.Pos + (Ball.Vel - M.Flat(p.Vel)) * 0.04f;
+                at.Y = MathF.Max(at.Y, Court.BallR);
+                if (p.Grab <= 0) { p.GrabSide = Vector3.Dot(at - p.Pos, p.RightDir) >= 0 ? 1 : -1; p.GrabAt = at; }
+                p.GrabAt += (at - p.GrabAt) * 0.5f;
+            }
+            p.Grab = M.Clamp01(p.Grab + Dt / (go ? 0.15f : -0.22f));
         }
 
         void FlyPass(Vector3 before)
@@ -481,16 +536,17 @@ namespace DH.Sim
             float score = 99;
             foreach (Player p in Players)
             {
-                if (!p.OnFeet || Time < p.NoCatchUntil || p.Act == Act.Layup || p.Act == Act.Dunk || p.Act == Act.Hang || p.Act == Act.Gather) continue;
-                float d = M.FlatDist(p.Pos, Ball.Pos);
-                float range = p.Act == Act.Jump ? 0.95f : 0.7f;
-                if (d > range || Ball.Pos.Y > p.Reach) continue;
+                // The hands have to be out, and the ball within an arm's length of wherever the shoulders have leaned to.
+                if (!CanCatch(p) || p.Grab < 0.72f) continue;
+                float d = (Ball.Pos - Body.Shoulders(p)).Length() - p.Arm - Court.BallR;
+                if (d > (p.Act == Act.Jump && Human[p.Id].HasValue ? 0.12f : 0.03f)) continue;
                 float reb = p.Team == Possession ? p.Build.R.OffReb : p.Build.R.DefReb;
                 float s = d - reb / 99f * 0.35f - (p.Act == Act.Jump ? 0.25f : 0) - (Human[p.Id].HasValue && p.Act == Act.Jump ? 0.2f : 0);
                 if (s < score) { score = s; best = p; }
             }
             if (best == null) return;
-            if (!Config.Practice && Ball.Vel.Length() > 9 && !Rng.Chance(0.25f)) return;
+            // Too hot to hold: it comes off the hands and drops in front of them.
+            if (!Config.Practice && (Ball.Vel - best.Vel).Length() > 9.5f) { Ball.LastTouch = best.Id; Ball.Vel = Ball.Vel * 0.35f + M.Flat(best.Vel) * 0.5f; Ball.Spin *= 0.5f; return; }
             Secure(best);
         }
 
@@ -525,7 +581,7 @@ namespace DH.Sim
         void CarryBall(Player h)
         {
             Vector3 was = Ball.Pos;
-            bool dribbling = Body.IsDribbling(h, Phase == Phase.Live);
+            bool dribbling = Body.IsDribbling(h, Phase == Phase.Live) && h.Grab <= 0;
             if (dribbling)
             {
                 float rate = h.Act == Act.Dribble ? 2.6f : M.Lerp(1.55f, 2.3f, h.Speed / 6f);
@@ -535,11 +591,14 @@ namespace DH.Sim
             }
             else h.DribblePhase = 0;
             Vector3 target = Body.BallPoint(h, dribbling);
+            if (h.Grab > 0) target = Vector3.Lerp(target, h.Pos + h.Forward * h.CatchOff.X + h.RightDir * h.CatchOff.Z + new Vector3(0, h.CatchOff.Y, 0), M.Smooth(h.Grab));
             // Hands pull the ball in, so catches do not teleport it.
             Vector3 d = target - was;
             float max = 14f * Dt + h.Speed * Dt;
             Ball.Pos = d.Length() > max ? was + d / d.Length() * max : target;
             Ball.Vel = (Ball.Pos - was) / Dt;
+            // Fingers kill the spin, and a dribble pushed forward rolls a little.
+            Ball.Spin = dribbling ? Ball.Back(h.Vel, -h.Speed * 2) : Ball.Spin * 0.7f;
         }
 
         // ---------------------------------------------------------------- shot quality
@@ -579,19 +638,31 @@ namespace DH.Sim
                 * (Has(p.Team, Chemistry.CatchAndShoot) && assistTo == p.Id && assistFrom >= 0 && p.DribblesSinceCatch < 2 ? 1.2f : 1);
         }
 
-        /// <summary>Chance that a shot outside the green window still falls.</summary>
-        public float MakeChance(Player p, float contest, float err)
+        /// <summary>
+        /// How much a jump shot varies in speed and in direction, as a share of its speed. 0.01 is one part in a hundred, or about half a degree.
+        /// Nothing here decides whether it goes in: that is up to the rim.
+        /// </summary>
+        public float Wobble(Player p, float contest)
         {
-            if (Phase == Phase.FreeThrow) return M.Lerp(0.4f, 0.9f, (ShotRating(p) - 50) / 45f) * M.Clamp01(1 - err / 0.5f);
-            float d = Court.DistToRim(p.Pos);
-            float basePct = M.Lerp(0.26f, 0.60f, ShotRating(p) / 99f) * (1 - 0.55f * M.Clamp01((d - 7.6f) / 4f));
-            if (Court.BeyondArc(p.Pos)) basePct *= 0.85f;
-            return basePct * MathF.Pow(M.Clamp01(1 - err / 0.42f), 1.1f) * (1 - 0.62f * contest) * (0.8f + 0.2f * p.Stamina);
+            if (Phase == Phase.FreeThrow) return M.Lerp(0.017f, 0.008f, (ShotRating(p) - 50) / 45f);
+            return M.Lerp(0.015f, 0.0081f, ShotRating(p) / 99f) * (1 + 0.9f * contest) * (1.2f - 0.2f * p.Stamina);
         }
 
-        public float FinishChance(Player p, float contest) =>
-            M.Lerp(0.55f, 0.90f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 - (p.Euro ? 0.42f : 0.62f) * contest * (Has(p.Team, Chemistry.Spacing) ? 0.85f : 1))
-            * (contest > 0.2f && Has(1 - p.Team, Chemistry.Wall) ? 0.93f : 1);
+        /// <summary>Releasing this far outside the green, as a share of the meter, makes the shot that much short or long.</summary>
+        internal const float Mistimed = 0.08f;
+
+        /// <summary>An estimate for the computer of how often the rim will be kind to a shot outside the green window. The shot itself never uses it.</summary>
+        public float MakeChance(Player p, float contest, float err)
+        {
+            // Fitted to shots thrown at the real rim: the error it forgives shrinks with distance.
+            float room = 0.067f / MathF.Max(1, Court.DistToRim(p.Pos) - 0.4f), w = Wobble(p, contest), off = err * Mistimed;
+            return (1 - MathF.Exp(-room * room / (2 * w * w))) * MathF.Exp(-off * off / (2 * (w * w + room * room)));
+        }
+
+        /// <summary>Wobble for a layup, which is softer and closer.</summary>
+        float Touch(Player p, float contest) =>
+            M.Lerp(0.125f, 0.062f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 + (p.Euro ? 0.6f : 0.9f) * contest * (Has(p.Team, Chemistry.Spacing) ? 0.85f : 1))
+            * (contest > 0.2f && Has(1 - p.Team, Chemistry.Wall) ? 1.08f : 1);
 
         public float DunkRange(Player p) => M.Lerp(1.9f, 4.1f, (p.Build.R.Dunk + p.Build.R.Vertical) / 198f);
 

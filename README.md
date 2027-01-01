@@ -38,8 +38,12 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | To change | Look at |
 | --- | --- |
 | Shot meter speed | `MeterDur` in `GameSim.Actions.cs`, `Gather` |
-| Green window and make chance | `GreenWindow`, `MakeChance` in `GameSim.cs` |
-| Run speed and acceleration | `Run` in `GameSim.Actions.cs` |
+| Green window | `GreenWindow` in `GameSim.cs` |
+| How accurate shots outside the green are | `Wobble` (jump shots), `Touch` (layups) and `Mistimed` in `GameSim.cs`. `MakeChance` is only the computer's estimate |
+| Ball bounce, grip and rolling | The numbers passed to `Hit` and `Bounce` in `Ball.cs` |
+| Top speeds | `Run` in `GameSim.Actions.cs` |
+| Acceleration, braking and cuts | `Drive` in `GameSim.Actions.cs` |
+| Reaching, leaning and bending for loose balls | When: `Grab` in `GameSim.cs`. How far: `After` in `Body.cs` |
 | Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
 | CPU builds and ratings | `Builds.cs` |

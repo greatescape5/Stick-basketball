@@ -38,6 +38,70 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     Check("the fence keeps the ball in play", inside);
 }
 
+// --- the ball is a real object: spin, grip, rolling, and nothing but the release decides a shot
+{
+    Ball Throw(float back, int ticks)
+    {
+        var b = new Ball(); var v = new Vector3(0, 0, 3);
+        b.Launch(BallState.Loose, new Vector3(0, 1.5f, 2), v, Ball.Back(v, back));
+        for (int i = 0; i < ticks; i++) b.Fly(GameSim.Dt, (_, _) => { });
+        return b;
+    }
+    float held = Throw(25, 45).Vel.Z, ran = Throw(-25, 45).Vel.Z;
+    Check("backspin checks up off the floor and topspin runs on", held < 2 && ran > 2.5f, $"{held:0.0} and {ran:0.0} m/s after the bounce");
+    var roll = Throw(0, 260); float slip = (roll.Vel + Vector3.Cross(roll.Spin, new Vector3(0, -Court.BallR, 0))).Length();
+    Check("a loose ball ends up rolling without sliding", roll.Pos.Y < 0.121f && roll.Vel.Length() > 0.2f && slip < 0.02f, $"{roll.Vel.Length():0.0} m/s, slipping {slip:0.00}");
+    var r = new Rng(12); int gains = 0, green = 0, n = 0;
+    float Energy(Ball b) => b.Vel.LengthSquared() / 2 + M.G * b.Pos.Y + b.Spin.LengthSquared() * Court.BallR * Court.BallR / 3;
+    for (int k = 0; k < 300; k++)
+    {
+        var b = new Ball(); b.Launch(BallState.Loose, new Vector3(r.Range(-1, 1), r.Range(2.5f, 4), r.Range(0, 2)), new Vector3(r.Range(-5, 5), r.Range(-5, 5), r.Range(-8, 2)), new Vector3(r.Range(-20, 20), r.Range(-20, 20), r.Range(-20, 20)));
+        float e = Energy(b);
+        for (int i = 0; i < 200; i++) { b.Fly(GameSim.Dt, (_, _) => { }); float now = Energy(b); if (now > e + 0.6f) gains++; e = now; }
+    }
+    Check("bouncing never makes energy", gains == 0, $"{gains}");
+    for (float a = -1.3f; a <= 1.3f; a += 0.1f) for (float d = 3.5f; d < 9; d += 0.5f)
+    {
+        var from = new Vector3(MathF.Sin(a) * d, 2.7f, MathF.Cos(a) * d); var v = Ball.Arc(from, Court.Rim, Court.RimY + 0.95f + d * 0.14f, out _); var b = new Ball();
+        v += v * r.Range(-0.002f, 0.002f) + M.Right(M.Yaw(v)) * v.Length() * r.Range(-0.002f, 0.002f);
+        b.Launch(BallState.Shot, from, v, Ball.Back(v, 18)); bool inn = false; for (int i = 0; i < 200; i++) inn |= b.Fly(GameSim.Dt, (_, _) => { }); n++; if (inn) green++;
+    }
+    Check("a green release drops from everywhere", green == n, $"{green} of {n}");
+}
+
+// --- momentum, and going after loose balls
+{
+    GameSim Alone()
+    {
+        var g = new GameSim(new GameConfig { Practice = true, Home = new[] { Build.Create(Archetype.TwoWay) }, Away = new Build[0] });
+        g.Ball.Launch(BallState.Loose, new Vector3(7, 0.12f, 12), default); g.Players[0].Pos = new Vector3(0, 0, 10); return g;
+    }
+    float Until(GameSim g, Vector2 move, Func<Player, bool> done) { float t = 0; while (!done(g.Players[0]) && t < 3) { g.Human[0] = new PlayerInput { Move = move, Sprint = true }; g.Ball.Pos = new Vector3(7, 0.12f, 12); g.Tick(); t += GameSim.Dt; } return t; }
+    var g = Alone(); var p = g.Players[0];
+    float start = Until(g, -Vector2.UnitY, q => q.Vel.Z < -5.5f), from = p.Pos.Z; bool dug = false;
+    float stop = Until(g, Vector2.UnitY, q => { dug |= q.Dig > 0.5f; return q.Vel.Z >= 0; }), slid = from - p.Pos.Z, back = Until(g, Vector2.UnitY, q => q.Vel.Z > 4);
+    Check("a sprinter needs time to start, and plants a foot to turn back", start is > 0.3f and < 0.9f && dug && stop is > 0.1f and < 0.4f && slid > 0.3f && back > 0.15f, $"{start:0.00} s to speed, {stop:0.00} s and {slid:0.0} m to stop, {back:0.00} s back to speed");
+
+    (bool, float, float, float) Fetch(Vector3 at, Vector3 vel)
+    {
+        var g = new GameSim(new GameConfig { Seed = 3 }); while (g.Phase != Phase.Live) g.Tick();
+        for (int i = 1; i < 4; i++) g.Players[i].Pos = new Vector3(-7, 0, 1 + 3 * i);
+        var p = g.Players[0]; p.Pos = new Vector3(3, 0, 6); p.Vel = default; p.Facing = 0; var doll = new Ragdoll(); float low = 9, gap = 9, tip = 0;
+        g.Ball.Launch(BallState.Loose, p.Pos + at, vel); g.Ball.Shooter = g.Ball.Passer = -1;
+        for (int i = 0; i < 90 && g.Ball.State == BallState.Loose; i++)
+        {
+            g.Human[0] = default(PlayerInput); var was = g.Ball.Pos; g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt);
+            low = MathF.Min(low, doll.Pos[J.Neck].Y / p.Build.Height); tip = MathF.Max(tip, M.Flat(doll.Pos[J.Neck] - doll.Pos[J.Pelvis]).Length());
+            gap = MathF.Min((doll.Pos[J.HaL] - was).Length(), (doll.Pos[J.HaR] - was).Length()) - Court.BallR;
+        }
+        return (g.Holder == p, low, tip, gap);
+    }
+    var floor = Fetch(new Vector3(0.2f, 0.12f, 0.7f), default); var wide = Fetch(new Vector3(1.05f, 1.3f, 0.6f), new Vector3(0, 2, 0)); var high = Fetch(new Vector3(0, 3.6f, 0.5f), default);
+    Check("players bend down for a ball on the floor", floor.Item1 && floor.Item2 < 0.66f && floor.Item4 < 0.2f, $"neck down to {floor.Item2:0.00} of height, hand {floor.Item4:0.00} m from it");
+    Check("players lean out for a ball beside them", wide.Item1 && wide.Item3 > 0.2f && wide.Item4 < 0.2f, $"leaning {wide.Item3:0.00} m, hand {wide.Item4:0.00} m from it");
+    Check("players reach up for a ball overhead", high.Item1 && high.Item2 > 0.75f && high.Item4 < 0.2f, $"hand {high.Item4:0.00} m from it");
+}
+
 // --- same seed, same game
 {
     string Run()

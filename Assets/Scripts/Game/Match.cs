@@ -153,10 +153,10 @@ namespace DH.Game
             else
             {
                 float t = acc / GameSim.Dt;
-                Vector3 roll = ballNow - ballWas;
                 ball.position = Vector3.Lerp(ballWas, ballNow, t);
                 for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current, ball.position);
-                ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
+                Vector3 spin = Kit.U(g.Turned ? Court.TurnDir(g.Ball.Spin) : g.Ball.Spin);
+                if (Running) ball.Rotate(spin, spin.magnitude * Mathf.Rad2Deg * dt, Space.World);
             }
             court.Draw(dt);
             Aim(dt);

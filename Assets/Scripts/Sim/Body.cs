@@ -67,6 +67,30 @@ namespace DH.Sim
 
         static bool Following(Player p) => p.FollowThrough > 0 && (p.Act == Act.Gather || p.Act == Act.Free);
 
+        /// <summary>
+        /// Going after a ball: how far the knees bend (as a crouch), how far the back tips in radians, and which way. A ball on the floor
+        /// takes the knees and the back, one out to the side takes a lean, and one overhead is mostly arms.
+        /// </summary>
+        static void After(Player p, out float knees, out float tip, out Vector3 dir, out float low, out float far)
+        {
+            float H = p.Build.Height, w = M.Smooth(p.Grab), y = p.GrabAt.Y - p.Pos.Y;
+            Vector3 d = M.Flat(p.GrabAt - p.Pos);
+            dir = M.Norm(d, p.Forward);
+            low = p.Airborne ? 0 : M.Clamp01((0.62f - y / H) * 2);
+            far = M.Clamp01((d.Length() - 0.35f) / 0.7f);
+            float high = M.Clamp01((y / H - 0.82f) * 3);
+            knees = w * low * 1.35f;
+            tip = w * M.Lerp(far * (0.5f - 0.2f * high), 0.8f + 0.35f * far, low);
+        }
+
+        /// <summary>The middle of the shoulders while going after a ball.</summary>
+        public static Vector3 Shoulders(Player p)
+        {
+            After(p, out float knees, out float tip, out Vector3 dir, out _, out _);
+            float H = p.Build.Height;
+            return p.Pos + new Vector3(0, H * (0.5f - knees * 0.12f), 0) - p.Forward * knees * 0.12f + (new Vector3(0, MathF.Cos(tip), 0) + dir * MathF.Sin(tip)) * H * 0.305f;
+        }
+
         public static Vector3 BallPoint(Player p, bool dribbling)
         {
             float H = p.Build.Height, f = 0.3f, r = 0, y = H * 0.6f;
@@ -148,6 +172,9 @@ namespace DH.Sim
             else if (p.Act == Act.Steal) crouch = 0.45f;
             else if (p.Act == Act.GetUp) crouch = M.Lerp(1.1f, 0.2f, p.T / p.Dur);
             else if (p.Act == Act.Free && has) crouch = 0.3f;
+            crouch += p.Dig * 0.42f;
+            After(p, out float knees, out float tip, out Vector3 after, out _, out _);
+            crouch = MathF.Max(crouch * (1 - M.Smooth(p.Grab) * 0.5f), knees);
             if (air) crouch = 0;
             crouch += 0.02f * MathF.Sin(time * 2.4f + p.Id * 1.7f);
 
@@ -161,7 +188,11 @@ namespace DH.Sim
             if (p.Act == Act.Charge) lean = -0.15f;
             if (p.Act == Act.Hang) lean = 0.1f;
             float side = M.Clamp(Vector3.Dot(vel, right) * 0.02f, -0.1f, 0.1f);
+            // Into the push: forward out of a start, back against a stop, and over toward the inside of a turn.
+            lean += M.Clamp(Vector3.Dot(p.Push, fwd) * 0.016f, -0.3f, 0.22f);
+            side += M.Clamp(Vector3.Dot(p.Push, right) * 0.02f, -0.32f, 0.32f);
             Vector3 spine = Vector3.Normalize(up + fwd * lean + right * side);
+            if (p.Grab > 0) spine = Vector3.Normalize(Vector3.Lerp(spine, up * MathF.Cos(tip) + after * MathF.Sin(tip), M.Smooth(p.Grab)));
             Vector3 pelvis = p.Pos + up * (hipH + bob) - fwd * crouch * 0.12f;
             Vector3 chest = pelvis + spine * H * 0.22f, neck = pelvis + spine * H * 0.335f;
             o[J.Pelvis] = pelvis; o[J.Chest] = chest; o[J.Neck] = neck;
@@ -227,6 +258,17 @@ namespace DH.Sim
                     // Runners land closer to the middle than they stand.
                     at = p.Pos + right * s * M.Lerp(wide, H * 0.045f, k * ahead * M.Clamp01(speed / 4)) + vdir * (x - 0.05f * ahead) * k + fwd * (crouch * 0.03f * s);
                     at.Y = p.Pos.Y + foot + y * k;
+                }
+                if (!air && p.Act == Act.Free)
+                {
+                    // A cut stands on the outside foot, which stays where it landed.
+                    if (p.Dig > 0.02f && s == p.PlantSide) at = Vector3.Lerp(at, new Vector3(p.PlantFoot.X, p.Pos.Y + foot, p.PlantFoot.Z), M.Smooth(p.Dig));
+                    // Slow or standing, a step toward the ball with the near foot and the other left behind to balance.
+                    if (p.Grab > 0)
+                    {
+                        After(p, out _, out _, out Vector3 dir, out float low, out float far);
+                        at += dir * ((s == p.GrabSide ? 0.34f : -0.26f) * MathF.Max(low * 0.7f, far) * M.Smooth(p.Grab) * (1 - M.Clamp01(speed / 3)));
+                    }
                 }
                 o[ft] = at;
                 o[kn] = Bend(o[hip], ref o[ft], legU, legL, fwd + right * s * 0.25f * crouch);
@@ -302,6 +344,14 @@ namespace DH.Sim
                 else if (p.Act == Act.Cheer) t = o[sh] + up * arm * (0.8f + 0.12f * MathF.Sin(time * 9 + s + p.Id)) + right * s * 0.3f;
                 else if (p.BoxOut) t = o[sh] + right * s * arm * 0.62f - fwd * 0.3f - up * arm * 0.3f;
                 else if (p.Stance) t = o[sh] + right * s * arm * 0.72f + fwd * 0.28f - up * arm * 0.28f;
+                if (!has && p.Grab > 0)
+                {
+                    // Both hands when it is close or overhead, otherwise the near one at full stretch and the other out for balance.
+                    After(p, out _, out _, out Vector3 dir, out float low, out float far);
+                    bool near = s == p.GrabSide || far < 0.55f;
+                    Vector3 to = near ? ball.Pos + right * s * 0.1f : o[sh] - dir * arm * 0.35f + right * s * arm * 0.5f - up * arm * 0.15f;
+                    t = Vector3.Lerp(t, to, M.Smooth(p.Grab * 1.4f));
+                }
                 o[ha] = t;
                 Vector3 hint = -up * 0.7f - fwd * 0.5f + right * s * 0.25f;
                 // The shooting elbow swings from behind the pocket to under the ball, in line with the rim. The other points out.
@@ -352,8 +402,9 @@ namespace DH.Sim
         /// <summary>Hands travel to and from a jump shot instead of jumping there. hands is where each was last tick, from the shoulder and as the player faces.</summary>
         void Ease(Player p)
         {
-            const float most = 0.095f;
-            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free);
+            // Quicker when snatching at a loose ball.
+            float most = p.Grab > 0 ? 0.16f : 0.095f;
+            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || p.Grab > 0);
             Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
             for (int s = 0; s < 2; s++)
             {

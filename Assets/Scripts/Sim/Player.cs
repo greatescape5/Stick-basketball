@@ -56,6 +56,20 @@ namespace DH.Sim
         public Vector3 From, To;
         public float JumpH, Spin;
 
+        // Momentum, read by the pose. Push is how hard the feet are driving the body, in metres per second squared.
+        public Vector3 Push;
+        /// <summary>0 running freely, 1 with the outside foot dug in for a cut or a hard stop. PlantFoot is where it is on the floor.</summary>
+        public float Dig;
+        public Vector3 PlantFoot;
+        public int PlantSide = 1;
+        internal float Plant, Burst;
+
+        /// <summary>Going after a loose ball: 0 not at all, 1 fully stretched out to it. GrabAt is the spot the hands go for.</summary>
+        public float Grab;
+        public Vector3 GrabAt;
+        public int GrabSide = 1;
+        internal Vector3 CatchOff;           // where the ball was caught: forward, up and right of the player
+
         // Contact, read by the ragdoll. Seq goes up once per hit.
         public Vector3 Impact;
         public int ImpactSeq;

@@ -45,7 +45,8 @@ namespace DH.Sim
             Vector3 d = M.Flat(to - p.Pos);
             float l = d.Length();
             if (l < 0.12f) return;
-            d = d / l * M.Clamp01(l * 2.2f);
+            // Ease off early enough to stop there.
+            d = d / l * MathF.Min(M.Clamp01(l * 2.2f), M.Clamp01(MathF.Sqrt(26 * l) / 6));
             i.Move = new Vector2(d.X, d.Z);
             i.Sprint = l > sprintBeyond;
         }
@@ -358,7 +359,7 @@ namespace DH.Sim
             foreach (Player o in g.Opponents(p)) if (o.Slot == p.Guards) man = o;
             if (man == null) return;
             Player h = g.Holder;
-            b.Seen += (man.Pos + man.Vel * 0.12f - b.Seen) * M.Clamp01(GameSim.Dt / react * 1.6f);
+            b.Seen += (man.Pos + man.Vel * 0.18f - b.Seen) * M.Clamp01(GameSim.Dt / react * 1.6f);
             if (M.FlatDist(b.Seen, man.Pos) > 4) b.Seen = man.Pos;
 
             float manD = Court.DistToRim(b.Seen);
