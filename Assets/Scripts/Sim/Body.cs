@@ -183,11 +183,16 @@ namespace DH.Sim
             else if (p.Act == Act.Dribble) crouch = 0.6f;
             else if (p.Act == Act.Gather) crouch = p.Released ? 0.1f : 0.68f * M.Smooth(p.T / p.MeterDur / 0.18f + 0.3f) * (1 - M.Smooth((p.T / p.MeterDur - 0.26f) / 0.3f));
             else if (p.Act == Act.PumpFake) crouch = 0.5f;
-            else if (p.Act == Act.Jump && !p.Released) crouch = M.Lerp(0.6f, 0, p.T / 0.16f);
+            else if (p.Act == Act.Jump && !p.Released)
+            {
+                // Sinks into it, then drives up through the floor.
+                float q = p.Loading;
+                crouch = M.Lerp(0.15f, M.Lerp(0.6f, 1, (p.Load - 0.1f) / 0.12f), M.Smooth(q / 0.6f)) * (1 - 0.8f * M.Smooth((q - 0.72f) / 0.28f));
+            }
             else if (p.Act == Act.Steal) crouch = 0.45f;
             else if (p.Act == Act.GetUp) crouch = M.Lerp(1.1f, 0.2f, p.T / p.Dur);
             else if (p.Act == Act.Free && has) crouch = 0.3f;
-            crouch += p.Dig * 0.3f;
+            crouch += p.Dig * 0.3f + 0.5f * MathF.Sin(p.Land * MathF.PI) * (p.Act == Act.Free ? 1 : 0);
             After(p, out float knees, out float tip, out Vector3 after, out _, out _);
             crouch = MathF.Max(crouch * (1 - M.Smooth(p.Grab) * 0.5f), knees);
             if (air) crouch = 0;
@@ -244,9 +249,12 @@ namespace DH.Sim
                     bool drive = p.Act == Act.Layup || p.Act == Act.Dunk || p.Act == Act.Hang;
                     bool lead = drive && s == -p.Hand;
                     float tuck = drive ? (lead ? 0.2f : 0.05f) : 0.03f;
+                    // Legs push out long off the floor, then the heels come up behind at the top.
+                    float top = p.Act == Act.Jump && !p.Released ? M.Clamp01(p.Pos.Y / MathF.Max(0.1f, p.JumpH)) : 1;
+                    if (p.Act == Act.Jump && !p.Released) tuck = M.Lerp(-0.015f, 0.05f, top * top) + s * p.StepSide * 0.015f * top;
                     if (p.Act == Act.Dunk && p.Dunk == DunkStyle.BetweenLegs) tuck = lead ? 0.3f : 0.02f;
                     if (p.Act == Act.Gather) at = o[hip] - Vector3.UnitY * (H * 0.485f) + fwd * (s == p.Hand ? 0.03f : -0.03f) + right * s * 0.05f;
-                    else at = o[hip] - Vector3.UnitY * (H * (0.47f - tuck)) + fwd * (lead ? 0.28f : -0.16f) + right * s * 0.03f;
+                    else at = o[hip] - Vector3.UnitY * (H * (0.47f - tuck)) + fwd * (lead ? 0.28f : -0.13f * top * top) + right * s * 0.03f;
                 }
                 else
                 {
@@ -273,6 +281,16 @@ namespace DH.Sim
                     // Runners land closer to the middle than they stand.
                     at = p.Pos + right * s * M.Lerp(wide, H * 0.045f, k * ahead * M.Clamp01(speed / 4)) + vdir * (x - 0.05f * ahead) * k + fwd * (crouch * 0.03f * s);
                     at.Y = p.Pos.Y + foot + y * k;
+                }
+                float load = p.Loading;
+                if (!air && load > 0)
+                {
+                    // The gather: one foot steps to where the jump will leave from, and the other comes up beside it.
+                    bool first = s == p.StepSide;
+                    float q = M.Clamp01(first ? load / 0.5f : (load - 0.3f) / 0.5f), heel = M.Smooth((load - 0.8f) / 0.2f) * 0.05f;
+                    Vector3 spot = p.Pos + M.Flat(p.Vel) * MathF.Max(0, p.Load - p.T) + right * s * H * 0.085f + fwd * (first ? 0.1f : -0.06f);
+                    spot.Y = p.Pos.Y + foot + heel;
+                    at = Vector3.Lerp(at, spot, M.Smooth(q)) + Vector3.UnitY * 0.1f * MathF.Sin(q * MathF.PI);
                 }
                 if (!air && p.Act == Act.Free)
                 {
@@ -358,7 +376,16 @@ namespace DH.Sim
                     : o[sh] - up * arm * 0.7f + right * s * 0.25f;
                 else if (p.FollowThrough > 0) t = strong || p.Act != Act.Layup ? o[sh] + up * arm * 0.86f + fwd * (strong ? 0.36f : 0.22f) : t;
                 else if (p.Act == Act.Pass) t = o[sh] + fwd * arm * 0.9f - up * 0.06f;
-                else if (p.Act == Act.Jump && !p.Released || p.HandsUp) t = o[sh] + up * arm * 0.95f + fwd * 0.18f + right * s * 0.05f;
+                else if (p.Act == Act.Jump && !p.Released)
+                {
+                    // Back behind the hips while the knees bend, then through past the chest and up. They come down in front.
+                    Vector3 wind = o[sh] - fwd * arm * 0.42f - up * arm * 0.72f + right * s * 0.1f, mid = o[sh] + fwd * arm * 0.55f - up * arm * 0.15f + right * s * 0.06f;
+                    Vector3 high = o[sh] + up * arm * 0.93f + fwd * 0.2f + right * s * 0.05f;
+                    float u = M.Smooth(p.ArmsUp), swung = p.T < p.Load ? M.Smooth(p.Loading / 0.65f) : 0;
+                    Vector3 low = Vector3.Lerp(p.T < p.Load ? loose : o[sh] + fwd * arm * 0.4f - up * arm * 0.5f + right * s * 0.14f, wind, swung);
+                    t = Vector3.Lerp(Vector3.Lerp(low, mid, u), Vector3.Lerp(mid, high, u), u);
+                }
+                else if (p.HandsUp) t = o[sh] + up * arm * 0.95f + fwd * 0.18f + right * s * 0.05f;
                 else if (p.Act == Act.Steal) t = strong ? Vector3.Lerp(t, ball.Pos, MathF.Sin(M.Clamp01(p.T / p.Dur) * MathF.PI)) : t;
                 else if (p.Act == Act.Charge) t = o[J.Chest] + right * s * 0.08f + fwd * 0.2f;
                 else if (p.Act == Act.Cheer) t = o[sh] + up * arm * (0.8f + 0.12f * MathF.Sin(time * 9 + s + p.Id)) + right * s * 0.3f;
@@ -373,7 +400,8 @@ namespace DH.Sim
                     Vector3 aim = has ? ball.Pos : ball.Pos + (ball.Vel - M.Flat(p.Vel)) * 0.05f, off = aim - o[sh], line = M.Norm(off, fwd);
                     float near = has ? 0 : MathF.Min(off.Length(), (off + (ball.Vel - M.Flat(p.Vel)) * 0.1f).Length());
                     float arrive = 1 - M.Smooth((near - arm - 0.1f) / 0.55f), wide = M.Smooth((far - 0.3f) / 0.5f), share = s == p.GrabSide ? 1 : 1 - wide;
-                    Vector3 set = o[sh] + M.Norm(line + fwd * 0.6f, fwd) * arm * 0.52f - up * arm * 0.12f - right * s * 0.04f;
+                    // For a high ball they wait by the chin, not overhead.
+                    Vector3 set = o[sh] + M.Norm(line - up * MathF.Max(0, line.Y) * 0.75f + fwd * 0.6f, fwd) * arm * 0.52f - up * arm * 0.12f - right * s * 0.04f;
                     // Beside the ball rather than straight behind it, so the wrist stays in line with the arm.
                     Vector3 round = right * s * (1 - 0.3f * wide) + up * 0.7f * wide;
                     round = M.Norm(round - line * Vector3.Dot(round, line), up);
@@ -438,7 +466,7 @@ namespace DH.Sim
         void Ease(Player p, float dt)
         {
             const float most = 0.095f;
-            loose = p.Grab > 0 ? 1 : MathF.Max(0, loose - dt * 4);
+            loose = p.Grab > 0 || p.Act == Act.Jump && !p.Released ? 1 : MathF.Max(0, loose - dt * 4);
             bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
             Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
             for (int s = 0; s < 2; s++)

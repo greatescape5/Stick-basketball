@@ -157,7 +157,8 @@ namespace DH.Sim
                 if (Phase != Phase.Live) p.In = Phase == Phase.Check ? WalkToSpot(p) : HangOn(p);
                 else if (p.Id == Inbounder) p.In = cpu.Inbound(p);
                 else p.In = Human[p.Id] is PlayerInput h ? Local(h) : cpu.Think(p);
-                if (Phase == Phase.Live) Buttons(p);
+                // Once the play is over nobody keeps their hands up.
+                if (Phase == Phase.Live) Buttons(p); else p.HandsUp = p.Stance = p.Post = p.BoxOut = false;
                 Step(p);
             }
             Contacts();
@@ -344,6 +345,8 @@ namespace DH.Sim
             }
             if (flip || wasShot) PossessionStart = Time;
             if (flip) ShotClock = ShotClockFull; else if (wasShot) ShotClock = MathF.Max(ShotClock, 14);
+            // A late press of the rebound button is not a lob.
+            if (from < 0) p.NoLobUntil = Time + 0.45f;
             Ball.Shooter = Ball.Passer = -1;
             if (p.Grab > 0)
             {
@@ -481,12 +484,12 @@ namespace DH.Sim
             if (Holder == p)
             {
                 // Bring it in, and stand back up with it. Quicker if there is already something else to do.
-                p.Grab = MathF.Max(0, p.Grab - Dt / (p.Act == Act.Free || p.Act == Act.Jump ? 0.3f : 0.08f));
+                p.Grab = MathF.Max(0, p.Grab - Dt / (p.Act == Act.Free || p.Act == Act.Jump ? 0.25f : 0.08f));
                 p.GrabAt = Ball.Pos;
                 return;
             }
             bool go = false;
-            if (Phase == Phase.Live && CanCatch(p) && (p.Act == Act.Free || p.Act == Act.Jump && !p.Released)
+            if (Phase == Phase.Live && CanCatch(p) && (p.Act == Act.Free || p.Act == Act.Jump && !p.Released && p.T > p.Load - 0.03f)
                 && (Ball.State == BallState.Loose || Ball.State == BallState.Shot && OffRim && Ball.Vel.Y < 0))
             {
                 // Starts a moment early, so the hands meet the ball instead of chasing it, but only for one that will come within reach.
@@ -507,10 +510,11 @@ namespace DH.Sim
             {
                 Vector3 at = Ball.Pos + (Ball.Vel - M.Flat(p.Vel)) * 0.04f;
                 at.Y = MathF.Max(at.Y, Court.BallR);
+                p.FollowThrough = 0;
                 if (p.Grab <= 0) { p.GrabSide = Vector3.Dot(at - p.Pos, p.RightDir) >= 0 ? 1 : -1; p.GrabAt = at; }
                 p.GrabAt += (at - p.GrabAt) * 0.5f;
             }
-            p.Grab = M.Clamp01(p.Grab + Dt / (go ? 0.15f : -0.22f));
+            p.Grab = M.Clamp01(p.Grab + Dt / (go ? 0.15f : -0.16f));
         }
 
         void FlyPass(Vector3 before)

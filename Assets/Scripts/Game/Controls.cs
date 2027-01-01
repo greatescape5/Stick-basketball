@@ -22,8 +22,8 @@ namespace DH.Game
 
         public static readonly string[] Names =
         {
-            "Move up", "Move left", "Move down", "Move right", "Up: layup, rebound, hands up", "Stick left", "Down: step back, stay low, box out", "Stick right",
-            "Sprint", "Post up, stay low, box out", "Shoot, steal", "Pass, switch player", "Bounce pass, take charge", "Lob, block",
+            "Move up", "Move left", "Move down", "Move right", "Up: layup, hands up", "Stick left", "Down: step back, stay low, box out", "Stick right",
+            "Sprint", "Post up, stay low, box out", "Shoot, steal", "Pass, switch player", "Bounce pass, take charge", "Lob, block, rebound",
             "Call for a screen", "Icon pass (hold)", "Box score (hold)", "Change camera", "Pause"
         };
         static readonly Key[] DefaultKeys =
@@ -212,7 +212,6 @@ namespace DH.Game
         /// <summary>What to call a control on the device in the person's hands.</summary>
         public static string Label(Do a) => UsingPad && pad[(int)a] != None ? PadName(a) : KeyName(a);
 
-        public static string JumpLabel => UsingPad ? Free(GamepadButton.DpadUp) ? "D-pad up" : "RS up" : KeyName(Do.StickUp);
         public static string LowLabel => UsingPad ? PadName(Do.Stance) : KeyName(Do.StickDown);
 
         /// <summary>Swap the words in braces for the keys or buttons on the controller in use.</summary>
@@ -220,7 +219,7 @@ namespace DH.Game
         {
             text = text.Replace("{move}", UsingPad ? "LS" : KeyName(Do.Up) + KeyName(Do.Left) + KeyName(Do.Down) + KeyName(Do.Right))
                 .Replace("{moves}", UsingPad ? "RS" : KeyName(Do.StickLeft) + ", " + KeyName(Do.StickDown) + " and " + KeyName(Do.StickRight))
-                .Replace("{jump}", JumpLabel).Replace("{low}", LowLabel)
+                .Replace("{low}", LowLabel)
                 .Replace("{up}", UsingPad ? "RS up" : KeyName(Do.StickUp));
             foreach (Do a in new[] { Do.Sprint, Do.Stance, Do.Shoot, Do.Pass, Do.Bounce, Do.Lob }) text = text.Replace("{" + a.ToString().ToLowerInvariant() + "}", Label(a));
             return text;
