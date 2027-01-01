@@ -450,8 +450,12 @@ namespace DH.Sim
                     // Critically damped: quick, with no wobble. Stiffer as it eases out, so it hands back to the normal pose.
                     float w = M.Lerp(60, Pull, loose), e = MathF.Exp(-w * dt);
                     Vector3 off = was - at, k = (drift[s] + off * w) * dt;
-                    at += (off + k) * e;
+                    Vector3 go = at + (off + k) * e - was;
                     drift[s] = (drift[s] - k * w) * e;
+                    // However far there is to go, no faster than a real hand.
+                    float step = go.Length();
+                    if (step > Quickest * dt) { go *= Quickest * dt / step; drift[s] = go / dt; }
+                    at = was + go;
                     held = true;
                 }
                 else if (held) at = was + d / d.Length() * most;
@@ -466,7 +470,7 @@ namespace DH.Sim
                 hands[s] = at;
             }
         }
-        const float Pull = 42;
+        const float Pull = 42, Quickest = 12;
 
         /// <summary>Pass GameSim.Turned, so the body comes along when the simulation swaps ends.</summary>
         public void Step(Player p, Ball ball, float time, float dt, bool turn = false)

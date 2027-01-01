@@ -60,8 +60,9 @@ namespace DH.Game
             for (int i = from; i < to; i++) Copy(root.GetChild(i));
             foreach (Transform t in ends) Copy(t);
             farNet = far.Find("Net");
-            foreach (Transform t in far) if (t.name != "Slab" && t.name != "Court") end1.Add(t.gameObject);
-            for (int i = from; i < to; i++) if (root.GetChild(i).name != "Slab" && root.GetChild(i).name != "Court") end0.Add(root.GetChild(i).gameObject);
+            // The first two at each end are the slab and the painted court, which always stay.
+            for (int i = 2; i < far.childCount; i++) (i < to - from ? hoop1 : end1).Add(far.GetChild(i).gameObject);
+            for (int i = from + 2; i < to; i++) hoop0.Add(root.GetChild(i).gameObject);
             foreach (Transform t in ends) end0.Add(t.gameObject);
             for (int i = sign; i < signEnd; i++) end0.Add(root.GetChild(i).gameObject);
             far.localRotation = Quaternion.Euler(0, 180, 0);
@@ -93,17 +94,21 @@ namespace DH.Game
         }
 
         bool full;
-        readonly System.Collections.Generic.List<GameObject> end0 = new System.Collections.Generic.List<GameObject>(), end1 = new System.Collections.Generic.List<GameObject>();
+        readonly System.Collections.Generic.List<GameObject> hoop0 = new System.Collections.Generic.List<GameObject>(), hoop1 = new System.Collections.Generic.List<GameObject>(), end0 = new System.Collections.Generic.List<GameObject>(), end1 = new System.Collections.Generic.List<GameObject>();
 
-        /// <summary>Takes away whatever stands between a camera at this depth and the play: the half-court fence, or the basket at the near end of a full court.</summary>
-        public void Clear(float z)
+        /// <summary>Takes away whatever stands between a camera here and the play: the half-court fence, or the basket at the near end of a full court.</summary>
+        public void Clear(float x, float z)
         {
+            // A hoop is only in the way from right behind it, and the fence from outside it.
+            bool behind = Mathf.Abs(x) < 4.5f;
             Show(front, !full && z < Court.FenceFrontZ);
-            foreach (GameObject o in end0) Show(o, !full || z > 1);
-            foreach (GameObject o in end1) Show(o, z < Court.Length - 1);
+            foreach (GameObject o in hoop0) Show(o, !full || !behind || z > 1);
+            foreach (GameObject o in end0) Show(o, !full || z > Court.FenceBackZ + 0.3f);
+            foreach (GameObject o in hoop1) Show(o, !behind || z < Court.Length - 1);
+            foreach (GameObject o in end1) Show(o, z < Court.Length - Court.FenceBackZ - 0.3f);
         }
 
-        public void ShowAll() => Clear(full ? Court.Length / 2 : 0);
+        public void ShowAll() => Clear(0, full ? Court.Length / 2 : 0);
 
         static void Show(GameObject o, bool on) { if (o.activeSelf != on) o.SetActive(on); }
 

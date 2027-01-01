@@ -231,13 +231,13 @@ namespace DH.Game
                 // Zoomed out, it still stays in front of the trees.
                 if (view == 0) at.z = Mathf.Clamp(at.z, g.Config.Full ? -4.5f : 0, g.Config.Full ? Court.Length + 4.5f : 19.5f);
             }
-            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : view == 1 ? 5 : view == 0 && swing > 0 && swing < 1 ? 7 : 2.6f));
+            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : view == 1 ? 5 : view == 0 ? swing > 0 && swing < 1 ? 7 : 4.5f : 2.6f));
             shake *= Mathf.Exp(-dt * 7);
             cam.transform.position = Vector3.Lerp(cam.transform.position, at, s);
             look = Vector3.Lerp(look, to, s);
             cam.transform.LookAt(look + Vector3.up * (Mathf.Sin(Time.time * 58) * 0.06f * shake));
             cam.fieldOfView = 46;
-            if (view == 0 && !locker && !replay) court.Clear(cam.transform.position.z); else court.ShowAll();
+            if (view == 0 && !locker && !replay) court.Clear(cam.transform.position.x, cam.transform.position.z); else court.ShowAll();
         }
 
         /// <summary>

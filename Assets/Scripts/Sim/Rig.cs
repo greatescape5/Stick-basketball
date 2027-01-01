@@ -106,7 +106,7 @@ namespace DH.Sim
             // How much this hand is on the ball: fully within reach of it, and still while it hovers over a dribble.
             Vector3 off = palm - ball;
             float gap = off.Length(), flat = M.Flat(off).Length();
-            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? M.Lerp(0.12f, 0.45f, snatch) : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
+            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? M.Lerp(0.12f, 0.45f, snatch) : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) * (1 - snatch) : 0;
             float ready = MathF.Max(hold, over);
 
             // The ragdoll's arms are longer than the model's. An empty hand keeps the shape of the pose, not the exact spot.
@@ -145,6 +145,19 @@ namespace DH.Sim
                 normal = M.Norm(Vector3.Lerp(normal, shooter ? -up * 0.85f - face * 0.5f : -side, snap), -up);
             }
             Vector3 wrist = palm - fingers * palmLen;
+            // Grabbing a ball, the wrist gives only so far. Past that the hand turns back in line with the forearm.
+            if (snatch > 0)
+            {
+                float most = M.Lerp(1.8f, 0.9f, snatch);
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector3 end = wrist, line = M.Norm(wrist - Reach(Pos[arm], ref end, a, b, M.Norm(el - (sh + j[J.HaL + s]) * 0.5f, -up) + side * 0.25f - up * 0.15f), fingers);
+                    float bend = MathF.Acos(M.Clamp(Vector3.Dot(fingers, line), -1, 1));
+                    if (bend <= most) break;
+                    fingers = M.Norm(line * MathF.Sin(bend - most) + fingers * MathF.Sin(most), line);
+                    wrist = palm - fingers * palmLen;
+                }
+            }
 
             Vector3 d = wrist - Pos[arm];
             float l = d.Length(), stretch = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);

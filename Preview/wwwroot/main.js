@@ -191,7 +191,7 @@ function court() {
   // The other half, shown only for full-court games: this end turned half way round, and the left side carried on.
   far = new T.Group(); far.rotation.y = Math.PI; far.position.z = -LEN;
   for (const o of [...hoopEnd, ...back]) { const c = o.clone(); far.add(c); if (o === net) farNet = c; }
-  end0 = [...hoopEnd.slice(2), ...back, ...sign]; end1 = far.children.slice(2);
+  hoop0 = hoopEnd.slice(2); end0 = [...back, ...sign]; hoop1 = far.children.slice(2, hoopEnd.length); end1 = far.children.slice(hoopEnd.length);
   const from = scene.children.length;
   wall(14.45, -8.4, 20.625, Math.PI / 2, 0.5); wall(14.45, 8.4, 20.625, Math.PI / 2, 0.035); put(box(0.06, 0.06, 14.45), steel, -8.4, 4, 20.625);
   for (let z = 17.5; z < 28; z += 4.1) put(post, steel, -8.4, 2, z);
@@ -202,9 +202,14 @@ function court() {
   scene.add(far, side); showCourt(false);
 }
 const LEN = 24.85;
-// Takes away whatever stands between a camera at this depth and the play: the half-court fence, or the basket at the near end of a full court.
-function clearView(z) { front.visible = !full && z < 13.4; for (const o of end0) o.visible = !full || z > 1; for (const o of end1) o.visible = z < LEN - 1; }
-let end0, end1;
+// Takes away whatever stands between a camera here and the play: the half-court fence, or the basket at the near end of a full court.
+// A hoop is only in the way from right behind it, and the fence from outside it.
+function clearView(x, z) {
+  const behind = Math.abs(x) < 4.5; front.visible = !full && z < 13.4;
+  for (const o of hoop0) o.visible = !full || !behind || z > 1; for (const o of end0) o.visible = !full || z > -2.7;
+  for (const o of hoop1) o.visible = !behind || z < LEN - 1; for (const o of end1) o.visible = z < LEN + 2.7;
+}
+let hoop0, hoop1, end0, end1;
 function showCourt(on) { far.visible = side.visible = on; front.visible = !on; }
 let net, farNet, sun, far, side, front, kickFar = false, netKick = 0, boardCanvas, boardTex;
 
@@ -538,9 +543,9 @@ function frame(now) {
   if (camMode === 0) a.z = -Math.max(full ? -4.5 : 0, Math.min(full ? LEN + 4.5 : 19.5, -a.z));
   if (tape) tapeCam(q, dt);
   if (lockOn) lockCam(now, dt);
-  const s = tape ? 1 - Math.exp(-dt * 12) : lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode === 1 ? 5 : camMode === 0 && swing > 0 && swing < 1 ? 7 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
+  const s = tape ? 1 - Math.exp(-dt * 12) : lockOn ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * (camMode === 1 ? 5 : camMode === 0 ? swing > 0 && swing < 1 ? 7 : 4.5 : 2.6)); cam.position.lerp(a, s); look.lerp(b, s); shake *= Math.exp(-dt * 7);
   cam.lookAt(look); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cam.position.y += Math.sin(now / 17) * 0.05 * shake;
-  clearView(camMode === 0 && !tape && !lockOn ? -cam.position.z : full ? LEN / 2 : 0);
+  camMode === 0 && !tape && !lockOn ? clearView(cam.position.x, -cam.position.z) : clearView(0, full ? LEN / 2 : 0);
   cam.updateMatrixWorld();
   if (!tape) hud(q, w, h); renderer.render(scene, cam);
 }
