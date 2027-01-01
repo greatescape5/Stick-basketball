@@ -138,13 +138,20 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         var rig = new Rig(rest, 1.98f, p.Build);
         int hand = lefty ? -1 : 1, sh = lefty ? J.ShL : J.ShR, arm = lefty ? B.ArmL : B.ArmR;
         float Elbow() => MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(rig.Pos[arm] - rig.Pos[arm + 2]), Vector3.Normalize(rig.Pos[arm + 4] - rig.Pos[arm + 2])), -1, 1)) * 180 / MathF.PI;
-        float side = 0, pocket = 0, set = 0, bent = 0, knee = 180, straight = 0, after = 0;
+        var doll = new Ragdoll();
+        Vector3 wasL = default, wasR = default;
+        float fast = 0, side = 0, pocket = 0, set = 0, bent = 0, knee = 180, straight = 0, after = 0;
         for (int i = 0; i < 90; i++)
         {
             g.Players[2].Pos = new Vector3(7, 0, 0); g.Players[3].Pos = new Vector3(-7, 0, 0);
             g.Human[0] = new PlayerInput { Shoot = i == 3 || p.Act == Act.Gather && p.Meter > 0 && p.Meter < 0.97f };
             g.Tick();
             Body.Solve(p, g.Ball, g.Time, pose);
+            doll.Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned);
+            rig.Solve(doll.Pos, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
+            Vector3 nowL = rig.Pos[B.HandL] - rig.Pos[B.Hips], nowR = rig.Pos[B.HandR] - rig.Pos[B.Hips];
+            if (i > 0) fast = MathF.Max(fast, MathF.Max((nowL - wasL).Length(), (nowR - wasR).Length()));
+            wasL = nowL; wasR = nowR;
             rig.Solve(pose, g.WorldFacing(p), g.Ball.Pos, Body.Grip(p));
             float H = p.Build.Height, m = p.Meter;
             if (m > 0.18f && m < 0.26f) { side = Vector3.Dot(g.Ball.Pos - p.Pos, p.RightDir) * hand; pocket = g.Ball.Pos.Y / H; }
@@ -154,8 +161,8 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
             if (g.Ball.State == BallState.Shot && p.FollowThrough > 0.3f) after = MathF.Max(after, (pose[sh + 4].Y - pose[sh].Y) / p.Arm);
         }
         Check((lefty ? "left" : "right") + "-handed jump shot goes pocket, set point, extension, follow-through",
-            side > 0.12f && pocket < 0.62f && knee > 85 && knee < 125 && set > 1.02f && bent > 50 && bent < 110 && straight > 145 && after > 0.75f,
-            $"pocket {side:0.00} m out at {pocket:0.00} of height, knees {knee:0}, set {set:0.00} of height with elbow {bent:0}, release {straight:0}, arm up {after:0.00}");
+            side > 0.12f && pocket < 0.62f && knee > 85 && knee < 125 && set > 1.02f && bent > 50 && bent < 110 && straight > 145 && after > 0.75f && fast < 0.25f,
+            $"pocket {side:0.00} m out at {pocket:0.00} of height, knees {knee:0}, set {set:0.00} of height with elbow {bent:0}, release {straight:0}, arm up {after:0.00}, fastest hand {fast:0.00} m a tick");
     }
 }
 

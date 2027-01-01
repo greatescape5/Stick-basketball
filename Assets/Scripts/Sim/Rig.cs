@@ -103,7 +103,7 @@ namespace DH.Sim
             // How much this hand is on the ball: fully within reach of it, and still while it hovers over a dribble.
             Vector3 off = palm - ball;
             float gap = off.Length(), flat = M.Flat(off).Length();
-            float hold = 1 - M.Smooth((gap - 0.2f) / 0.12f), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
+            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? 0.12f : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
             float ready = MathF.Max(hold, over);
 
             // The ragdoll's arms are longer than the model's. An empty hand keeps the shape of the pose, not the exact spot.

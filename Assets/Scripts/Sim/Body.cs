@@ -47,10 +47,12 @@ namespace DH.Sim
         static void ShotPath(Player p, float m, out float f, out float r, out float y)
         {
             float H = p.Build.Height, set = M.Smooth((m - 0.22f) / 0.36f), push = M.Smooth((m - 0.78f) / 0.19f);
-            r = p.Hand * M.Lerp(H * 0.1f, H * 0.035f, set);
+            // Heavier players hold it further out, higher and nearer the middle, so the other arm clears the stomach.
+            float belly = M.Clamp((p.Build.Weight / (H * H) - 23) * 0.04f, 0, 0.12f) * (1 - set);
+            r = p.Hand * M.Lerp(H * 0.1f, H * 0.035f, set) * (1 - belly * 3);
             // Out around the chin rather than through it.
-            f = M.Lerp(0.27f + 0.07f * MathF.Sin(set * MathF.PI), 0.44f, push);
-            y = M.Lerp(M.Lerp(H * 0.56f, H * 1.08f, set), H * 0.81f + p.Arm * 0.86f, push);
+            f = M.Lerp(0.27f + belly + 0.07f * MathF.Sin(set * MathF.PI), 0.44f, push);
+            y = M.Lerp(M.Lerp(H * 0.56f + belly * 0.5f, H * 1.08f, set), H * 0.81f + p.Arm * 0.86f, push);
         }
 
         /// <summary>
@@ -60,7 +62,7 @@ namespace DH.Sim
         public static float Grip(Player p)
         {
             if (p.Act == Act.Gather && !p.Released || p.Act == Act.PumpFake) return p.Hand;
-            return Following(p) ? p.Hand * (1 + M.Smooth(p.FollowThrough / 0.2f)) : 0;
+            return Following(p) ? p.Hand * (1 + M.Smooth(p.FollowThrough / 0.38f)) : 0;
         }
 
         static bool Following(Player p) => p.FollowThrough > 0 && (p.Act == Act.Gather || p.Act == Act.Free);
@@ -88,7 +90,7 @@ namespace DH.Sim
                 ShotPath(p, p.T / p.MeterDur, out f, out r, out y);
             }
             // A fake shows the ball on its way up, then brings it back to the pocket.
-            else if (p.Act == Act.PumpFake) ShotPath(p, 0.3f + 0.2f * MathF.Sin(M.Clamp01(p.T / p.Dur) * MathF.PI), out f, out r, out y);
+            else if (p.Act == Act.PumpFake) ShotPath(p, 0.28f + 0.17f * MathF.Sin(M.Clamp01(p.T / p.Dur) * MathF.PI), out f, out r, out y);
             else if (p.Act == Act.Layup)
             {
                 float k = M.Smooth(p.T / p.Dur / 0.84f);
@@ -303,13 +305,13 @@ namespace DH.Sim
                 o[ha] = t;
                 Vector3 hint = -up * 0.7f - fwd * 0.5f + right * s * 0.25f;
                 // The shooting elbow swings from behind the pocket to under the ball, in line with the rim. The other points out.
-                if (shot) hint = Vector3.Lerp(hint, strong ? fwd - up * 0.55f + right * s * 0.1f : fwd * 0.35f - up * 0.6f + right * s * 0.8f, M.Smooth((t.Y - o[sh].Y + 0.3f) * 2));
+                if (shot) hint = Vector3.Lerp(hint, strong ? fwd - up * 0.55f + right * s * 0.1f : fwd * 0.35f - up * 0.6f + right * s * 0.8f, strong ? M.Smooth((t.Y - o[sh].Y + 0.3f) * 2) : 1);
                 o[el] = Bend(o[sh], ref o[ha], arm * 0.48f, arm * 0.52f, hint);
             }
         }
 
         /// <summary>Two-bone reach. Pulls the end in if it is too far away and returns the middle joint.</summary>
-        static Vector3 Bend(Vector3 root, ref Vector3 end, float a, float b, Vector3 hint)
+        internal static Vector3 Bend(Vector3 root, ref Vector3 end, float a, float b, Vector3 hint)
         {
             Vector3 d = end - root;
             float l = d.Length();
@@ -345,6 +347,28 @@ namespace DH.Sim
         float muscle = 1;
 
         bool turned;
+        readonly Vector3[] hands = new Vector3[2];
+
+        /// <summary>Hands travel to and from a jump shot instead of jumping there. hands is where each was last tick, from the shoulder and as the player faces.</summary>
+        void Ease(Player p)
+        {
+            const float most = 0.095f;
+            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free);
+            Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 sh = target[J.ShL + s], at = Vector3.Transform(target[J.HaL + s] - sh, back), d = at - hands[s];
+                if (shot && d.Length() > most)
+                {
+                    at = hands[s] + d / d.Length() * most;
+                    Vector3 end = sh + Vector3.Transform(at, q), mid = (sh + target[J.HaL + s]) * 0.5f;
+                    target[J.ElL + s] = Body.Bend(sh, ref end, p.Arm * 0.48f, p.Arm * 0.52f, target[J.ElL + s] - mid);
+                    target[J.HaL + s] = end;
+                    at = Vector3.Transform(end - sh, back);
+                }
+                hands[s] = at;
+            }
+        }
 
         /// <summary>Pass GameSim.Turned, so the body comes along when the simulation swaps ends.</summary>
         public void Step(Player p, Ball ball, float time, float dt, bool turn = false)
@@ -355,6 +379,7 @@ namespace DH.Sim
                 for (int i = 0; i < J.Count; i++) { Pos[i] = Court.Turn(Pos[i]); prev[i] = Court.Turn(prev[i]); }
             }
             Body.Solve(p, ball, time, target);
+            Ease(p);
             if (!started)
             {
                 started = true;

@@ -509,7 +509,7 @@ namespace DH.Sim
             {
                 p.LastFakeAt = Time;
                 p.Pos.Y = 0;
-                p.Set(Act.PumpFake, 0.16f);
+                p.Set(Act.PumpFake, 0.34f);
                 return;
             }
             Release(p, m, contest);
@@ -518,7 +518,7 @@ namespace DH.Sim
         void Release(Player p, float m, float contest)
         {
             p.Released = true;
-            p.FollowThrough = 0.7f;
+            p.FollowThrough = 0.85f;
             float err = MathF.Abs(m - 1);
             bool green = err <= p.GreenHalf;
             bool make = green || Rng.Chance(MakeChance(p, contest, err - p.GreenHalf));

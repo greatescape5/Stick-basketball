@@ -306,6 +306,7 @@ namespace DH.Sim
             p.DribblePhase = 0;
             p.DribblesSinceCatch = 0;
             p.HandsUp = false;
+            p.FollowThrough = 0;
             p.LobAt = p.BounceAt = -9;
             p.WaitShootUp = p.In.Shoot;
             p.WaitPostUp = p.In.Stance;   // still held from boxing out
