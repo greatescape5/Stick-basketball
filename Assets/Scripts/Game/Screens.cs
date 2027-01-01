@@ -28,7 +28,8 @@ namespace DH.Game
         Vector3 dollAt = new Vector3(0, 0, 6);
         float turn;
         int slot, tab;
-        bool closeUp, turning, sure;
+        float near, aimY = 1.02f;
+        bool turning, sure;
         string typing;
 
         static string RosterFile => Path.Combine(Application.persistentDataPath, "roster.txt");
@@ -333,7 +334,7 @@ namespace DH.Game
         void OpenLocker()
         {
             slot = roster.Main;
-            tab = 0; turn = 0; closeUp = turning = false;
+            tab = 0; turn = 0; FullBody(); turning = false;
             players.gameObject.SetActive(false);
             ball.gameObject.SetActive(false);
             Show(Screen_.Locker);
@@ -362,16 +363,38 @@ namespace DH.Game
                 dollPlayer = new Player { Build = s.ToBuild(), Pos = new System.Numerics.Vector3(dollAt.x, dollAt.y, dollAt.z) };
                 doll = new Figure(dollPlayer, transform);
             }
+            float tall = s.HeightCm / 100f;
+            HandleDoll(tall);
             if (turning) turn += Time.deltaTime * 1.4f;
             dollPlayer.Facing = 0.35f + turn;
             doll.Pose(Time.time);
             doll.Draw(1, false);
-            float tall = s.HeightCm / 100f;
-            at = dollAt + (closeUp ? new Vector3(0, tall * 0.95f, 1.5f) : new Vector3(0, 1.45f, 4.2f));
-            to = dollAt + (closeUp ? new Vector3(0.04f, tall * 0.88f, 0) : new Vector3(0.12f, 1.02f, 0));
+            at = dollAt + new Vector3(0, aimY + 0.43f - 0.37f * near, Far);
+            to = dollAt + new Vector3(0.12f * (1 - 0.8f * near), aimY, 0);
         }
 
         Player dollPlayer;
+
+        float Far => 4.2f - 3.3f * near;
+        void FullBody() { near = 0; aimY = 1.02f; }
+
+        /// <summary>
+        /// Drag or the right stick spins the player. Scrolling zooms on the spot under the mouse, so it stays there: face,
+        /// hands or shoes. The triggers zoom on the face.
+        /// </summary>
+        void HandleDoll(float tall)
+        {
+            Vector2 m = ui.Pointer;
+            float w = ui.Width;
+            bool panel = m.y < 90 || new Rect(30, 110, 420, 500).Contains(m) || new Rect(w - 610, 110, 580, tab == 1 ? 950 : 760).Contains(m) || new Rect(w / 2 - 330, 980, 620, 60).Contains(m);
+            float spin = Controls.Look(panel).x;
+            if (spin != 0) { turn += spin * 1.7f; turning = false; }
+            float zoomBy = Controls.Zoom(Time.deltaTime);
+            if (zoomBy == 0 || panel && !Controls.UsingPad) return;
+            float was = Far, up = Controls.UsingPad ? 0.25f : (1 - m.y / 540) * Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad / 2);
+            near = Mathf.Clamp01(near - zoomBy * 1.2f);
+            aimY = Mathf.Clamp(aimY + up * (was - Far), Mathf.Lerp(1.02f, 0.08f, near), Mathf.Lerp(1.02f, tall * 0.93f, near));
+        }
 
         void DrawLocker(float w)
         {
@@ -405,8 +428,8 @@ namespace DH.Game
             if (tab == 0) DrawRoster(p, x + 20); else if (tab == 1) DrawBuild(p, x + 20); else if (tab == 2) DrawLook(p, x + 20); else DrawProgress(p.Progress, x + 20);
 
             float c = w / 2 - 330;
-            if (ui.Button(new Rect(c, 980, 200, 60), "Close up", closeUp, 26)) closeUp = true;
-            if (ui.Button(new Rect(c + 210, 980, 200, 60), "Full body", !closeUp, 26)) closeUp = false;
+            if (ui.Button(new Rect(c, 980, 200, 60), "Close up", near > 0.5f, 26)) { near = 0.8f; aimY = roster.Slots[slot].HeightCm / 100f * 0.9f; }
+            if (ui.Button(new Rect(c + 210, 980, 200, 60), "Full body", near == 0, 26)) FullBody();
             if (ui.Button(new Rect(c + 420, 980, 200, 60), "Rotate", turning, 26)) turning = !turning;
         }
 
