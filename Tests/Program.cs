@@ -152,7 +152,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     bool whole = true;
     float low = 9, toe = 9;
     int held = 0, touch = 0, near = 0, facing = 0; var caught = new List<float>(); var cocked = new List<float>();
-    for (int seed = 1; seed <= 3; seed++)
+    for (int seed = 1; seed <= 10; seed++)
     {
         var g = new GameSim(Cfg(seed));
         var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
