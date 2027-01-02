@@ -923,29 +923,8 @@ namespace DH.Sim
             Vector3 b = ball.Pos;
             if (p.Beside) Skirt(p, H);
             if ((b - target[J.Pelvis]).Length() > H * 0.75f) return;
-            for (int s = 0; s < 2; s++)
-                for (int n = 0; n < 4; n++)
-                {
-                    int hip = J.HipL + s, kn = J.KnL + s, ft = J.FtL + s;
-                    Vector3 foot = target[ft], knee = target[kn], d = Gap(b, target[hip], knee, out float u);
-                    bool moved = false;
-                    float l = d.Length(), r = Court.BallR + M.Lerp(0.125f, 0.09f, u) * size * stout;
-                    if (l < r && l > 1e-4f)
-                    {
-                        // The thigh swings off it, and the foot comes some of the way.
-                        Vector3 go = d / l * ((r - l) / MathF.Max(0.35f, u));
-                        knee -= go; foot -= M.Flat(go) * 0.6f;
-                        moved = true;
-                    }
-                    d = Gap(b, knee, foot, out u); l = d.Length(); r = Court.BallR + 0.07f * size;
-                    if (l < r && l > 1e-4f) { Vector3 go = M.Flat(d) / l * (r - l); knee -= go * (1 - u * 0.6f) * 1.2f; foot -= go * u; moved = true; }
-                    // The toes stick out in front of the ankle.
-                    d = Gap(b, foot, foot + p.Forward * 0.1f * size, out u); l = d.Length(); r = Court.BallR + 0.055f * size;
-                    if (l < r && l > 1e-4f) { foot -= M.Flat(d) / l * (r - l); moved = true; }
-                    if (!moved) break;
-                    target[ft] = foot;
-                    target[kn] = Body.Bend(target[hip], ref target[ft], H * 0.25f, H * 0.25f, (knee - (target[hip] + foot) * 0.5f) * 4);
-                }
+            if (p.Act == Act.Dunk) Reach(p, target, b);
+            else Yield(p, target, b, Court.BallR, size, stout);
             for (int n = 0; n < 2; n++)
             {
                 Vector3 d = Gap(b, target[J.Pelvis], target[J.Neck], out float u);
@@ -955,6 +934,50 @@ namespace DH.Sim
                 l = d.Length(); r = Court.BallR + 0.11f * size;
                 if (l < r && l > 1e-4f) Bow(-d / l * (r - l));
             }
+        }
+
+        /// <summary>Going up for a dunk the hands are round the ball and low, so the legs give way to them as well.</summary>
+        void Reach(Player p, Vector3[] at, Vector3 ball)
+        {
+            float H = p.Build.Height, size = H / 1.95f, stout = MathF.Sqrt(MathF.Max(1, p.Build.Weight / (H * H) / 24));
+            Yield(p, at, ball, Court.BallR + 0.035f * size, size, stout);
+            for (int n = 0; n < 2; n++)
+                for (int h = 0; h < 2; h++)
+                {
+                    // Once for the wrist, a hand's length back along the arm and above, and once for the palm.
+                    Vector3 hand = at[J.HaL + h], arm = M.Norm(at[J.ElL + h] - hand, Vector3.UnitY);
+                    Yield(p, at, hand + (arm * 0.1f + new Vector3(0, 0.06f, 0)) * size, 0.085f * size, size, stout);
+                    Yield(p, at, hand, 0.085f * size, size, stout);
+                }
+        }
+
+        /// <summary>The legs move off something round, at b and this thick.</summary>
+        void Yield(Player p, Vector3[] at, Vector3 b, float thick, float size, float stout)
+        {
+            float H = p.Build.Height;
+            for (int s = 0; s < 2; s++)
+                for (int n = 0; n < 4; n++)
+                {
+                    int hip = J.HipL + s, kn = J.KnL + s, ft = J.FtL + s;
+                    Vector3 foot = at[ft], knee = at[kn], d = Gap(b, at[hip], knee, out float u);
+                    bool moved = false;
+                    float l = d.Length(), r = thick + M.Lerp(0.125f, 0.09f, u) * size * stout;
+                    if (l < r && l > 1e-4f)
+                    {
+                        // The thigh swings off it, and the foot comes some of the way.
+                        Vector3 go = d / l * ((r - l) / MathF.Max(0.35f, u));
+                        knee -= go; foot -= M.Flat(go) * 0.6f;
+                        moved = true;
+                    }
+                    d = Gap(b, knee, foot, out u); l = d.Length(); r = thick + 0.07f * size;
+                    if (l < r && l > 1e-4f) { Vector3 go = M.Flat(d) / l * (r - l); knee -= go * (1 - u * 0.6f) * 1.2f; foot -= go * u; moved = true; }
+                    // The toes stick out in front of the ankle.
+                    d = Gap(b, foot, foot + p.Forward * 0.1f * size, out u); l = d.Length(); r = thick + 0.055f * size;
+                    if (l < r && l > 1e-4f) { foot -= M.Flat(d) / l * (r - l); moved = true; }
+                    if (!moved) break;
+                    at[ft] = foot;
+                    at[kn] = Body.Bend(at[hip], ref at[ft], H * 0.25f, H * 0.25f, (knee - (at[hip] + foot) * 0.5f) * 4);
+                }
         }
 
         /// <summary>The rim and the board are solid: hands and arms land on them, bend round them and slide off.</summary>
@@ -1151,6 +1174,8 @@ namespace DH.Sim
                     prev[i] = Vector3.Lerp(prev[i], Pos[i], 0.35f);
                 }
             }
+            // The body trails its pose a little, so once more where it really is.
+            if (p.Act == Act.Dunk && muscle >= 1) Reach(p, Pos, ball.Pos);
         }
     }
 }
