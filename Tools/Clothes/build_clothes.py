@@ -215,9 +215,32 @@ def top(name,sp):
     fn=(nk-z)*.8;fn[x>nf[-1,0]+.03]=1;fa=am-x;fl=np.minimum(fn,fa)
     me=Mesh();zn=np.zeros((len(P),4));zn[:,0]=np.clip((sp.get('loose_from',1.36)-z)/(sp.get('loose_from',1.36)-hem),0,1)**1.4
     me.add(P,np.stack([u.ravel()*.996+.002,vv.ravel()],1),np.array(grid(rows,N+1,False)),zn,0,fl)
+    me.clip()
     if sl:
         for s in(1,-1):sleeve(me,sp,s)
-    me.clip();return me
+        d=seam(me);me.v=lap(me.v,me.t,20,mask=np.clip(1.3-d/.035,0,1))[0]
+    return me
+def seam(me):
+    "how far every point is from where the sleeves are sewn on, along the cloth"
+    from scipy.sparse import coo_matrix;from scipy.sparse.csgraph import dijkstra
+    i,inv=weld(me.v,me.t);T=inv[me.t];V=me.v[i];n=len(i);e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);h=np.zeros((n,2),bool);h[inv,np.minimum(me.part,1)]=True
+    return dijkstra(coo_matrix((np.maximum(np.linalg.norm(V[e[:,0]]-V[e[:,1]],axis=1),1e-5),(e[:,0],e[:,1])),(n,n)).tocsr(),False,np.nonzero(h.all(1))[0],min_only=True)[inv]
+def hole(me,s):
+    "the points around one armhole, in order, starting underneath"
+    i,inv=weld(me.v,me.t);T=inv[me.t];c=np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]);e,n=np.unique(np.sort(c,1),axis=0,return_counts=True);V=me.v[i];e=e[(n==1)&(e[:,0]!=e[:,1])];e=e[((V[e][:,:,0]*s>.13)&(V[e][:,:,2]>1.3)).all(1)];nb={}
+    for a,b in e:nb.setdefault(a,[]).append(b);nb.setdefault(b,[]).append(a)
+    assert all(len(x)==2 for x in nb.values()),'armhole is not one loop'
+    loops=[];todo=set(nb)
+    while todo:
+        o=[min(todo,key=lambda q:V[q,2])];o.append(nb[o[0]][0])
+        while o[-1]!=o[0]:a,b=nb[o[-1]];o.append(b if a==o[-2] else a)
+        loops.append(o);todo-=set(o)
+    loops.sort(key=len)
+    for o in loops[:-1]:   # small ones next to it are closed
+        q=i[np.array(o[:-1])];t=np.array([(q[0],q[k+1],q[k]) for k in range(1,len(q)-1)]);d=np.array(o[:2]);f=(T==d[0])&(np.roll(T,-1,1)==d[1]);me.t=np.concatenate([me.t,t if f.any() else t[:,::-1]])
+    # its points are spread evenly, so the sleeve that starts from them has no slivers
+    o=np.array(loops[-1]);H=V[o];l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];t=np.linspace(0,l[-1],len(l));G=np.stack([np.interp(t,l,H[:,k]) for k in range(3)],1)
+    H=G.copy();H[:-1]=nd.gaussian_filter1d(G[:-1],1.5,axis=0,mode='wrap');H[-1]=H[0];W=V.copy();W[o]=H;me.v=W[inv];return H
 def sleeve(me,sp,s):
     sl=sp['sleeve'];b=M.bone;A,E,Hn=(b['Left'+n] for n in('Arm','ForeArm','Hand'));K=40
     L=np.linalg.norm(E-A);ss=np.linspace(-.075,sl['len'],22);f=(M.arm[M.t].mean(1)>.25)&(M.co['Basis'][M.t][:,:,0].mean(1)>0);tr=M.tree(f=f)
@@ -235,11 +258,14 @@ def sleeve(me,sp,s):
     RR[:,:-1]=gaussian_filter(RR[:,:-1],(1,1.2),mode=('nearest','wrap'));RR[:,-1]=RR[:,0]
     for i in range(len(ss)):
         o,up,fw=fr[i];a=2*np.pi*np.arange(K+1)/K;V[i]=o+(up*np.cos(a)[:,None]+fw*np.sin(a)[:,None])*RR[i][:,None]
-    P=V.reshape(-1,3);af,ab=np.array(sp['armf']),np.array(sp['armb']);am=sl.get('seam',.205);low_=np.clip(-(np.cos(np.tile(2*np.pi*np.arange(K+1)/K,len(ss))))*1.5+.3,0,1);fl=P[:,0]-am+.016+.04*low_;fl=np.where(np.repeat(ss,K+1)>.07,1,fl)
-    u=np.tile(np.arange(K+1)/K,len(ss))*.49+.004+(0 if s>0 else .5);vv=np.repeat(1-(ss-ss[0])/(ss[-1]-ss[0]),K+1)*.34+.004
-    zn=np.zeros((len(P),4));zn[:,1 if s>0 else 2]=np.repeat(t**1.3,K+1);q=np.array(grid(len(ss),K+1,False))
-    if s<0:P=P*[-1,1,1]
-    me.add(P,np.stack([u,vv],1),q,zn,1 if s>0 else 2,fl)
+    # starts exactly on the edge of the armhole, so shirt and sleeve are one piece of cloth
+    H=hole(me,s)*[s,1,1];o,up,fw=fr[0];q=H-A;s0=np.minimum(q@dv,sl['len']-.05);a0=np.unwrap(np.arctan2(q@fw,q@up));n=len(H);a1=a0[0]+np.linspace(0,1,n)*(a0[-1]-a0[0]);a1+=(a0-a1).mean();a0[:-1]=a1[:-1]+nd.gaussian_filter1d((a0-a1)[:-1],3,mode='wrap');a0[-1]=a0[0]+np.sign(a0[-1]-a0[0])*2*np.pi;s0[:-1]=nd.gaussian_filter1d(s0[:-1],3,mode='wrap');s0[-1]=s0[0];g=np.linspace(0,1,20)[:,None];S_=s0+(sl['len']-s0)*g;ix=(S_-ss[0])/(ss[1]-ss[0]);a=a0*(1-g)+a1*g
+    k=np.clip((S_-L+.05)/.1,0,1)[...,None];d=dv*(1-k)+dw*k;d/=np.linalg.norm(d,axis=-1,keepdims=True);Up=np.cross(d,[0,1,0]);Up/=np.linalg.norm(Up,axis=-1,keepdims=True);Up=np.where(Up[...,2:]<0,-Up,Up);Fw=np.cross(Up,d);Fw=np.where(Fw[...,1:2]<0,Fw,-Fw)
+    r=nd.map_coordinates(np.tile(RR[:,:-1],(1,3)),[np.clip(ix,0,len(ss)-1),(a/(2*np.pi)%1+1)*K],order=1,mode='nearest')[...,None]
+    P=A+dv*np.minimum(S_,L)[...,None]+dw*np.maximum(S_-L,0)[...,None]+(Up*np.cos(a)[...,None]+Fw*np.sin(a)[...,None])*r;f=np.clip(1-(S_-s0)/.07,0,1)[...,None];P=P+(H-P[0])*f*f*(3-2*f);P[0]=H;P=P.reshape(-1,3)
+    l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];u=np.tile(l/l[-1],20)*.49+.004+(0 if s>0 else .5);tt=np.clip(S_/sl['len'],0,1).ravel();vv=np.clip(1-(S_.ravel()-ss[0])/(ss[-1]-ss[0]),0,1)*.34+.004
+    zn=np.zeros((len(P),4));zn[:,1 if s>0 else 2]=tt**1.3
+    me.add(P*[s,1,1],np.stack([u,vv],1),np.array(grid(20,n,False)),zn,1 if s>0 else 2)
 # ---------------------------------------------------------------- bottoms
 def girth(K,z,b='Basis'):
     "the outline of the hips at one height, as cloth pulled tight around them: no dip at the back"
@@ -374,7 +400,9 @@ def refit(me,near=.045):
         for b in K.co:
             k=K.k+b;v=V+relax(o[k]-V,6)
             o[k]=pushout(K,b,v,pt,me.t,inv,gap=.0032 if (pt==5).all() else .007)[inv]
+            if (pt==1).any():o[k]=me.v+evenseam(me,o[k]-me.v,3)
         o[K.k+'_w']=lap_scalar(o[K.k+'_w'],me.v,me.t,8)
+        if (pt==1).any():o[K.k+'_w']=evenseam(me,o[K.k+'_w'],5)
         w=o[K.k+'_w'];th=np.sort(w,1)[:,-4][:,None];w=np.where(w>=th,w,0);o[K.k+'_w']=w/w.sum(1,keepdims=True)
     return o
 def lap_scalar(x,v,t,steps,lam=.5):
@@ -574,47 +602,11 @@ def out_in(K,C,N_,Wp,v,Wc,T,X,margin,body=None):
     return r
 def four(w):
     th=np.sort(w,1)[:,-4][:,None];w=np.where(w>=th,w,0);return w/w.sum(1,keepdims=True)
-def stitch(me,fit):
-    "puts the edge of each armhole on the sleeve itself, so the two cannot come apart when an arm goes up"
-    i,inv=weld(me.v,me.t);T=inv[me.t];pt=me.part[i];V=me.v[i];at=rims_at(me,me.v)[2];rim=np.unique(inv[at]);rim=rim[(pt[rim]==0)&(np.abs(V[rim,0])>.165)&(V[rim,2]>1.38)]
-    e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None];pin=[]
-    for sd in(1,2):
-        st=T[(pt[T]==sd).all(1)];tr=BVHTree.FromPolygons(V.tolist(),st.tolist())
-        for q in rim[(V[rim,0]>0)==(sd==1)]:
-            a,_,f,d=tr.find_nearest(Vector(V[q]),.06)
-            if a is None:continue
-            A=V[st[f]];b=np.linalg.lstsq(np.r_[A.T,np.ones((1,3))],np.r_[np.array(a),1],rcond=None)[0];b=np.clip(b,0,1);pin.append((q,st[f],b/b.sum()))
-    Q=np.array([p[0] for p in pin]);S_=np.array([p[1] for p in pin]);B_=np.array([p[2] for p in pin]);hold=np.zeros(len(i));hold[Q]=1;k=hold[:,None].copy()
-    for _ in range(5):n=np.zeros_like(k);np.maximum.at(n,e[:,0],k[e[:,1]]);np.maximum.at(n,e[:,1],k[e[:,0]]);k=np.maximum(k,n*.75)
-    k=np.where((pt==0)&(hold==0),k[:,0],0)[:,None]*.9
-    for a in fit:
-        x=fit[a][i];d=np.zeros_like(x);d[Q]=np.einsum('ij,ijk->ik',B_,x[S_])-x[Q]
-        for _ in range(20):n=np.zeros_like(d);np.add.at(n,e[:,0],d[e[:,1]]);np.add.at(n,e[:,1],d[e[:,0]]);d=np.where(hold[:,None]>0,d,n/deg*k)
-        x=x+d;fit[a]=(four(np.maximum(x,0)) if a.endswith('_w') else x)[inv]
-def unfold(me,fit,rounds=24):
-    "where a shirt's cloth turns inside out near the armhole in some pose, its bones and shape are evened out until it lies flat"
-    i,inv=weld(me.v,me.t);T=inv[me.t];pt=me.part[i];V=me.v[i];e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
-    def near(x):s=np.zeros_like(x);np.add.at(s,e[:,0],x[e[:,1]]);np.add.at(s,e[:,1],x[e[:,0]]);return s/deg
-    at=rims_at(me,me.v)[2];hold=np.zeros(len(i),bool);hold[inv[at].ravel()]=True;ok=(pt==0)&~hold&(V[:,2]>1.2)&(np.abs(V[:,0])>.08);TT=T[(pt[T]==0).all(1)];TT=TT[V[TT][:,:,2].min(1)>1.2]
-    nrm=lambda p:np.cross(p[TT[:,1]]-p[TT[:,0]],p[TT[:,2]]-p[TT[:,0]])
-    for K in(M,F):
-        w=fit[K.k+'_w'][i].copy();vs={b:fit[K.k+b][i].copy() for b in K.co};amt=np.zeros(len(i));base=nrm(V)
-        for r in range(rounds):
-            W=collapse(K,w);hit=np.zeros(len(i));bent=np.zeros(len(i));Wt=W[TT].mean(1)
-            for v in vs.values():n0=nrm(v);b=(n0*base).sum(1)<.25*np.linalg.norm(n0,axis=1)*np.linalg.norm(base,axis=1);bent[TT[b].ravel()]=1
-            for k,X in enumerate(POSE[K.k]):
-                b=list(vs)[(k+r)%len(vs)] if len(vs)>1 else 'Basis';v=vs[b];n0=nrm(v);f=sum(Wt[:,j:j+1]*(n0@np.asarray(R).T) for j,(R,_) in enumerate(X));q=(nrm(posed(K,v,W,X))*f).sum(1)<0;hit[TT[q].ravel()]=1
-            if r in(0,rounds-1):print('  folds',K.k,int(hit.sum()),int(bent.sum()),flush=True)
-            for x,pos in((hit,False),(bent,True)):
-                k=x[:,None]
-                for _ in range(3):k=np.maximum(k,near(k)*1.2)
-                k=np.where(ok[:,None],np.clip(k,0,1),0)*.6
-                for _ in range(4):
-                    if pos:
-                        for b in vs:vs[b]=vs[b]*(1-k)+near(vs[b])*k
-                    else:w=w*(1-k)+near(w)*k
-        fit[K.k+'_w']=four(w)[inv]
-        for b in vs:fit[K.k+b]=vs[b][inv]
+def evenseam(me,x,n,wide=.05):
+    "blends the bones of shirt and sleeve into each other around the seam"
+    k=np.clip(1.5-seam(me)/wide,0,1)[:,None]
+    for _ in range(n):x=x*(1-k)+lap_scalar(x,me.v,me.t,6)*k
+    return x
 def smooth_fork(me,fit,sp):
     "irons out the point where the legs meet"
     i,inv=weld(me.v,me.t);T=inv[me.t];e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);deg=np.bincount(e.ravel(),minlength=len(i))[:,None];V=me.v[i]
@@ -666,13 +658,7 @@ def movefit(me,fit,sp,rounds=14):
     """lets the cloth's bones follow the skin under it more closely wherever skin came through in the poses in poses.npz, which are from real games"""
     i,inv=weld(me.v,me.t);T=inv[me.t];top_=(me.part<3).all();e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
     def near(x):s=np.zeros_like(x);np.add.at(s,e[:,0],x[e[:,1]]);np.add.at(s,e[:,1],x[e[:,0]]);return s/deg
-    # the sleeves are their own tubes, so the edge of the armhole is sewn to them
-    pt=me.part[i];V0=me.v[i];sew=np.zeros((0,2),int)
-    if (pt==1).any():
-        A0,B0,at=rims_at(me,me.v);rim=np.unique(inv[at]);rim=rim[(pt[rim]==0)&(np.abs(V0[rim,0])>.165)&(V0[rim,2]>1.38)]
-        for sd in(1,2):
-            sv_=np.nonzero(pt==sd)[0];q=rim[(V0[rim,0]>0)==(sd==1)];dd,ii=cKDTree(V0[sv_]).query(V0[q],k=3);g_=dd<.05;sew=np.concatenate([sew,np.stack([np.repeat(q,3)[g_.ravel()],sv_[ii][g_]],1)])
-        e=np.concatenate([e,np.repeat(sew,2,0)]);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
+    pt=me.part[i];V0=me.v[i]
     left={};side_=(pt[T]==0).all(1)&(V0[T][:,:,2].max(1)<1.44)   # the shirt's side never follows the arm beside it
     for K in(M,F):
         idx=[next((j for j,n in enumerate(K.names) if n==d)) for d in DRV];w=fit[K.k+'_w'][i].copy();push=np.zeros(len(i));sets=[];cuff=np.clip((.36-V0[:,2])/.24,0,1)*(pt>=3).all();cap=.012+sp.get('cuff',.014)*cuff   # cuffs may open wider, over the shoes
@@ -691,10 +677,6 @@ def movefit(me,fit,sp,rounds=14):
             on=tot>0;k_=np.zeros(len(i));k_[on]=np.clip(deep[on]/.01,.15,.5);k_=np.maximum(k_,.5*near(k_[:,None])[:,0]);A=add/np.maximum(tot,1e-9)[:,None];spread=near(add)/np.maximum(near(tot[:,None]),1e-9);A=np.where(on[:,None],A,spread);k_=np.where((near(tot[:,None])[:,0]>0)|on,k_,0)
             A20=A;W20=collapse(K,w);new=np.zeros_like(w);new[:,idx]=W20*(1-k_[:,None])+A20*k_[:,None];w=np.where(k_[:,None]>0,new,w);s=near(w);g=np.clip(k_*2,0,1)[:,None]*.5;w=w*(1-g)+s*g;pull=np.maximum(pull,near(pull[:,None])[:,0])[:,None]*.8
             for _ in range(3):w=w*(1-pull)+near(w)*pull
-            if len(sew):
-                for _ in range(5):
-                    x=np.zeros_like(w);n_=np.zeros(len(w));np.add.at(x,sew[:,0],w[sew[:,1]]);np.add.at(x,sew[:,1],w[sew[:,0]]);np.add.at(n_,sew.ravel(),1);y=n_>0;w[y]=.5*w[y]+.5*x[y]/n_[y][:,None]
-                    hold=np.zeros(len(w));hold[y]=1;ring=np.clip(near(near(hold[:,None]))[:,0]*2,0,1)*(1-hold);w=w*(1-ring[:,None]*.6)+near(w)*ring[:,None]*.6
             w=four(w)
             if r>=3:p=np.minimum(push+np.minimum(deep,cap)*.5,cap);p=np.maximum(p,near(p[:,None])[:,0]*.9)
             if r>=3:
@@ -741,7 +723,7 @@ def cover2(me,fit,sp,left):
                 if s>=(5 if bad[q] else 2 if X is None else 3):drop[q]=True
     out=np.where(drop,0,out)
     if (me.part==1).any():   # skin around the seam of a sleeve only ever shows through a crease, so it stays hidden
-        c=M.co['Basis'];sa=M.bone['LeftArm'];d_=M.bone['LeftForeArm']-sa;L_=np.linalg.norm(d_);along=(c*[0,1,1]+np.abs(c*[1,0,0])-sa)@d_/L_;up=(c[:,2]>sa[2]-.40)&(np.abs(c[:,0])>.10);out=np.where((far>.045)&up&np.where(M.arm>.1,along<sp['sleeve']['len']-.045,True)&(M.arm<2),1,out)
+        c=M.co['Basis'];sa=M.bone['LeftArm'];d_=M.bone['LeftForeArm']-sa;L_=np.linalg.norm(d_);along=(c*[0,1,1]+np.abs(c*[1,0,0])-sa)@d_/L_;up=(c[:,2]>sa[2]-.40)&(np.abs(c[:,0])>.10);out=np.where((far>.045)&up&np.where(M.arm>.1,along<np.where(c[:,2]<sa[2]-.01,.10,.06),True)&(M.arm<2),1,out);out=np.where((poke>.001)&(far>.03)&up&np.where(M.arm>.1,along<sp['sleeve']['len']-.05,True),1,out)
     return out
 def tuck(me,fit,K):
     "where bottoms go when a top hangs over them: against the skin"
@@ -806,7 +788,9 @@ def make(key):
     me={'Tops':top,'Bottoms':bottom,'Socks':sock}[kind](n,SP[key]);fit=refit(me);shod=intoshoe(me,fit) if kind=='Socks' else False
     part_legs(me,fit,SP[key])
     left=movefit(me,fit,SP[key],0 if kind=='Socks' else 14)
-    if (me.part==1).any():stitch(me,fit);unfold(me,fit);left=movefit(me,fit,SP[key],0)
+    if (me.part==1).any():
+        for K in(M,F):fit[K.k+'_w']=four(evenseam(me,fit[K.k+'_w'],8))
+        left=movefit(me,fit,SP[key],0)
     if kind=='Bottoms':smooth_fork(me,fit,SP[key])
     return n,me,fit,np.maximum(cover2(me,fit,SP[key],left),shod)
 # ---------------------------------------------------------------- the game's file, read by Assets/Scripts/Sim/Garment.cs
