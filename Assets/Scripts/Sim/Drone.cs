@@ -28,8 +28,8 @@ namespace DH.Sim
             (new Vector3(10, 6, 7), new Vector3(0, 2, 2)),
             (new Vector3(8.6f, 4.8f, 2.4f), new Vector3(0, 2.2f, 1.4f)),
             // Climbs over the top of the backboard and looks straight down past the rim at everyone.
-            (new Vector3(6.2f, 7.8f, -1.6f), new Vector3(0, 2, 1.2f)),
-            (new Vector3(0, 10, -2.3f), new Vector3(0, 1.4f, 2)),
+            (new Vector3(6.2f, 7.8f, -1.6f), new Vector3(-0.4f, 2, 0.8f)),
+            (new Vector3(0, 10, -2.3f), new Vector3(-1.1f, 1.4f, 2)),
             (new Vector3(-6.2f, 7.8f, -1.6f), new Vector3(0, 2, 1.2f)),
             // Drops down the other side and swings out wide.
             (new Vector3(-8.8f, 4.8f, 2.2f), new Vector3(0, 2.2f, 1.4f)),
