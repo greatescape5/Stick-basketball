@@ -706,6 +706,42 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     Check("a teammate holds or dribbles before shooting a person's pass", mate.held > 1.5f && mate.still < 0.35f, Say(mate));
 }
 
+// --- team habits taken from game film: boxing out, help on the far side, a safety, and screens away from the ball
+{
+    int o = 0, d = 0, safe = 0, misses = 0, body = 0, near = 0, nn = 0, fn = 0, screens = 0, posts = 0; float nearSum = 0, farSum = 0;
+    for (int s = 0; s < 16; s++)
+    {
+        var g = new GameSim(Cfg(900 + s, Difficulty.Pro, 3)); bool was = false, post = false; var still = new int[6];
+        while (g.Phase != Phase.Over && g.Time < 900)
+        {
+            g.Tick();
+            if (g.Phase != Phase.Live) { was = false; continue; }
+            bool now = g.Ball.Shooter >= 0 && g.Rebounding;
+            if (now && !was) { misses++; if (g.Players.Any(p => p.Team == g.Possession && Court.DistToRim(p.Pos) > 5)) safe++; if (g.Players.Any(p => p.BoxOut)) body++; }
+            was = now;
+            var h = g.Holder;
+            if (h == null) { post = false; continue; }
+            if (h.Post && !post) posts++;
+            post = h.Post;
+            if (Court.DistToRim(h.Pos) < 5) continue;
+            foreach (var p in g.Players)
+            {
+                if (p.Team == h.Team) { if (p != h) { bool on = p.Speed < 0.4f && g.Opponents(p).Any(x => x.Guards != h.Slot && x.Guards != p.Slot && M.FlatDist(x.Pos, p.Pos) < 0.95f); still[p.Id] = on ? still[p.Id] + 1 : 0; if (still[p.Id] == 12) screens++; } continue; }
+                var m = g.Players.First(x => x.Team == h.Team && x.Slot == p.Guards);
+                if (m == h || Court.DistToRim(m.Pos) < 5) continue;
+                float gap = M.FlatDist(p.Pos, m.Pos), ball = M.FlatDist(m.Pos, h.Pos);
+                if (ball < 5) { nearSum += gap; nn++; } else if (ball > 8) { farSum += gap; fn++; }
+            }
+        }
+        foreach (var p in g.Players) { o += p.Stats.OReb; d += p.Stats.DReb; }
+    }
+    Check("the defense gets most of the rebounds", 100f * d / (o + d) is > 58 and < 80, $"{100f * d / (o + d):0}% of {o + d}");
+    Check("computer players box out", body > misses * 0.3f, $"someone has a body on someone for {body} of {misses} misses");
+    Check("someone stays back when a shot goes up", safe > misses * 0.55f, $"{safe} of {misses}");
+    Check("help defenders drop off on the far side and stay close next to the ball", farSum / fn > nearSum / nn + 0.5f, $"{farSum / fn:0.0} m and {nearSum / nn:0.0} m");
+    Check("they screen away from the ball and post up", screens > 32 && posts > 16, $"{screens} screens, {posts} post ups in 16 games");
+}
+
 // --- replays
 {
     int clips = 0; bool whole = true, moves = true; var names = new HashSet<string>(); int winners = 0, capped = 0;
