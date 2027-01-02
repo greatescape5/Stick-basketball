@@ -147,8 +147,33 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
 // --- the skinned body keeps its shape and its hands on the ball
 {
     // Where DH_Body_M's bones rest, in the order of B.Names.
-    float[] n = { 0f, 1.103f, 0.004f, 0f, 1.197f, -0.031f, 0f, 1.271f, -0.020f, 0f, 1.344f, -0.028f, 0f, 1.730f, 0.011f, 0f, 1.831f, 0.049f, -0.025f, 1.654f, 0.029f, 0.025f, 1.654f, 0.029f, -0.218f, 1.623f, 0.020f, 0.218f, 1.623f, 0.020f, -0.394f, 1.418f, 0.023f, 0.394f, 1.418f, 0.023f, -0.541f, 1.275f, 0.234f, 0.541f, 1.275f, 0.234f, -0.121f, 1.096f, -0.007f, 0.121f, 1.096f, -0.007f, -0.163f, 0.599f, 0.030f, 0.163f, 0.599f, 0.030f, -0.221f, 0.094f, 0.009f, 0.221f, 0.094f, 0.009f, -0.573f, 1.231f, 0.347f, 0.573f, 1.231f, 0.347f, -0.592f, 1.217f, 0.327f, 0.592f, 1.217f, 0.327f, -0.603f, 1.196f, 0.284f, 0.603f, 1.196f, 0.284f };
+    float[] n = { 0f, 1.103f, 0.004f, 0f, 1.197f, -0.031f, 0f, 1.271f, -0.020f, 0f, 1.344f, -0.028f, 0f, 1.730f, 0.011f, 0f, 1.831f, 0.049f, -0.025f, 1.654f, 0.029f, 0.025f, 1.654f, 0.029f, -0.187f, 1.623f, 0.020f, 0.187f, 1.623f, 0.020f, -0.372f, 1.407f, 0.023f, 0.372f, 1.407f, 0.023f, -0.528f, 1.255f, 0.246f, 0.528f, 1.255f, 0.246f, -0.121f, 1.096f, -0.007f, 0.121f, 1.096f, -0.007f, -0.163f, 0.599f, 0.030f, 0.163f, 0.599f, 0.030f, -0.221f, 0.094f, 0.009f, 0.221f, 0.094f, 0.009f, -0.560f, 1.211f, 0.359f, 0.560f, 1.211f, 0.359f, -0.578f, 1.197f, 0.339f, 0.578f, 1.197f, 0.339f, -0.589f, 1.177f, 0.296f, 0.589f, 1.177f, 0.296f };
     var rest = Enumerable.Range(0, B.Count).Select(i => new Vector3(n[i * 3], n[i * 3 + 1], n[i * 3 + 2])).ToArray();
+    // Where DH_Body_F's do. Her legs are shorter for her height.
+    float[] w = { 0f, 0.997f, 0.022f, 0f, 1.076f, -0.027f, 0f, 1.147f, -0.004f, 0f, 1.245f, 0.009f, 0f, 1.579f, 0f, 0f, 1.697f, 0.042f, -0.027f, 1.502f, 0.028f, 0.027f, 1.502f, 0.028f, -0.160f, 1.483f, 0.023f, 0.160f, 1.483f, 0.023f, -0.339f, 1.285f, 0.032f, 0.339f, 1.285f, 0.032f, -0.486f, 1.117f, 0.239f, 0.486f, 1.117f, 0.239f, -0.106f, 0.983f, 0.017f, 0.106f, 0.983f, 0.017f, -0.150f, 0.551f, 0.051f, 0.150f, 0.551f, 0.051f, -0.185f, 0.093f, 0.020f, 0.185f, 0.093f, 0.020f, -0.516f, 1.069f, 0.339f, 0.516f, 1.069f, 0.339f, -0.532f, 1.057f, 0.319f, 0.532f, 1.057f, 0.319f, -0.543f, 1.042f, 0.279f, 0.543f, 1.042f, 0.279f };
+    var restF = Enumerable.Range(0, B.Count).Select(i => new Vector3(w[i * 3], w[i * 3 + 1], w[i * 3 + 2])).ToArray();
+    // Standing around, as in the Locker, and then into a low stance or a jump.
+    {
+        float knee = 0, back = 0, lift = 0, room = 9, snap = 0, ease = 0;
+        float Bent(Vector3 a, Vector3 b) => MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)), -1, 1)) * 180 / MathF.PI;
+        foreach (bool female in new[] { false, true })
+            foreach (float tall in new[] { 1.65f, 1.85f, 2.08f })
+                foreach (float load in new[] { 0, 0.1f, 0.14f, 0.2f })
+                {
+                    var p = new Player { Build = Build.Create(Archetype.Slasher) }; p.Build.Height = tall; p.Build.Wingspan = tall * 1.04f; p.Build.Weight = tall * tall * 24; p.Build.Female = female;
+                    var at = female ? restF : rest; var r = new Rig(at, female ? 1.85f : 1.98f, p.Build); var doll = new Ragdoll(); var b = new Ball { State = BallState.Loose, Pos = new Vector3(9, 0, 9) };
+                    void Step(int t) { doll.Step(p, b, t * GameSim.Dt, GameSim.Dt); r.Solve(doll.Pos, 0, b.Pos); }
+                    for (int t = 0; t < 30; t++) Step(t);
+                    knee = MathF.Max(knee, Bent(r.Pos[B.ShinL] - r.Pos[B.ThighL], r.Pos[B.FootL] - r.Pos[B.ShinL])); back = MathF.Max(back, Bent(r.Pos[B.Neck] - r.Pos[B.Hips], Vector3.UnitY));
+                    lift = MathF.Max(lift, MathF.Abs(r.Pos[B.FootL].Y - at[B.FootL].Y * r.Scale - Rig.Sole)); room = MathF.Min(room, (r.Pos[B.ThighL].X - r.Pos[B.HandL].X) / tall);
+                    if (load > 0) { p.Set(Act.Jump, 1); p.Load = load; p.JumpH = 0.7f; } else p.Stance = true;
+                    for (int t = 30; t < 90 && p.T <= load * 0.72f; t++) { float was = r.Pos[B.Hips].Y; if (t == 60) p.Stance = false; Step(t); float went = MathF.Abs(was - r.Pos[B.Hips].Y); if (load > 0) { snap = MathF.Max(snap, went); p.T += GameSim.Dt; } else ease = MathF.Max(ease, went); }
+                }
+        Check("players stand up straight", knee < 25 && back < 3, $"knees bent {knee:0} degrees, back tipped {back:0.0}");
+        Check("men and women of any height stand on the floor", lift < 0.005f, $"soles at most {100 * lift:0.0} cm off");
+        Check("hanging hands stay outside the shorts", room > 0.075f, $"wrist {room:0.000} of height out from the hip joint");
+        Check("nobody snaps into a jump, or in or out of a stance", snap < 0.06f && ease < 0.05f, $"hips move {100 * snap:0.0} cm a frame at most loading a jump, {100 * ease:0.0} cm for a stance");
+    }
     bool whole = true;
     float low = 9, toe = 9;
     int held = 0, touch = 0, near = 0, facing = 0; var caught = new List<float>(); var cocked = new List<float>();
@@ -403,6 +428,50 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     }
     Check("shootaround never stops and the ball always comes back", live && me.Stats.Fgm > 20 && worst < 9, $"{me.Stats.Fgm}/{me.Stats.Fga}, longest wait {worst:0.0} s");
     Check("shootaround pays a little and stays off the record", new Progress().Practice(me) is { Xp: > 0 and <= 50 });
+}
+
+// --- the shootaround behind the main menu
+{
+    var full = new[] { Archetype.Slasher, Archetype.HiFlyer, Archetype.Sharpshooter, Archetype.GlassCleaner, Archetype.Playmaker };
+    bool apart = true, busy = true, smooth = true, basket = true, clear = true, backward = true; int seen = 0, shown = 0; var taken = new int[5, 5]; float low = 99, high = 0; var spots = new HashSet<(int, int)>();
+    foreach (int n in new[] { 1, 2, 5 })
+    {
+        var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; var was = eye.At; var pace = Vector3.Zero;
+        for (int k = 0; k < 60 * 180; k++)
+        {
+            w.Tick(); eye.Step(GameSim.Dt);
+            var v = (eye.At - was) / GameSim.Dt; backward &= eye.Age > Drone.Leave || (v.Z > -0.001f && MathF.Abs(v.Y) < 0.01f); smooth &= v.Length() < 4 && (k == 0 || (v - pace).Length() < 0.1f); pace = v; was = eye.At;
+            if (eye.Age > Drone.Leave + Drone.Climb + 2)
+            {
+                // Short of the leaves, and over the fence and the backboard.
+                clear &= eye.At.X is > -10 and < 10 && eye.At.Z is > -5.1f and < 19 && eye.At.Y > 4.8f;
+                low = MathF.Min(low, eye.At.Y); high = MathF.Max(high, eye.At.Y);
+                // A 46 degree lens is 23 up and down from the middle, and the menu covers the left of the picture.
+                var aim = Vector3.Normalize(eye.To - eye.At); var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, aim)); var top = Vector3.Cross(aim, right);
+                bool In(Vector3 at) { var d = at - eye.At; float z = Vector3.Dot(d, aim), x = Vector3.Dot(d, right) / z; return z > 0 && x is > -0.27f and < 0.58f && MathF.Abs(Vector3.Dot(d, top)) < 0.42f * z; }
+                basket &= In(new Vector3(0, 3.05f, 0));
+                // From behind, the line to the rim has to pass over the backboard.
+                if (eye.At.Z < -0.38f) basket &= M.Lerp(3.05f, eye.At.Y, 0.38f / -eye.At.Z) > 3.97f;
+                for (int i = 0; i < n; i++) { seen++; if (In(w.At(i).Pos + Vector3.UnitY)) shown++; clear &= (w.Games[i].Ball.Pos - eye.At).Length() > 1.5f; }
+                if (n == 5 && k % 60 == 0) spots.Add(((int)MathF.Round(eye.At.X / 4), (int)MathF.Round(eye.At.Z / 4)));
+            }
+            for (int i = 0; i < n; i++)
+            {
+                idle[i] = w.Games[i].Events.Any(e => e.Type is Ev.Release or Ev.Dunk) ? 0 : idle[i] + GameSim.Dt; busy &= idle[i] < 35;
+                clear &= (w.At(i).Pos + new Vector3(0, 1, 0) - eye.At).Length() > 1;
+                for (int j = 0; j < i; j++) apart &= M.FlatDist(w.At(i).Pos, w.At(j).Pos) > 0.5f || MathF.Abs(w.At(i).Pos.Y - w.At(j).Pos.Y) > 1;
+            }
+        }
+        if (n == 5) for (int i = 0; i < n; i++) for (int s = 0; s < 5; s++) taken[i, s] = w.Taken[i, s];
+    }
+    int Of(int i, Warmup.Shot s) => taken[i, (int)s]; int All(int i) => Enumerable.Range(0, 5).Sum(s => taken[i, s]);
+    Check("menu shootaround: slashers and leapers mostly dunk, shooters mostly shoot threes, big men score inside",
+        Of(0, Warmup.Shot.Dunk) * 2 > All(0) && Of(1, Warmup.Shot.Dunk) * 4 > All(1) * 3 && Of(2, Warmup.Shot.Three) * 4 > All(2) * 3 && Of(3, Warmup.Shot.Dunk) + Of(3, Warmup.Shot.PutBack) == All(3) && All(3) > 5,
+        string.Join(", ", Enumerable.Range(0, 5).Select(i => $"{full[i]} {All(i)} shots")));
+    Check("menu shootaround: nobody gets stuck or stands in anyone else", busy && apart);
+    Check("menu camera: one smooth shot with no cuts, clear of the players, the ball and the park", smooth && clear);
+    Check("menu camera: backs off before it goes up, then flies round the basket, high and low, and never loses sight of it", backward && basket && shown > seen * 0.6f && low < 6 && high > 8 && spots.Count > 10,
+        $"{low:0.0} to {high:0.0} m up, players in view {100f * shown / seen:0}% of the time");
 }
 
 // --- tutorial: a scripted learner does what each lesson asks

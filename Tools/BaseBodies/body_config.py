@@ -20,7 +20,8 @@ FACE_SHAPE = {
     "F": {"lr:cheek/cheek-bones-incr": 0.3, "chin/chin-bones-incr": 0.1, "eyebrows/eyebrows-trans-down": 0.2},
 }
 
-BODIES = {k: {"height": h, "macro": _FIT[k]["Regular"]["macro"], "targets": {**_FIT[k]["Regular"]["targets"], **FACE_SHAPE[k]}} for k, h in (("M", 1.98), ("F", 1.85))}
+# "inward" is how far the shoulder joints move toward the neck, as a share of height, so the arms hang close to the ribs.
+BODIES = {k: {"height": h, "inward": i, "macro": _FIT[k]["Regular"]["macro"], "targets": {**_FIT[k]["Regular"]["targets"], **FACE_SHAPE[k]}} for k, h, i in (("M", 1.98, 0.016), ("F", 1.85, 0.008))}
 OUTLINES = {k: {b: f["outline"] for b, f in _FIT[k].items()} for k in BODIES}  # cross-section scales, see outline() in build_bodies.py
 BUILDS = {k: {b: _FIT[k][b] for b in ("Slim", "Buff", "Stocky")} for k in BODIES}
 

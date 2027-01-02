@@ -21,7 +21,6 @@ import body_config as cfg  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 OUT = os.path.join(REPO, "Assets", "Art", "Characters", "Base")
-RES = os.path.join(OUT, "Resources")   # what the game loads
 MPFB = os.environ.get("MPFB_MODULE", "bl_ext.user_default.mpfb")
 P = "mixamorig:"
 TEX = 2048
@@ -147,7 +146,7 @@ def sample(img, uv):
 
 
 def save_png(name, rgba):
-    path = os.path.join(RES, name + ".png")
+    path = os.path.join(OUT, name + ".png")
     old = bpy.data.images.get(name)
     if old:
         bpy.data.images.remove(old)
@@ -188,7 +187,7 @@ def limit(w):
     return w / total
 
 
-def free_lats(w, co, edges, bones, unit, joint_z):
+def free_lats(w, co, tree, edges, bones, unit, joint_z):
     """MakeHuman ties the sides of the back to the upper arm, so raised arms drag them out into wings. Hand most of that to the chest."""
     w = w.copy()
     chest = bones.index(P + "Spine2")
@@ -196,14 +195,15 @@ def free_lats(w, co, edges, bones, unit, joint_z):
         arm = bones.index(P + side + "Arm")
         x, z = co[:, 0] * s, co[:, 2]
         pit = None
-        for h in np.arange(joint_z - 0.04 * unit, joint_z - 0.4 * unit, -0.004):  # the armpit is the highest level with a gap between ribs and arm
-            row = np.sort(x[:13380][(np.abs(z[:13380] - h) < 0.007) & (x[:13380] > 0.08) & (x[:13380] < 0.4)])
-            if len(row) > 2 and np.diff(row).max() > 0.03 * unit:
-                i = np.argmax(np.diff(row))
-                pit = (row[i] + 0.0, h)
+        y = co[:, 1] @ w[:, arm] / w[:, arm].sum()
+        for h in np.arange(joint_z, joint_z - 0.4 * unit, -0.003):  # the armpit is the highest level with a gap between ribs and arm
+            side_hit = tree.ray_cast(Vector((0.02 * s, y, h)), Vector((s, 0, 0)))[0]
+            arm_hit = side_hit and tree.ray_cast(side_hit + Vector((0.002 * s, 0, 0)), Vector((s, 0, 0)))[0]
+            if arm_hit and abs(arm_hit.x - side_hit.x) > 0.008:
+                pit = (abs(side_hit.x + arm_hit.x) / 2, h)
                 break
         assert pit, "no armpit found"
-        region = np.clip((pit[0] + 0.02 * unit - x) / (0.05 * unit), 0, 1) * np.clip((pit[1] + 0.09 * unit - z) / (0.09 * unit), 0, 1) * (x > 0)
+        region = np.clip((pit[0] - 0.01 * unit - x) / (0.05 * unit), 0, 1) * np.clip((pit[1] + 0.09 * unit - z) / (0.09 * unit), 0, 1) * (x > 0)
         region[13380:] = 0
         give = w[:, arm] * region * 0.85
         w[:, arm] -= give
@@ -211,7 +211,7 @@ def free_lats(w, co, edges, bones, unit, joint_z):
         near = np.exp(-(((x - pit[0]) / (0.07 * unit)) ** 2 + ((z - pit[1]) / (0.09 * unit)) ** 2))
         near[13380:] = 0
         near[near < 0.05] = 0
-        w = smooth(w, edges, near, 8)
+        w = smooth(w, edges, near, 14)
     return w
 
 
@@ -368,7 +368,7 @@ def paint(kind, name, mesh, co, arm, sleeve):
     # Training kit from the reference sheet: a tank top over mid-thigh shorts. Painted on, and hidden under any clothes.
     H = cfg.BODIES[kind]["height"]
     h, across = z / H, x / H
-    low = 0.756 if kind == "M" else 0.747  # the armholes end just under the armpits
+    low = 0.744 if kind == "M" else 0.743  # the armholes end just under the armpits
     trunk = ramp(0.5, pos[..., 3], 0.03) * (across < 0.16) * (h < 0.9)
     hem, waist = (0.428, 0.575) if kind == "M" else (0.437, 0.588)
     split = at("LeftArm").y
@@ -506,11 +506,63 @@ def recentre(delta, joints, w, bones, rest):
     return out
 
 
+def flat_front(co, seat, unit):
+    """Bring the front of the shorts straight down, as cloth hangs, so there is no dark hollow under the hips."""
+    co, tall, wide = co.copy(), 0.13 * unit, 0.1 * unit
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    up = (z - co[seat, 2]) / tall
+    high = (np.abs(x) < 0.02 * unit) & (np.abs(up - 1) < 0.12) & (y < co[seat, 1])
+    front = y[high].min()
+    line = front + 0.006 * unit * np.clip(1 - up, 0, 1.3) ** 2
+    k = np.clip(1 - np.abs(x) / wide, 0, 1)
+    k = np.clip(k * 1.6, 0, 1)
+    k = k * k * (3 - 2 * k) * np.clip((1 - up) / 0.25, 0, 1) * np.clip((up + 0.25) / 0.25, 0, 1) * np.clip((co[seat, 1] + 0.02 * unit - y) / (0.03 * unit), 0, 1)
+    co[:, 1] -= k * np.maximum(y - line, 0)
+    # Cloth also hangs a little lower between the legs, which closes the gap above the thighs.
+    k = np.clip(1.4 - np.abs(x) / (0.045 * unit), 0, 1) * np.clip(1.5 - np.abs(up) / 0.5, 0, 1)
+    co[:, 2] -= 0.035 * unit * k
+    return fill_gap(co, seat, unit)
+
+
+def fill_gap(co, seat, unit):
+    """Bring the tops of the thighs together, so no light shows between the legs under the shorts."""
+    co, x = co.copy(), co[:, 0]
+    below = (co[:, 2] - co[seat, 2]) / unit
+    k = np.exp(-((below + 0.035) / 0.045) ** 2) * np.clip((0.09 * unit - np.abs(x)) / (0.05 * unit), 0, 1)
+    co[:, 0] = x - np.sign(x) * np.minimum(0.024 * unit * k, np.abs(x) * 0.97)
+    return co
+
+
+def narrow_shoulders(co, w, bones, joints, inward):
+    """Bring the shoulder joints in by `inward` metres and lengthen the arms by as much, so the T-pose span stays the same.
+
+    Without this the arms hang well clear of the ribs. joints: bone -> the vertices that mark its head.
+    """
+    at = lambda n: co[joints[P + n]].mean(0)
+    move = np.zeros_like(co)
+    for side, s in (("Left", 1), ("Right", -1)):
+        neck, top, elbow, wrist = (at(side + n) for n in ("Shoulder", "Arm", "ForeArm", "Hand"))
+        up, low = np.linalg.norm(elbow - top), np.linalg.norm(wrist - elbow)
+        shift = [np.zeros(3), np.array([-s * inward, 0, 0])]
+        shift.append(shift[1] + (elbow - top) / up * inward * up / (up + low))
+        shift.append(shift[2] + (wrist - elbow) / low * inward * low / (up + low))
+        for i, (n, a, b) in enumerate((("Shoulder", neck, top), ("Arm", top, elbow), ("ForeArm", elbow, wrist))):
+            t = np.clip(((co - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)[:, None]
+            move += w[:, [bones.index(P + side + n)]] * (shift[i] * (1 - t) + shift[i + 1] * t)
+        hand = [i for i, b in enumerate(bones) if b.startswith(P + side + "Hand")]
+        move += w[:, hand].sum(1, keepdims=True) * shift[3]
+        for b, v in joints.items():
+            n = b[len(P):]
+            if n in (side + "Arm", side + "ForeArm") or n.startswith(side + "Hand"):
+                move[v] = shift[1 if n == side + "Arm" else 2 if n == side + "ForeArm" else 3]
+    return co + move
+
+
 def outline(co, w, bones, rest, height, prof):
     """Scale cross-sections about the bones to match the reference outlines. The bones stay where they are.
 
     prof: "torso" [height, scale], "arm" and "leg" [0 root, 1 elbow or knee, 2 wrist or ankle, scale], and for heavy
-    builds an optional "belly" [height, tall, wide, out] and "deep" [torso, thigh], extra front-to-back scale the front view cannot show.
+    builds an optional "deep" [torso, thigh], extra front-to-back scale the front view cannot show, and "body" (see set_body).
     """
     move = np.zeros_like(co)
     col = lambda n: w[:, bones.index(P + n)]
@@ -532,11 +584,72 @@ def outline(co, w, bones, rest, height, prof):
                 move += off * s[:, None]
                 if part == "leg":
                     move[:, 1] += off[:, 1] * (deep[1] - 1) * np.clip(2 - t - i, 0, 1)
-    if "belly" in prof:
-        at, tall, wide, out = prof["belly"]
-        front = np.clip((mid - co[:, 1]) / (0.05 * height), 0, 1)
-        move[:, 1] -= trunk * front * out * height * np.exp(-((z - at) / np.where(z < at, tall * 0.5, tall)) ** 2 - (co[:, 0] / height / wide) ** 2)
-    return co + move
+    co = co + move
+    if "body" in prof:
+        co = set_body(co, trunk + col("LeftUpLeg") + col("RightUpLeg") + 0.5 * (col("LeftShoulder") + col("RightShoulder")), rest, height, prof)
+    return co
+
+
+def even_chest(co, trunk, facing, height):
+    """Lay a smooth surface over the chest of the heavy build.
+
+    The mesh is very dense around the nipples, so smoothing along its edges leaves points there. This fits a plane
+    around each spot instead, which does not depend on where the vertices are.
+    """
+    x, y, z = (co / height).T
+    u = np.abs(x)
+    front = (trunk > 0.5) & facing & (u < 0.15) & (z > 0.66) & (z < 0.86)
+    who = np.nonzero(front & (u < 0.11) & (z > 0.69) & (z < 0.81))[0]
+    from_ = np.nonzero(front)[0]
+    new = y.copy()
+    for v in who:
+        dx, dz = x[from_] - x[v], z[from_] - z[v]
+        g = np.sqrt(np.exp(-(dx * dx + dz * dz) / 0.018 ** 2))
+        a = np.stack([g, g * dx, g * dz], 1)
+        new[v] = np.linalg.lstsq(a, g * y[from_], rcond=None)[0][0]
+    step = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    m = step((0.1 - u) / 0.03) * step((z - 0.69) / 0.025) * step((0.81 - z) / 0.03) * np.isin(np.arange(len(co)), who)
+    y = y + (new - y) * m
+    out = co.copy()
+    out[:, 1] = y * height
+    return out
+
+
+def set_body(co, trunk, rest, height, prof):
+    """Give the torso of a wide build set measurements, because scaling alone cannot make a V shape or a round belly.
+
+    "body" lists [height, half width, front, back], the last two from the spine. "round" is how far to pull the
+    cross-section to an even oval, and how square that oval is.
+    """
+    x, z, mid = co[:, 0] / height, co[:, 2] / height, rest[P + "Spine"][0][1] / height
+    hub = mid - 0.04  # the middle of the torso, front to back
+    y = co[:, 1] / height - hub
+    at, wide, front, back = np.transpose(prof["body"])
+    have = []
+    for h in at:
+        near = (trunk > 0.5) & (np.abs(z - h) < 0.011)
+        line = near & (np.abs(x) < 0.08)
+        have.append((np.abs(x[near]).max(), -y[line].min() + 0.04, y[line].max() - 0.04))
+    have = np.transpose(have)
+    fine = np.linspace(at[0] - 0.05, at[-1] + 0.05, 200)
+    blur = np.exp(-((fine[:, None] - fine) / 0.018) ** 2)
+    blur /= blur.sum(1, keepdims=True)
+    size = lambda v: np.interp(z, fine, blur @ np.interp(fine, at, v))  # rounded, so no corner shows in profile
+    fade = lambda lo, hi: np.clip((z - lo) / (hi - lo), 0, 1)
+    low = fade(0.46, 0.52)
+    sx = 1 + (size(wide / have[0]) - 1) * low * (1 - fade(0.76, 0.83))
+    sy = 1 + (np.where(y < 0, size((front - 0.04) / (have[1] - 0.04)), size((back + 0.04) / (have[2] + 0.04))) - 1) * low * (1 - fade(0.8, 0.87))
+    nx, ny = x * sx, y * sy
+    pull, square = prof["round"]
+    a, b = np.abs(nx) / size(wide), np.abs(ny) / np.where(ny < 0, size(front) - 0.04, size(back) + 0.04)
+    r = np.maximum((a ** square + b ** square) ** (1 / square), 0.3)
+    k = 1 + pull * np.where(ny < 0, 1, 0.35) * fade(0.54, 0.59) * (1 - fade(0.68, 0.75)) * (1 / r - 1)
+    nx, ny = nx * k, ny * k
+    t = np.clip(trunk, 0, 1)
+    out = co.copy()
+    out[:, 0] += t * (nx - x) * height
+    out[:, 1] += t * (ny - y) * height
+    return out
 
 
 def lod(src, level, ratio, deltas, w_names):
@@ -613,11 +726,13 @@ def build(kind, targets):
     m[:] = 0
     skin = full[:13380]
     low = skin[(np.abs(skin[:, 0]) < 0.004) & (skin[:, 2] > spec["height"] * 0.4)]
-    centres = [(full[spots[full[spots, 0] * side > 0]].mean(0), (0.05 if kind == "M" else 0.08) * unit) for side in (1, -1)]
+    centres = [(full[spots[full[spots, 0] * side > 0]].mean(0), (0.055 if kind == "M" else 0.088) * unit) for side in (1, -1)]
     centres.append((low[np.argmin(low[:, 2])] + (0, -0.03 * unit, 0.03 * unit), 0.06 * unit))
     for c, reach in centres:
         m[:13380] = np.maximum(m[:13380], np.clip(1 - np.linalg.norm(skin - c, axis=1) / reach, 0, 1) ** 0.7)
     full = smooth(full, edges, m, 400)
+    chest = np.where(full[:, 2] > spec["height"] * 0.62, m, 0)
+    full = smooth(full, edges, chest, 300)
     # A rounder skull for hats and hair to sit on.
     dome = np.zeros(len(full))
     dome[:13380] = np.clip((full[:13380, 2] - spec["height"] + 0.115) / 0.03, 0, 1)
@@ -626,6 +741,22 @@ def build(kind, targets):
     lip = np.zeros(len(full))
     np.maximum.at(lip, vi, sample(mask_image("mpfb_lips.jpg"), uv))
     full = close_lips(full, mesh, np.nonzero(lip[:13380] > 0.5)[0])
+    data = os.path.join(service("locationservice", "LocationService").get_mpfb_data("rigs"), "standard")
+    with open(os.path.join(data, "rig.mixamo_unity.json")) as f:
+        rig = json.load(f)
+    rig = rig.get("bones", rig)
+    with open(os.path.join(data, "weights.mixamo_unity.json")) as f:
+        given = json.load(f)["weights"]
+    table = np.zeros((len(full), len(given)))
+    for i, pairs in enumerate(given.values()):
+        for v, x in pairs:
+            table[v, i] += x
+    table /= np.maximum(table.sum(1, keepdims=True), 1e-9)
+    marks = {b: joint_verts(rig[b]["head"]) for b in rig}
+    for b in rig:  # finger tips are only marked by tails
+        if "Hand" in b:
+            marks[b + "."] = joint_verts(rig[b]["tail"])
+    full = narrow_shoulders(full, table, list(given), marks, spec["inward"] * spec["height"])
     set_coords(mesh, full)
 
     # Skeleton: MPFB's Mixamo rig fitted to this body, minus the bones Mixamo does not have.
@@ -648,7 +779,8 @@ def build(kind, targets):
     bpy.ops.object.mode_set(mode="OBJECT")
 
     keep = np.concatenate([np.arange(a, b + 1) for a, b in KEEP])
-    w = free_lats(weight_table(human, bones), full, edges, bones, unit, rest[P + "LeftArm"][0][2])
+    skin = BVHTree.FromPolygons(full[:13380].tolist(), [tuple(p.vertices) for p in mesh.polygons if max(p.vertices) < 13380])
+    w = free_lats(weight_table(human, bones), full, skin, edges, bones, unit, rest[P + "LeftArm"][0][2])
     for r, bone in ((EYE_L, "LeftEye"), (EYE_R, "RightEye"), (TEETH_LOW, "Jaw"), (TONGUE, "Jaw"), (TEETH_UP, "Head")):
         w[r[0]:r[1] + 1] = 0
         w[r[0]:r[1] + 1, bones.index(P + bone)] = 1
@@ -661,12 +793,16 @@ def build(kind, targets):
     plump = lambda co, b: outline(co, w, bones, rest, spec["height"], cfg.OUTLINES[kind][b])
     before = full[keep]
     full[keep] = plump(before, "Regular")
+    full[:13380] = flat_front(full[:13380], seat, unit)
+    full = smooth(full, edges, near * (full[:, 1] < full[seat, 1]), 6)
+    # Takes the sharp creases out of the chest, which hard light picks up.
+    ease = np.zeros(len(full))
+    ease[:13380] = np.clip(1.35 - np.hypot(full[:13380, 0] / (0.1 * spec["height"]), (full[:13380, 2] / spec["height"] - 0.745) / 0.07), 0, 0.35) / 0.35 * (full[:13380, 1] < rest[P + "LeftArm"][0][1])
+    calm = lambda d: smooth(smooth(d, edges, ease, 12), edges, chest, 400)
+    full = calm(full)
     set_coords(mesh, full)
 
     # Shape keys, as offsets from this body. Joints are read from MakeHuman's joint markers via the rig definition.
-    with open(os.path.join(service("locationservice", "LocationService").get_mpfb_data("rigs"), "standard", "rig.mixamo_unity.json")) as f:
-        rig = json.load(f)
-    rig = rig.get("bones", rig)
     joint = lambda d, end: d[joint_verts(end)].mean(0)
     wide = {"w": w, "co": before}
     deltas = {}
@@ -676,7 +812,7 @@ def build(kind, targets):
 
     def key(label, d, fix, even=0):
         """even smooths out the lumps that come from adding many targets together."""
-        d = smooth(d * k, edges, m, 200)
+        d = smooth(smooth(d * k, edges, m, 200), edges, chest, 400)
         if even:
             d = smooth(d, edges, limbs, even)
         if fix:
@@ -690,6 +826,12 @@ def build(kind, targets):
             whole_d = smooth(whole_d, edges, near, 300)
             sag = whole_d[seat, 2]
             whole_d[:, 2] -= near * min(sag, 0)
+            whole_d = calm(whole_d)
+            if label == "Build_Stocky":
+                whole_d[:13380] = fill_gap((full + whole_d)[:13380], seat, unit) - full[:13380]
+                facing = full[keep][:, 1] < rest[P + "Spine"][0][1] - 0.025 * spec["height"]
+                trunk = sum(w[:, bones.index(P + b)] for b in ("Hips", "Spine", "Spine1", "Spine2", "LeftShoulder", "RightShoulder"))
+                whole_d[keep] = even_chest((full + whole_d)[keep], trunk, facing, spec["height"]) - full[keep]
             d = whole_d[keep]
         d[np.abs(d) < 1e-6] = 0
         deltas[label] = d
@@ -741,6 +883,8 @@ def build(kind, targets):
         for key_ in list(o.keys()):
             del o[key_]
     lods = [human, lod(human, 1, 0.5, deltas, bones), lod(human, 2, 0.25, deltas, bones)]
+    for o in lods:
+        armpit_normals(o, arm, bones, spec["height"])
 
     globals().update(EYE_L=KEEP[2], EYE_R=KEEP[3], TEETH_LOW=KEEP[4], TEETH_UP=KEEP[5])
     poses(arm)
@@ -756,6 +900,46 @@ def build(kind, targets):
     export(name, arm, lods)
     print("REPORT", name, json.dumps(report))
     return report
+
+
+def armpit_normals(o, arm, bones, height):
+    """Shade the armpits for a raised arm. They are hidden when the arms hang.
+
+    Unity turns the normals of this pose with the bones, which leaves dark creases once an arm goes overhead. So take
+    the normals the skin has with the arms up, smooth them, and turn them back to this pose.
+    """
+    me, n = o.data, len(o.data.vertices)
+    co, w = coords(me), weight_table(o, bones)
+    head = {b: np.array(arm.data.bones[P + b].head_local) for b in ("LeftShoulder", "LeftArm", "LeftForeArm", "RightShoulder", "RightArm", "RightForeArm")}
+    turn, shift = np.tile(np.eye(3), (len(bones), 1, 1)), np.zeros((len(bones), 3))
+    for side, out in (("Left", 1), ("Right", -1)):
+        up = np.array(Matrix.Rotation(math.radians(-22 * out), 3, "Y"))
+        hub, root = head[side + "Shoulder"], head[side + "Arm"]
+        now = Vector(head[side + "ForeArm"] - root).normalized()
+        high = np.array(now.rotation_difference(Vector((0.3 * out, -0.25, 1)).normalized()).to_matrix())
+        for i, b in enumerate(bones):
+            if b == P + side + "Shoulder":
+                turn[i], shift[i] = up, hub - up @ hub
+            elif b.startswith(P + side) and any(t in b for t in ("Arm", "ForeArm", "Hand")):
+                turn[i], shift[i] = high, hub + up @ (root - hub) - high @ root
+    m = np.einsum("vb,bij->vij", w, turn)
+    posed = me.copy()
+    set_coords(posed, np.einsum("vij,vj->vi", m, co) + w @ shift)
+    want = np.array([v.normal for v in posed.vertices])
+    bpy.data.meshes.remove(posed)
+    near = np.zeros(n)
+    for side in ("Left", "Right"):
+        pit = head[side + "Arm"] * (1.0, 1.0, 1.0) + np.array([0.012 * (1 if side == "Left" else -1), 0.01, -0.05]) * height
+        t = np.clip((0.085 - np.linalg.norm(co - pit, axis=1) / height) / 0.04, 0, 1)
+        near = np.maximum(near, t * t * (3 - 2 * t))
+    edges = neighbours(me)
+    want = smooth(want, edges, near, 12)
+    back = np.linalg.solve(np.einsum("vji,vjk->vik", m, m) + 0.03 * np.eye(3), np.einsum("vji,vj->vi", m, want)[..., None])[..., 0]
+    back /= np.linalg.norm(back, axis=1, keepdims=True) + 1e-9
+    have = np.array([v.normal for v in me.vertices])
+    mix = have + (back - have) * near[:, None]
+    mix /= np.linalg.norm(mix, axis=1, keepdims=True) + 1e-9
+    me.normals_split_custom_set_from_vertices(mix.tolist())
 
 
 def export(name, arm, lods):
@@ -785,7 +969,7 @@ def export(name, arm, lods):
     for o in (arm, *lods):
         o.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    bpy.ops.export_scene.fbx(filepath=os.path.join(RES, name + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
+    bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, name + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
                              apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y", use_mesh_modifiers=False,
                              add_leaf_bones=False, bake_anim=False, mesh_smooth_type="FACE", path_mode="STRIP")
 
@@ -853,7 +1037,7 @@ def poses(arm):
 
 
 def main():
-    os.makedirs(RES, exist_ok=True)
+    os.makedirs(OUT, exist_ok=True)
     bpy.ops.preferences.addon_enable(module=MPFB)
     targets = Targets()
     kinds = [a for a in sys.argv[1:] if a in cfg.BODIES] or list(cfg.BODIES)
@@ -862,7 +1046,7 @@ def main():
     names = [f"Face_{n}" for n in cfg.FACE_ORDER]
     presets = [{"body": b, "name": n, "keys": [{"key": f"{k}_{'Up' if v > 0 else 'Down'}", "weight": abs(v)} for k, v in zip(names, vals) if v]}
                for b, rows in cfg.FACE_PRESETS.items() for n, vals in rows]
-    with open(os.path.join(RES, "DH_FacePresets.json"), "w", newline="\n") as f:
+    with open(os.path.join(OUT, "DH_FacePresets.json"), "w", newline="\n") as f:
         json.dump({"presets": presets}, f, indent=1)
         f.write("\n")
 

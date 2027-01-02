@@ -15,7 +15,7 @@ namespace DH.Game
         Roster roster;
         Screen_ settingsFrom;
         float zoom = 1, high = 1;
-        bool unsaved, fresh;
+        bool unsaved, fresh, help;
         Award award;
 
         // Remapping: which control is waiting for a press
@@ -63,6 +63,7 @@ namespace DH.Game
         {
             screen = s;
             waiting = -1;
+            help = false;
             StopTyping();
             ui.Focus(s == Screen_.Menu ? PlayAt : 0);
         }
@@ -149,8 +150,9 @@ namespace DH.Game
             if (ui.Button(new Rect(120, y + 612, 560, 56), "Shootaround")) { NewGame(true, true); return; }
             if (ui.Button(new Rect(120, y + 678, 274, 56), "Locker")) { OpenLocker(); return; }
             if (ui.Button(new Rect(406, y + 678, 274, 56), "Settings")) { OpenSettings(); return; }
-            if (ui.Button(new Rect(120, y + 744, 560, 44), "Quit", false, 24)) Application.Quit();
-            DrawControls(750, 230);
+            if (ui.Button(new Rect(120, y + 744, 274, 44), help ? "Hide controls" : "Controls", help, 24)) help = !help;
+            if (ui.Button(new Rect(406, y + 744, 274, 44), "Quit", false, 24)) Application.Quit();
+            if (help) DrawControls(750, 230); else DrawStar();
         }
 
         /// <summary>Shown once, the first time the game runs.</summary>

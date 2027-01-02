@@ -62,13 +62,14 @@ namespace DH.Game
 
         void NewGame(bool person, bool alone = false)
         {
-            demo = !person;
+            if (!person) { Backdrop(); return; }
+            demo = false;
             int seed = System.Environment.TickCount & 0xFFFFF;
             award = null;
             GameConfig c = new GameConfig
             {
                 Seed = seed, Practice = alone, Full = !alone && size == 5, QuarterSeconds = minutes * 60,
-                Difficulty = person ? (Difficulty)level : Difficulty.Pro
+                Difficulty = (Difficulty)level
             };
             List<Archetype> mates = new List<Archetype>();
             if (!alone) mates.Add((Archetype)mate);
@@ -78,14 +79,13 @@ namespace DH.Game
             tutorial = null;
             Load(new GameSim(c));
             view = 0;
-            // The demo behind the menus restarts by itself, which must not close what is open.
-            if (person) Show(Screen_.Playing);
-            else if (screen != Screen_.Settings && screen != Screen_.Menu && screen != Screen_.Welcome) Show(Screen_.Menu);
+            Show(Screen_.Playing);
         }
 
         void Load(GameSim game)
         {
             g = game;
+            if (!demo) warm = null;
             reel = new Reel();
             dolls.Clear();
             court.Full(g.Config.Full);
@@ -150,7 +150,7 @@ namespace DH.Game
             if (Running && overAt >= 0 && Time.time - overAt > 2.6f)
             {
                 overAt = -1;
-                if (demo) NewGame(false); else EndGame();
+                EndGame();
             }
             if (rumbleUntil > 0 && Time.time > rumbleUntil) { rumbleUntil = 0; Controls.Rumble(0, 0); }
 
@@ -159,7 +159,8 @@ namespace DH.Game
             {
                 float t = acc / GameSim.Dt;
                 ball.position = Vector3.Lerp(ballWas, ballNow, t);
-                for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current, ball.position);
+                if (demo) DrawWarmup(t, dt);
+                else for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, i == seat.Current, ball.position);
                 Vector3 spin = Kit.U(g.Turned ? Court.TurnDir(g.Ball.Spin) : g.Ball.Spin);
                 if (Running) ball.Rotate(spin, spin.magnitude * Mathf.Rad2Deg * dt, Space.World);
             }
@@ -171,21 +172,21 @@ namespace DH.Game
 
         void Tick(PlayerInput input)
         {
-            if (!demo) seat.Apply(g, input);
+            if (demo) { TickWarmup(); return; }
+            seat.Apply(g, input);
             if (tutorial != null) tutorial.Before();
             g.Tick();
             if (tutorial != null) tutorial.After();
             foreach (Figure f in figures) f.Step(g);
-            if (!demo) reel.Add(g, dolls);
+            reel.Add(g, dolls);
             ballWas = ballNow;
             ballNow = Kit.U(g.World(g.Ball.Pos));
             foreach (SimEvent e in g.Events)
             {
-                if (!demo) sfx.On(e);
+                sfx.On(e);
                 if (e.Type == Ev.Net) court.Swish(e.Power, g.Turned);
                 if (e.Type == Ev.Score) court.Score(g.Score[0], g.Score[1]);
                 if (e.Type == Ev.GameOver) overAt = Time.time;
-                if (demo) continue;
                 if (e.Type == Ev.Dunk) { shake = 1; Buzz(0.8f, 0.5f, 0.3f); }
                 if (e.Type == Ev.Block || e.Type == Ev.Knockdown) { shake = Mathf.Max(shake, 0.4f); Buzz(0.4f, 0.4f, 0.15f); }
                 if (!string.IsNullOrEmpty(e.Text)) { call = e.Text; callAt = Time.time; }
@@ -197,6 +198,7 @@ namespace DH.Game
 
         void Aim(float dt)
         {
+            if (demo && screen != Screen_.Locker) { Fly(dt); return; }
             Vector3 b = ball.position, at, to;
             bool locker = screen == Screen_.Locker;
             bool replay = screen == Screen_.Replay;

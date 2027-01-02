@@ -56,6 +56,8 @@ def mask(me, name, waist, eye):
     out = np.zeros((SIZE, SIZE, 3))
     out[..., 2] = 1
     open_ = cavities(me)
+    open_[(co[:, 2] < waist) & (co[:, 2] > crown * 0.4) & (np.abs(co[:, 0]) < crown * 0.12)] = 1   # cloth spans the gap between the legs
+    open_[(co[:, 2] < crown * 0.84) & (co[:, 2] > crown * 0.6) & (np.abs(co[:, 0]) < crown * 0.2)] = 1   # armpits open up when an arm is raised
     me.calc_loop_triangles()
     for t in me.loop_triangles:
         if t.material_index != 0:
@@ -105,7 +107,10 @@ def new(name, verts, faces, smooth=True, mats=()):
 
 def shoe(me, side, sole):
     """Lofts a sneaker round the foot: sections across the foot from heel to toe, then a collar round the ankle."""
-    co = np.array([v.co for v in me.vertices])
+    # Wide enough for the feet of every build.
+    keys = me.shape_keys.key_blocks
+    own = np.array([v.co for v in me.vertices])
+    co = np.concatenate([np.array([v.co for v in k.data]) for k in keys if k == keys[0] or k.name.startswith("Build_")])
     foot = co[(co[:, 2] < 0.15) & (co[:, 0] * side > 0.05)]
     low = foot[foot[:, 2] < 0.075]
     y0, y1 = low[:, 1].max() + 0.014, low[:, 1].min() - 0.016   # heel, toe
@@ -115,7 +120,7 @@ def shoe(me, side, sole):
     for i, t in enumerate(ts):
         y = y0 + (y1 - y0) * np.clip(t, 0.06, 0.93)
         s = low[np.abs(low[:, 1] - y) < 0.014]
-        left[i], right[i] = s[:, 0].min() - 0.009, s[:, 0].max() + 0.009
+        left[i], right[i] = s[:, 0].min() - 0.011, s[:, 0].max() + 0.011
         u = foot[np.abs(foot[:, 1] - y) < 0.014]
         top[i] = min(u[:, 2].max() + 0.01, 0.125)
     for v in (left, right, top):
@@ -142,7 +147,7 @@ def shoe(me, side, sole):
 
     def upper(i, a):
         c, s = math.cos(a), math.sin(a)
-        p = 0.72
+        p = 0.72 if s > 0 else 0.25   # the sides stay upright down to the sole, or the foot shows through
         x = math.copysign(abs(c) ** p, c) * half[i]
         z = 0.012 + (topz[i] - 0.012) * (0.42 + 0.58 * math.copysign(abs(s) ** 0.85, s) if s > 0 else 0.42 + 0.42 * s)
         x *= 1 - 0.5 * max(0, s) ** 2.2
@@ -163,7 +168,7 @@ def shoe(me, side, sole):
     v, f, ring = [], [], 26
     heights = (0.07, 0.095, 0.118, 0.134, 0.139, 0.134, 0.11)
     grow = (0.016, 0.014, 0.012, 0.011, 0.006, 0.001, -0.004)
-    leg = co[(co[:, 0] * side > 0.05) & (co[:, 2] < 0.3)]
+    leg = own[(own[:, 0] * side > 0.05) & (own[:, 2] < 0.3)]
     for z, g in zip(heights, grow):
         b = leg[np.abs(leg[:, 2] - max(z, 0.115)) < 0.014]
         c = np.array((b[:, 0].mean(), (b[:, 1].min() + b[:, 1].max()) / 2))

@@ -48,6 +48,9 @@ namespace DH.Sim
         public int MoveSide;
         public int DribblesSinceCatch;
 
+        /// <summary>Where to look when standing still with the ball. The basket, unless this is set.</summary>
+        public Vector3? Eyes;
+
         // Shooting and finishing
         public float MeterDur = 0.6f, GreenHalf = 0.05f;
         public DunkStyle Dunk;

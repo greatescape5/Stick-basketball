@@ -12,7 +12,7 @@ namespace DH.Game
         readonly Transform near;
         bool kickFar;
         readonly TextMesh board;
-        readonly Material steel;
+        readonly Material steel, ink;
         float kick;
 
         public CageCourt(Transform parent)
@@ -51,6 +51,10 @@ namespace DH.Game
             board = text.AddComponent<TextMesh>();
             board.anchor = TextAnchor.MiddleCenter;
             board.fontSize = 96; board.characterSize = 0.085f; board.fontStyle = FontStyle.Bold;
+            // Unity's own text material draws over everything, so the score would show through players and the backboard.
+            MeshRenderer lit = text.GetComponent<MeshRenderer>();
+            if (board.font == null) board.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            lit.sharedMaterial = ink = new Material(Resources.Load<Shader>("DHText"));
             int signEnd = root.childCount;
             Score(0, 0);
 
@@ -127,6 +131,8 @@ namespace DH.Game
         public void Draw(float dt)
         {
             kick *= Mathf.Exp(-dt * 6);
+            // Unity can swap the letters' texture for a bigger one as menus use more of them.
+            ink.mainTexture = board.font.material.mainTexture;
             Stretch(net, kickFar ? 0 : kick);
             Stretch(farNet, kickFar ? kick : 0);
         }
