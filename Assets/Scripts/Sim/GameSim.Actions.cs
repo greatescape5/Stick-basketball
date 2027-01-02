@@ -111,6 +111,7 @@ namespace DH.Sim
             if (!i.Sprint && i.Stick.Y < -0.6f && MathF.Abs(i.Stick.X) < 0.45f) { p.StickDownAt = Time; return; }
             float d = Court.DistToRim(p.Pos);
             bool finish = d < MathF.Max(3.6f, DunkRange(p));
+            if (i.Sprint && CanFly(p) && (i.Stick.Y < -0.4f || MathF.Abs(i.Stick.X) > 0.6f && i.Stick.Y < 0.4f) && !Uncleared(p)) { StartDunk(p, i.Stick); return; }
             if (finish && i.Sprint)
             {
                 if (Uncleared(p)) return;
@@ -273,7 +274,7 @@ namespace DH.Sim
         /// <summary>Does this move now, whatever the situation. For the animation builder, in MoveBook order.</summary>
         internal void Perform(Player p, int move)
         {
-            if (MoveBook.IsDunk(move)) { BeginDunk(p, (DunkStyle)(move - MoveBook.Dribbles), DunkTime(p, (DunkStyle)(move - MoveBook.Dribbles))); p.Oop = false; return; }
+            if (MoveBook.IsDunk(move)) { BeginDunk(p, (DunkStyle)(move - MoveBook.Dribbles)); p.Oop = false; return; }
             DribbleMove m = (DribbleMove)move;
             float away = -p.Hand;
             if (m == DribbleMove.Spin) Dribble(p, -0.7f, away * 0.7f, false);
@@ -282,8 +283,7 @@ namespace DH.Sim
             else Dribble(p, 0, m == DribbleMove.InOut ? p.Hand : away, m == DribbleMove.BehindBack);
         }
 
-        static bool Fancy(DunkStyle s) => s >= DunkStyle.Windmill && s != DunkStyle.OneHand;
-        static float DunkTime(Player p, DunkStyle s) => MathF.Min(M.Clamp(0.36f + Court.DistToRim(p.Pos) * 0.115f, 0.45f, 0.95f), MathF.Max(0.54f, (Court.DistToRim(p.Pos) - 0.5f) / (0.75f * MathF.Max(1, p.Speed)))) + (s == DunkStyle.Windmill360 || s == DunkStyle.Legs360 ? 0.26f : Fancy(s) ? 0.16f : 0);
+        internal static bool Fancy(DunkStyle s) => s >= DunkStyle.Windmill && s != DunkStyle.OneHand;
 
         /// <summary>The fake is over and the body goes.</summary>
         void Burst(Player p)
@@ -443,40 +443,75 @@ namespace DH.Sim
             return p.From * (2 * b - 3 * a + 1) + p.Into * (b - 2 * a + s) + p.To * (3 * a - 2 * b) + (p.To - p.From) * (end * (b - a));
         }
 
+        /// <summary>Running at an open rim fast enough to take off from well out.</summary>
+        internal bool CanFly(Player p) =>
+            Big(p) && p.Stamina > 0.08f && p.Pos.Z > 0.5f && p.Speed > 4.2f && Court.DistToRim(p.Pos) < FlyRange(p) && Vector3.Dot(p.Vel, M.Norm(-M.Flat(p.Pos), Vector3.UnitZ)) > p.Speed * 0.85f && OpenLane(p);
+
+        internal static float FlyRange(Player p) => M.Lerp(4.2f, 5.8f, (MathF.Min(p.Build.R.Dunk, p.Build.R.Vertical) - 78) / 18f);
+        static bool Big(Player p) => p.Build.R.Vertical >= 80 && p.Build.R.Dunk >= 80 && p.StandReach + p.Leap + 0.12f > Court.RimY;
+
         void StartDunk(Player p, Vector2 stick)
         {
             Ratings r = p.Build.R;
             bool open = OpenLane(p);
             // On the run it goes up in one hand, off one foot. From close in or standing, two.
             DunkStyle power = p.Speed > 4.2f && Court.DistToRim(p.Pos) > 2 ? DunkStyle.OneHand : DunkStyle.TwoHand, s = power;
-            bool aside = MathF.Abs(stick.X) > 0.4f, high = r.Vertical >= 74 && r.Dunk >= 68, show = r.Vertical >= 80 && r.Dunk >= 80 && p.Speed > 2.5f;
+            bool aside = MathF.Abs(stick.X) > 0.4f, high = r.Vertical >= 74 && r.Dunk >= 68, show = Big(p) && p.Speed > 2.5f;
+            // A spin needs a run-up, or it is just turning on the spot.
+            bool room = p.Speed > 3.5f && Court.DistToRim(p.Pos) > 2.9f;
             if (stick.Y < -0.4f)
             {
                 // Down is the big stuff: straight for between the legs, and to a side for the 360 windmill. Without the legs for it, the best they have.
-                if (!show) s = high ? aside ? DunkStyle.Spin360 : DunkStyle.Windmill : MathF.Abs(p.Pos.X) > p.Pos.Z ? DunkStyle.Reverse : DunkStyle.Tomahawk;
-                else if (aside) s = DunkStyle.Windmill360;
-                else s = open && r.Vertical >= 90 && r.Dunk >= 90 && p.Speed > 4.5f && Rng.Chance(0.4f) ? DunkStyle.Legs360 : DunkStyle.BetweenLegs;
+                if (!show) s = high ? aside && room ? DunkStyle.Spin360 : DunkStyle.Windmill : MathF.Abs(p.Pos.X) > p.Pos.Z ? DunkStyle.Reverse : DunkStyle.Tomahawk;
+                else if (aside) s = room ? DunkStyle.Windmill360 : DunkStyle.Windmill;
+                else s = room && open && r.Vertical >= 90 && r.Dunk >= 90 && p.Speed > 4.5f && Rng.Chance(0.4f) ? DunkStyle.Legs360 : DunkStyle.BetweenLegs;
             }
             else if (aside) s = stick.Y > 0.4f ? DunkStyle.Tomahawk : !high ? DunkStyle.Tomahawk : stick.X > 0 ? DunkStyle.Windmill : DunkStyle.Cradle;
-            BeginDunk(p, s, DunkTime(p, s));
+            BeginDunk(p, s);
             p.Oop = false;
         }
 
-        void BeginDunk(Player p, DunkStyle s, float dur)
+        static bool Turns(DunkStyle s) => s == DunkStyle.Spin360 || s == DunkStyle.Windmill360 || s == DunkStyle.Legs360;
+
+        /// <summary>
+        /// Two parts: the gather, which takes the run into the last steps and the dip, and the flight, which covers ground at one steady
+        /// speed from takeoff to the rim. The speed of the run and the distance decide where the feet leave the floor.
+        /// A given time is kept to, for meeting a lob.
+        /// </summary>
+        void BeginDunk(Player p, DunkStyle s, float time = 0)
         {
-            // Whole frames, so the last step up to the rim is as long as the others.
-            dur = MathF.Round(dur / Dt) * Dt;
-            p.Set(Act.Dunk, dur);
+            p.Set(Act.Dunk, 1);
             p.Released = false;
             p.Dunk = s;
             p.From = M.Flat(p.Pos);
             p.To = Approach(p) * 0.5f;
             Start(p);
+            Vector3 way = p.To - p.From, dir = Through(p);
+            float l = way.Length(), run = MathF.Max(0, Vector3.Dot(p.Vel, dir)), gather = Turns(s) ? 0.42f : Fancy(s) ? 0.38f : 0.24f, air = Turns(s) ? 0.66f : Fancy(s) ? 0.6f : 0.42f;
+            float Speed(float a, float b) => (l - a * run * 0.5f) / (a * 0.5f + b);
+            if (time > 0) { gather = time * 0.34f; air = time - gather; }
+            else
+            {
+                // Too close for the speed: a shorter gather, then a quicker jump. Too far for it: take longer over both.
+                float least = run * 0.75f, most = MathF.Max(3.4f, run * 1.02f);
+                for (int k = 0; k < 12 && Speed(gather, air) < least; k++) if (gather > 0.2f) gather -= 0.02f; else if (air > (Turns(s) ? 0.56f : Fancy(s) ? 0.5f : 0.36f)) air -= 0.02f;
+                for (int k = 0; k < 14 && Speed(gather, air) > most; k++) { gather += 0.015f; air += 0.02f; }
+            }
+            p.Lift = MathF.Round(gather / Dt) * Dt;
+            p.Dur = p.Lift + MathF.Round(air / Dt) * Dt;
+            air = p.Dur - p.Lift;
+            p.Fly = M.Clamp(Speed(p.Lift, air), 0.3f * l / p.Dur, 0.9f * l / air);
+            p.Off = p.To - dir * (p.Fly * air);
+            p.Into = M.Flat(p.Vel);
+            // The last step lands on the foot they jump from, so the stride is timed to get there.
+            float turns = p.Lift * (run + p.Fly) * 0.5f / Body.Cycle(p), phase = p.Stride + (p.Hand > 0 ? 0 : 0.5f) + turns, miss = 0.3f - (phase - MathF.Floor(phase));
+            p.Step = (miss - MathF.Round(miss)) / p.Lift;
             p.JumpH = MathF.Max(0.25f, Court.RimY + 0.1f - p.StandReach);
             // A little more hang time than real legs have, and a lot more for the big ones.
             p.Loft = M.Lerp(0.04f, 0.14f, p.Build.R.Vertical / 99f) + (Fancy(s) ? 0.22f : 0);
             // What is left of the run once they are at the rim.
-            p.Carry = M.Clamp(MathF.Min(p.Into.Length() * 0.9f, (p.To - p.From).Length() * 1.6f) / dur, 2.2f, 5.5f);
+            p.Carry = M.Clamp(p.Fly, 2.2f, 6);
+            p.Whirl = 0;
             p.Met = 0;
             p.Hand = p.ShotHand;
             p.Stamina = MathF.Max(0, p.Stamina - 0.1f);
@@ -589,7 +624,7 @@ namespace DH.Sim
             Vector3 pole = p.Pos - new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
             float far = M.Flat(pole).Length();
             if (far < (room - 0.08f)) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * ((room - 0.08f) - far); float into = Vector3.Dot(p.Vel, n); if (into < 0) p.Vel -= n * into; }
-            p.Stride = (p.Stride + p.Speed * Dt / Body.Cycle(p)) % 1f;
+            p.Stride = (p.Stride + p.Speed * Dt / Body.Cycle(p) + (p.Act == Act.Dunk && p.T < p.Lift ? p.Step * Dt : 0) + 1) % 1f;
             // Breath comes back slower with the ball, and not at all right after a dribble move.
             float rest = Time - p.MovedAt < 0.9f ? 0 : (mine ? 0.045f : 0.075f) * M.Lerp(0.7f, 1.2f, p.Build.R.Stamina / 99f);
             float drain = p.Sprinting && p.Speed > 4 ? M.Lerp(0.12f, 0.065f, p.Build.R.Stamina / 99f) : -rest;
@@ -671,7 +706,7 @@ namespace DH.Sim
             else yaw = M.Yaw(Ball.Pos - p.Pos);
             // Turning to run is slower with speed behind it. Going for a loose ball, they square up to it.
             if (!ball && p.Grab > 0.1f && M.FlatDist(p.GrabAt, p.Pos) > 0.25f) yaw = M.Yaw(p.GrabAt - p.Pos);
-            p.Facing = M.TurnTo(p.Facing, yaw, M.Lerp(12, p.Grab > 0.1f ? 12 : 8, p.Speed / 7) * Dt);
+            p.Facing = M.TurnTo(p.Facing, yaw, p.Coast > 0 && p.Speed > 1 ? 7 * Dt : M.Lerp(12, p.Grab > 0.1f ? 12 : 8, p.Speed / 7) * Dt);
         }
 
         /// <summary>
@@ -824,6 +859,8 @@ namespace DH.Sim
                 p.Released = true;
                 return;
             }
+            p.Facing += p.Whirl * Dt;
+            p.Whirl *= MathF.Exp(-(p.Grip ? 14 : 5) * Dt);
             Vector3 off = M.Flat(p.Pos - p.Hold), was = off;
             p.Vel = M.Flat(p.Vel) - off * (M.G / arm * Dt);
             if (p.Grip) p.Vel *= 0.985f;
@@ -874,6 +911,7 @@ namespace DH.Sim
                     else { Missed(); if (Ball.State == BallState.Held) Loose(go * 0.5f); }
                     Drop(p);
                     p.Vel = go * 0.45f;
+                    p.Whirl *= 0.4f;
                     o.Vel += go * (0.35f * p.Mass / o.Mass);
                     return;
                 }
@@ -885,15 +923,28 @@ namespace DH.Sim
 
         void StepDunk(Player p)
         {
-            float s = p.T > p.Dur - Dt * 0.5f ? 1 : p.T / p.Dur;
-            Vector3 was = p.Pos;
-            float a = M.Clamp01((s - 0.34f) / 0.66f);
-            // Arrives over the rim still moving.
-            Vector3 through = Through(p) * MathF.Min(p.Carry * p.Dur, 1.5f * (p.To - p.From).Length());
-            p.Pos = Glide(p, s, 0) + through * (s * s * s - s * s) + new Vector3(0, p.JumpH * MathF.Sin(a * MathF.PI * 0.5f) + p.Loft * MathF.Sin(a * MathF.PI), 0);
+            bool there = p.T > p.Dur - Dt * 0.5f;
+            float s = there ? 1 : p.Share, air = p.Dur - p.Lift, a = M.Clamp01((s - 0.34f) / 0.66f), u = M.Clamp01(p.T / p.Lift);
+            Vector3 was = p.Pos, dir = Through(p), at;
+            if (a <= 0)
+            {
+                // The gather, from the speed they had to the speed they leave the floor with.
+                float b = u * u, c = b * u;
+                at = p.From * (2 * c - 3 * b + 1) + p.Into * (p.Lift * (c - 2 * b + u)) + p.Off * (3 * b - 2 * c) + dir * (p.Fly * p.Lift * (c - b));
+            }
+            else at = p.Off + dir * (p.Fly * air * a);
+            p.Pos = at + new Vector3(0, p.JumpH * MathF.Sin(a * MathF.PI * 0.5f) + p.Loft * MathF.Sin(a * MathF.PI), 0);
             p.Vel = M.Flat(p.Pos - was) / Dt;
             p.Facing = M.TurnTo(p.Facing, M.Yaw(-p.Pos), 14 * Dt);
-            p.Spin = p.Dunk == DunkStyle.Spin360 || p.Dunk == DunkStyle.Windmill360 || p.Dunk == DunkStyle.Legs360 ? 2 * MathF.PI * M.Smooth(a) : p.Dunk == DunkStyle.Reverse ? MathF.PI * M.Smooth(a) : 0;
+            if (Turns(p.Dunk))
+            {
+                // Coils the other way in the gather, whips round into the jump, and nothing in the air slows it down.
+                const float off = 0.6f;
+                float rate = (2 * MathF.PI - off) / air, w = rate * p.Lift;
+                p.Spin = p.Hand * (a <= 0 ? off * (3 * u * u - 2 * u * u * u) + w * (u * u * u - u * u) : off + rate * air * a);
+                p.Whirl = p.Hand * rate;
+            }
+            else p.Spin = p.Dunk == DunkStyle.Reverse ? MathF.PI * M.Smooth(a) : 0;
             if (s < 1)
             {
                 if (s > 0.45f && !p.Oop && Phase == Phase.Live && Ball.State == BallState.Held && Ball.Holder == p.Id) MetAtRim(p);
@@ -912,13 +963,16 @@ namespace DH.Sim
             RollFoul(p);
             Ratings r = p.Build.R;
             // The big ones go wrong more often, and most of all for players who are not great dunkers.
-            if (Rng.Chance(!p.Oop ? Fancy(p.Dunk) ? 0.05f + MathF.Max(0, 92 - r.Dunk) / 160f : 0.035f : Has(p.Team, Chemistry.LobCity) ? 0.03f : 0.1f))
+            if (Rng.Chance(!p.Oop ? Fancy(p.Dunk) ? 0.09f + MathF.Max(0, 92 - r.Dunk) / 160f : 0.035f : Has(p.Team, Chemistry.LobCity) ? 0.03f : 0.1f))
             {
                 Ball.Pos = Court.Rim + Approach(p) * 0.3f + new Vector3(0, 0.15f, 0);
                 Missed();
                 Loose(Approach(p) * 4 + new Vector3(Rng.Range(-1, 1), 3, 0));
                 Emit(Ev.Rim, p.Id, 6);
                 Drop(p);
+                // Stuffed by the iron: most of the run stops there.
+                p.Vel *= 0.3f;
+                p.Whirl *= 0.3f;
                 return;
             }
             // Who gets put on the floor depends on how hard the dunker came in and how big each of them is.
@@ -937,6 +991,8 @@ namespace DH.Sim
             // A reverse ends facing away from the basket.
             p.Facing += p.Spin;
             p.Spin = 0;
+            // The hand on the iron takes some of the turn out.
+            p.Whirl *= 0.5f;
             p.Hold = Approach(p) * 0.2f;
             p.Grip = false;
             p.Set(Act.Hang, 0);
@@ -950,7 +1006,7 @@ namespace DH.Sim
         {
             // Released marks a fall from a height (after a dunk); otherwise this is a normal two-foot jump.
             Slow(p, 1.5f);
-            Reach(p);
+            if (p.Released && p.Whirl != 0) { p.Facing += p.Whirl * Dt; p.Whirl *= MathF.Exp(-3.5f * Dt); } else Reach(p);
             if (p.Released) p.Pos.Y = MathF.Max(0, p.Pos.Y - M.G * p.T * Dt);
             else
             {

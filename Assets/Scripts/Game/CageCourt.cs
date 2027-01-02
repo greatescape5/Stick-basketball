@@ -35,7 +35,7 @@ namespace DH.Game
 
             // Hoop
             Prop("Hoop", Vector3.zero);
-            Kit.Make("Rim", Kit.Ring(Court.RimR, 0.014f), Kit.Surf(null, Kit.Hex(0xE2561F), 0.45f), root, new Vector3(0, Court.RimY, 0));
+            rim = Kit.Make("Rim", Kit.Ring(Court.RimR, 0.014f), Kit.Surf(null, Kit.Hex(0xE2561F), 0.45f), root, new Vector3(0, Court.RimY, 0)).transform;
             net = Net();
             int to = root.childCount;
 
@@ -64,6 +64,7 @@ namespace DH.Game
             for (int i = from; i < to; i++) Copy(root.GetChild(i));
             foreach (Transform t in ends) Copy(t);
             farNet = far.Find("Net");
+            farRim = far.Find("Rim");
             // The first two at each end are the slab and the painted court, which always stay.
             for (int i = 2; i < far.childCount; i++) (i < to - from ? hoop1 : end1).Add(far.GetChild(i).gameObject);
             for (int i = from + 2; i < to; i++) hoop0.Add(root.GetChild(i).gameObject);
@@ -128,13 +129,36 @@ namespace DH.Game
         public void Score(int a, int b) => board.text = $"<color=#5AA0FF>{a}</color> <color=#D8F23C>:</color> <color=#FF9D42>{b}</color>";
         public void Swish(float power, bool farEnd) { kick = Mathf.Max(kick, power); kickFar = farEnd; }
 
+        /// <summary>Hands on the iron pull it down. It springs back and shivers for a moment.</summary>
+        public void Yank(float force, bool farEnd) { sagV += force; kickFar = farEnd; }
+
         public void Draw(float dt)
         {
+            for (float left = Mathf.Min(dt, 0.1f); left > 0; left -= 0.005f)
+            {
+                float step = Mathf.Min(left, 0.005f);
+                sagV += (-900 * sag - 9 * sagV) * step;
+                sag += sagV * step;
+            }
+            Hinge(rim, net, kickFar ? 0 : sag);
+            Hinge(farRim, farNet, kickFar ? sag : 0);
             kick *= Mathf.Exp(-dt * 6);
             // Unity can swap the letters' texture for a bigger one as menus use more of them.
             ink.mainTexture = board.font.material.mainTexture;
             Stretch(net, kickFar ? 0 : kick);
             Stretch(farNet, kickFar ? kick : 0);
+        }
+
+        float sag, sagV;
+        Transform rim, farRim;
+
+        /// <summary>Tips the ring and the net about where they meet the board.</summary>
+        static void Hinge(Transform ring, Transform mesh, float degrees)
+        {
+            Quaternion q = Quaternion.Euler(degrees, 0, 0);
+            Vector3 hinge = new Vector3(0, Court.RimY, Court.BoardZ), at = hinge + q * new Vector3(0, 0, -Court.BoardZ);
+            ring.localRotation = q; ring.localPosition = at;
+            mesh.localRotation = q; mesh.localPosition = at;
         }
 
         static void Stretch(Transform t, float k) => t.localScale = new Vector3(1 - k * 0.12f, 1 + k * 0.14f, 1 - k * 0.12f);

@@ -176,7 +176,7 @@ namespace DH.Sim
             }
             else if (p.Act == Act.Dunk)
             {
-                float s = M.Clamp01(p.T / p.Dur), w = M.Smooth((s - 0.55f) / 0.45f);
+                float s = p.Share, w = M.Smooth((s - 0.55f) / 0.45f);
                 Clip c = p.Moves.Of(p.Dunk);
                 f = c.Value(Ch.BallFwd, s) * H; r = c.Value(Ch.BallOut, s) * H * p.Hand; y = c.Value(Ch.BallUp, s) * H;
                 // However tall they are and whatever the poses say, it ends over the rim.
@@ -343,7 +343,7 @@ namespace DH.Sim
             Vector3 vdir = M.Norm(vel, fwd);
 
             Clip clip = p.Moves.Now(p);
-            float when = clip == null ? 0 : M.Clamp01(p.T / p.Dur);
+            float when = clip == null ? 0 : p.Share;
             int from = p.Act == Act.Dunk ? p.Hand : p.FromHand;
 
             // Crouch: 0 standing tall, 1 deep.
@@ -460,7 +460,13 @@ namespace DH.Sim
                     else at = o[hip] - Vector3.UnitY * (H * (0.47f - tuck)) + fwd * (lead ? 0.28f : -0.13f * top * top) + right * s * 0.03f;
                     // Legs swing ahead of the hips under the rim, then reach out for the floor.
                     if (p.Act == Act.Hang) at += M.Flat(p.Pos - p.Hold) * 0.3f;
-                    else if (p.Act == Act.Jump && p.Released) at += M.Flat(p.Vel) * 0.07f * (1 - M.Smooth((p.Pos.Y - 0.1f) / 0.5f));
+                    else if (p.Act == Act.Jump && p.Released)
+                    {
+                        // Coming down from a dunk they keep the shape of the jump, then both feet reach for the floor.
+                        float high = M.Smooth((p.Pos.Y - 0.12f) / 0.45f);
+                        Vector3 flying = o[hip] - Vector3.UnitY * (H * (s == p.Hand ? 0.3f : 0.4f)) + fwd * (s == p.Hand ? 0.24f : -0.16f) + right * s * 0.06f;
+                        at = Vector3.Lerp(at + M.Flat(p.Vel) * 0.05f + right * s * 0.05f, flying, high);
+                    }
                 }
                 else
                 {
@@ -501,7 +507,7 @@ namespace DH.Sim
                 if (clip != null)
                 {
                     // Where the key poses put it. Running in for a dunk, the stride carries on until they leave the floor.
-                    float when = M.Clamp01(p.T / p.Dur), w = p.Act == Act.Dunk ? M.Smooth((when - 0.2f) / 0.18f) : 1;
+                    float when = p.Share, w = p.Act == Act.Dunk ? M.Smooth((when - 0.2f) / 0.18f) : 1;
                     int c = s == (p.Act == Act.Dunk ? p.Hand : p.FromHand) ? Ch.NearFwd : Ch.FarFwd;
                     Vector3 set = p.Pos + fwd * (clip.Value(c, when) * H) + right * (s * clip.Value(c + 1, when) * H);
                     set.Y = p.Pos.Y + foot + clip.Value(c + 2, when) * H;
@@ -580,7 +586,7 @@ namespace DH.Sim
                     Vector3 grasp = ball.Pos + right * s * 0.1f;
                     if (clip != null)
                     {
-                        float when = M.Clamp01(p.T / p.Dur);
+                        float when = p.Share;
                         Vector3 away = o[sh] + (fwd * clip.Value(Ch.ArmFwd, when) + right * (s * clip.Value(Ch.ArmOut, when)) + up * clip.Value(Ch.ArmUp, when)) * arm;
                         if (p.Act == Act.Dunk) t = strong || clip.Value(Ch.Both, when) > 0.5f ? grasp - fwd * 0.03f : away;
                         else if (clip.Value(Ch.Both, when) > 0.5f) t = grasp;
@@ -623,12 +629,14 @@ namespace DH.Sim
                         t = o[sh] + fwd * 0.3f + right * s * 0.22f - up * arm * 0.2f;
                     else t = grasp - fwd * 0.03f;
                 }
-                else if (p.Act == Act.Dunk) t = Vector3.Lerp(t, ball.Pos, M.Clamp01(p.T / p.Dur));
+                else if (p.Act == Act.Dunk) t = Vector3.Lerp(t, ball.Pos, p.Share);
                 else if (p.Act == Act.Hang) t = strong || p.Dunk == DunkStyle.TwoHand
                     ? new Vector3(p.Hold.X, Court.RimY, p.Hold.Z) + right * s * 0.12f
                     : o[sh] - up * arm * 0.7f + right * s * 0.25f;
                 else if (p.FollowThrough > 0) t = strong || p.Act != Act.Layup ? o[sh] + up * arm * 0.86f + fwd * (strong ? 0.36f : 0.22f) : t;
                 else if (p.Act == Act.Pass) t = o[sh] + fwd * arm * 0.9f - up * 0.06f;
+                // Arms out for balance on the way down.
+                else if (p.Act == Act.Jump && p.Released) t = o[sh] + (right * (s * M.Lerp(0.26f, 0.62f, M.Smooth(p.Pos.Y / 0.5f))) + fwd * 0.3f - up * M.Lerp(0.72f, 0.1f, M.Smooth(p.Pos.Y / 0.5f))) * arm;
                 else if (p.Act == Act.Jump && !p.Released)
                 {
                     // Back behind the hips while the knees bend, then through past the chest and up. They come down in front.
@@ -927,6 +935,41 @@ namespace DH.Sim
             }
         }
 
+        /// <summary>The rim and the board are solid: hands and arms land on them, bend round them and slide off.</summary>
+        void Iron(Player p)
+        {
+            bool end = p.Pos.Z > Court.Length / 2;
+            Vector3 rim = end ? new Vector3(0, Court.RimY, Court.Length) : Court.Rim;
+            float back = end ? -1 : 1, size = p.Build.Height / 1.95f;
+            if (M.FlatDist(p.Pos, rim) > 2) return;
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 sh = target[J.ShL + s], el = target[J.ElL + s], hand = target[J.HaL + s], was = hand, lift = el;
+                if (hand.Y < Court.BoardBottom - 0.3f) continue;
+                for (int n = 0; n < 6; n++)
+                {
+                    // The deepest spot on the forearm and palm.
+                    Vector3 tip = hand + M.Norm(hand - el, Vector3.UnitY) * 0.08f * size, push = default;
+                    float deep = 0, at = 0;
+                    for (int k = 0; k <= 10; k++)
+                    {
+                        Vector3 q = Vector3.Lerp(el, tip, k / 10f), d = q - rim, near = M.Norm(M.Flat(d), Vector3.UnitZ * back) * Court.RimR, off = d - near;
+                        float l = off.Length(), r = Court.RimTube + M.Lerp(0.05f, 0.035f, k / 10f) * size;
+                        if (r - l > deep && l > 1e-4f) { deep = r - l; push = off / l * deep; at = k / 10f; }
+                    }
+                    if (deep > 0) { hand += push * MathF.Min(1, 0.4f + at); lift += push * (1 - at); }
+                    // Past the front of the board an arm stays in front of it while the shoulder is, and drops under it after.
+                    float z = (hand.Z - rim.Z) * back, mine = (sh.Z - rim.Z) * back;
+                    if (MathF.Abs(hand.X - rim.X) < Court.BoardHalfW + 0.04f && hand.Y > Court.BoardBottom - 0.05f && hand.Y < Court.BoardTop && z < Court.BoardZ + 0.07f)
+                        if (mine > Court.BoardZ) hand.Z = rim.Z + (Court.BoardZ + 0.07f) * back; else hand.Y = Court.BoardBottom - 0.05f;
+                    if (hand == was && lift == el) break;
+                    el = Body.Bend(sh, ref hand, p.Arm * 0.48f, p.Arm * 0.52f, lift - (sh + was) * 0.5f);
+                    lift = el;
+                }
+                target[J.HaL + s] = hand; target[J.ElL + s] = el;
+            }
+        }
+
         /// <summary>Hands and feet stay on this side of the fence, and off the pole behind the basket.</summary>
         void Fend(Player p)
         {
@@ -1025,6 +1068,7 @@ namespace DH.Sim
             Ease(p, dt);
             Dodge(p, ball);
             Fend(p);
+            Iron(p);
             if (!started)
             {
                 started = true;
