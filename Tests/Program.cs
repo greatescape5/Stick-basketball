@@ -663,6 +663,8 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
                 var aim = Vector3.Normalize(eye.To - eye.At); var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, aim)); var top = Vector3.Cross(aim, right);
                 bool In(Vector3 at) { var d = at - eye.At; float z = Vector3.Dot(d, aim), x = Vector3.Dot(d, right) / z; return z > 0 && x is > -0.27f and < 0.58f && MathF.Abs(Vector3.Dot(d, top)) < 0.42f * z; }
                 basket &= In(new Vector3(0, 3.05f, 0));
+                // From behind, the line to the rim has to pass over the backboard.
+                if (eye.At.Z < -0.38f) basket &= M.Lerp(3.05f, eye.At.Y, 0.38f / -eye.At.Z) > 3.97f;
                 for (int i = 0; i < n; i++) { seen++; if (In(w.At(i).Pos + Vector3.UnitY)) shown++; clear &= (w.Games[i].Ball.Pos - eye.At).Length() > 1.5f; }
                 if (n == 5 && k % 60 == 0) spots.Add(((int)MathF.Round(eye.At.X / 4), (int)MathF.Round(eye.At.Z / 4)));
             }
