@@ -737,7 +737,8 @@ namespace DH.Sim
             M.Lerp(0.125f, 0.062f, (p.Build.R.Layup + (p.Hot ? 8 : 0)) / 99f) * (1 + (p.Euro ? 0.6f : 0.9f) * contest * (Has(p.Team, Chemistry.Spacing) ? 0.85f : 1))
             * (contest > 0.2f && Has(1 - p.Team, Chemistry.Wall) ? 1.08f : 1);
 
-        public float DunkRange(Player p) => M.Lerp(1.9f, 4.1f, (p.Build.R.Dunk + p.Build.R.Vertical) / 198f);
+        /// <summary>How far out a dunk can start. A faster run covers more of it in the air.</summary>
+        public float DunkRange(Player p) => M.Lerp(1.9f, 4.1f, (p.Build.R.Dunk + p.Build.R.Vertical) / 198f) + 0.2f * M.Clamp(p.Speed - 4, 0, 3);
 
         public bool CanDunk(Player p) =>
             p.Build.R.Dunk >= 40 && p.StandReach + p.Leap + 0.12f > Court.RimY && Court.DistToRim(p.Pos) < DunkRange(p) && p.Pos.Z > -0.9f && p.Stamina > 0.08f;

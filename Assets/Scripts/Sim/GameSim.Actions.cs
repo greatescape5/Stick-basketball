@@ -107,6 +107,19 @@ namespace DH.Sim
                 else if (p.MoveCooldown <= 0) Dribble(p, -1, 0, false);
                 return;
             }
+            // A dunk asked for on the way in waits for the right distance, while the stick is held or for a moment after a tap.
+            if (i.Sprint && i.Stick.Length() > 0.6f && (stickHit || p.AskAt > 0) && AtRim(p) && !NeedsClear && Dunker(p))
+            {
+                bool big = i.Stick.Y < -0.4f || MathF.Abs(i.Stick.X) > 0.6f && i.Stick.Y < 0.4f;
+                if (!stickHit || Court.DistToRim(p.Pos) < 8.5f && (i.Stick.Y > 0.6f || big && Big(p) && p.Speed > 4.2f && OpenLane(p))) { p.Ask = i.Stick; p.AskAt = Time; }
+            }
+            if (p.AskAt > 0)
+            {
+                bool big = p.Ask.Y < -0.4f || MathF.Abs(p.Ask.X) > 0.6f && p.Ask.Y < 0.4f;
+                if (!i.Sprint || !AtRim(p) || Time - p.AskAt > 0.6f || stickHit && p.AskAt < Time) p.AskAt = -9;
+                else if (big && CanFly(p) || CanDunk(p)) { p.AskAt = -9; StartDunk(p, p.Ask); return; }
+                else return;
+            }
             if (!stickHit) return;
             if (!i.Sprint && i.Stick.Y < -0.6f && MathF.Abs(i.Stick.X) < 0.45f) { p.StickDownAt = Time; return; }
             float d = Court.DistToRim(p.Pos);
@@ -443,11 +456,15 @@ namespace DH.Sim
             return p.From * (2 * b - 3 * a + 1) + p.Into * (b - 2 * a + s) + p.To * (3 * a - 2 * b) + (p.To - p.From) * (end * (b - a));
         }
 
+        /// <summary>Moving, and toward the basket.</summary>
+        static bool AtRim(Player p) => p.Speed > 2 && p.Pos.Z > 0 && Vector3.Dot(p.Vel, M.Norm(-M.Flat(p.Pos), Vector3.UnitZ)) > p.Speed * 0.8f;
+        static bool Dunker(Player p) => p.Build.R.Dunk >= 40 && p.StandReach + p.Leap + 0.12f > Court.RimY && p.Stamina > 0.08f;
+
         /// <summary>Running at an open rim fast enough to take off from well out.</summary>
         internal bool CanFly(Player p) =>
             Big(p) && p.Stamina > 0.08f && p.Pos.Z > 0.5f && p.Speed > 4.2f && Court.DistToRim(p.Pos) < FlyRange(p) && Vector3.Dot(p.Vel, M.Norm(-M.Flat(p.Pos), Vector3.UnitZ)) > p.Speed * 0.85f && OpenLane(p);
 
-        internal static float FlyRange(Player p) => M.Lerp(4.2f, 5.8f, (MathF.Min(p.Build.R.Dunk, p.Build.R.Vertical) - 78) / 18f);
+        internal static float FlyRange(Player p) => M.Lerp(5.2f, 6.2f, (MathF.Min(p.Build.R.Dunk, p.Build.R.Vertical) - 78) / 18f);
         static bool Big(Player p) => p.Build.R.Vertical >= 80 && p.Build.R.Dunk >= 80 && p.StandReach + p.Leap + 0.12f > Court.RimY;
 
         void StartDunk(Player p, Vector2 stick)
@@ -493,8 +510,8 @@ namespace DH.Sim
             else
             {
                 // Too close for the speed: a shorter gather, then a quicker jump. Too far for it: take longer over both.
-                float least = run * 0.75f, most = MathF.Max(3.4f, run * 1.02f);
-                for (int k = 0; k < 12 && Speed(gather, air) < least; k++) if (gather > 0.2f) gather -= 0.02f; else if (air > (Turns(s) ? 0.56f : Fancy(s) ? 0.5f : 0.36f)) air -= 0.02f;
+                float least = run * 0.75f, dip = Fancy(s) ? 0.38f : 0.2f, most = MathF.Max(3.4f, run * 1.02f);
+                for (int k = 0; k < 12 && Speed(gather, air) < least; k++) if (gather > dip) gather -= 0.02f; else if (air > (Turns(s) ? 0.61f : Fancy(s) ? 0.52f : 0.36f)) air -= 0.02f;
                 for (int k = 0; k < 14 && Speed(gather, air) > most; k++) { gather += 0.015f; air += 0.02f; }
             }
             p.Lift = MathF.Round(gather / Dt) * Dt;
@@ -850,8 +867,11 @@ namespace DH.Sim
             if (push && p.Prev.Stick.Length() <= 0.6f) p.Grip = true;
             if (!push) p.Grip = false;
             bool two = p.Dunk == DunkStyle.TwoHand || p.Dunk == DunkStyle.Reverse;
-            if (p.T > (two ? 0.14f : 0.05f) && !(p.Grip && p.T < 1.2f))
+            // Without much of a run they have time to hold the rim and stop themselves on it.
+            bool easy = !p.Oop && p.Into.Length() < 3;
+            if (p.T > (easy ? 0.28f : two ? 0.14f : 0.05f) && !(p.Grip && p.T < 1.2f))
             {
+                if (easy && !p.Grip) p.Vel = Through(p) * 1.5f;
                 p.Vel = PastPole(p);
                 p.Coast = 0.8f;
                 p.JumpH = p.Load = 0;
@@ -863,7 +883,14 @@ namespace DH.Sim
             p.Whirl *= MathF.Exp(-(p.Grip ? 14 : 5) * Dt);
             Vector3 off = M.Flat(p.Pos - p.Hold), was = off;
             p.Vel = M.Flat(p.Vel) - off * (M.G / arm * Dt);
-            if (p.Grip) p.Vel *= 0.985f;
+            if (p.Grip) p.Vel *= 0.985f; 
+            else if (easy)
+            {
+                // Hanging in front of the net while the ball drops through.
+                Vector3 go = Through(p);
+                float room = MathF.Max(0, Vector3.Dot(-M.Flat(p.Pos), go) - 0.34f) * 9, fast = Vector3.Dot(p.Vel, go);
+                if (fast > room) p.Vel = go * room;
+            }
             off += p.Vel * Dt;
             float l = off.Length();
             if (l > 0.9f) { off *= 0.9f / l; p.Vel *= 0.8f; }

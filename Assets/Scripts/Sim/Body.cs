@@ -744,7 +744,7 @@ namespace DH.Sim
         void Ease(Player p, float dt)
         {
             bool finish = p.Act == Act.Layup || p.Act == Act.Dunk;
-            float most = p.Act == Act.Dunk ? 0.2f : finish ? 0.14f : 0.095f;
+            float most = p.Act == Act.Dunk ? 0.24f : finish ? 0.14f : 0.095f;
             loose = p.Grab > 0 || p.HandsUp || p.Act == Act.Jump && !p.Released ? 1 : MathF.Max(0, loose - dt * 4);
             bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || finish || p.Act == Act.Dribble || p.Act == Act.Hang || p.Act == Act.Jump || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
             Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
@@ -984,17 +984,18 @@ namespace DH.Sim
                 {
                     // Straight back toward the side the body is on.
                     Vector3 d = M.Flat(at) - pole;
-                    float along = Vector3.Dot(d, own), wide = (d - own * along).Length(), r = 0.25f;
+                    float along = Vector3.Dot(d, own), wide = (d - own * along).Length(), r = 0.29f;
                     if (wide < r) at += own * MathF.Max(0, MathF.Sqrt(r * r - wide * wide) - along);
                 }
-                at.X = M.Clamp(at.X, 0.08f - Court.FenceX, Court.FenceX - 0.08f);
-                at.Z = far ? MathF.Min(at.Z, back - 0.08f) : MathF.Max(at.Z, back + 0.08f);
+                at.X = M.Clamp(at.X, 0.12f - Court.FenceX, Court.FenceX - 0.12f);
+                at.Z = far ? MathF.Min(at.Z, back - 0.12f) : MathF.Max(at.Z, back + 0.12f);
                 return at;
             }
             for (int s = 0; s < 2; s++)
             {
                 Vector3 sh = target[J.ShL + s], hand = target[J.HaL + s], to = Keep(hand), hip = target[J.HipL + s], foot = target[J.FtL + s], on = Keep(foot);
                 if (to != hand) { Vector3 bend = target[J.ElL + s] - (sh + hand) * 0.5f; target[J.ElL + s] = Body.Bend(sh, ref to, p.Arm * 0.48f, p.Arm * 0.52f, bend); target[J.HaL + s] = to; }
+                target[J.ElL + s] = Keep(Keep(target[J.ElL + s]));
                 if (on != foot) { Vector3 bend = target[J.KnL + s] - (hip + foot) * 0.5f; target[J.KnL + s] = Body.Bend(hip, ref on, H * 0.25f, H * 0.25f, bend + p.Forward * 0.02f); target[J.FtL + s] = on; }
             }
         }

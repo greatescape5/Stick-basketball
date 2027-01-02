@@ -908,15 +908,15 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                     if (did[i] is Act.Dunk or Act.Hang or Act.Jump && p.Act is Act.Dunk or Act.Hang or Act.Jump && late[i] > 0) hop = MathF.Max(hop, M.FlatDist(p.Pos, was[i]));
                     if (late[i] > 0 && p.Act == Act.Free && p.Pos.Y <= 0) { var way = M.Norm(-from[i], default); past.Add(Vector3.Dot(M.Flat(p.Pos), way)); land.Add(M.Flat(p.Vel).Length()); far[i] = 0; stop[i] = g.Time + 0.7f; late[i] = 0; }
                     if (p.Act is Act.Hang) foreach (int j in new[] { J.Head, J.Chest }) if (MathF.Abs(dolls[i].Pos[j].X) < Court.BoardHalfW && dolls[i].Pos[j].Y + 0.1f > Court.BoardBottom) board = MathF.Min(board, MathF.Abs(dolls[i].Pos[j].Z - Court.BoardZ));
-                    if (stop[i] > 0 && g.Time > stop[i]) { stop[i] = 0; (quick[i] > 4 ? outs : slow).Add(far[i]); } if (stop[i] > 0) far[i] = MathF.Max(far[i], p.Pos.Length()); float v1 = M.FlatDist(p.Pos, was[i]) / GameSim.Dt; if (did[i] == Act.Dunk && p.Act == Act.Hang && v1 < pace[i] * 0.6f) hitch++; pace[i] = v1;
-                    foreach (int j in new[] { J.HaL, J.HaR, J.ShL, J.ShR, J.Head, J.FtL, J.FtR }) { var at = dolls[i].Pos[j]; if (g.Phase == Phase.Live || g.Phase == Phase.Dead) fence = MathF.Max(fence, MathF.Max(Court.FenceBackZ - at.Z, MathF.Abs(at.X) - Court.FenceX)); if (at.Y < 2.1f && p.OnFeet) pole = MathF.Min(pole, M.FlatDist(at, new Vector3(0, 0, -1.95f))); }
+                    if (stop[i] > 0 && g.Time > stop[i]) { stop[i] = 0; if (quick[i] > 4) outs.Add(far[i]); else if (quick[i] < 2.5f) slow.Add(far[i]); } if (stop[i] > 0) far[i] = MathF.Max(far[i], p.Pos.Length()); float v1 = M.FlatDist(p.Pos, was[i]) / GameSim.Dt; if (did[i] == Act.Dunk && p.Act == Act.Hang && v1 < pace[i] * 0.6f) hitch++; pace[i] = v1;
+                    foreach (int j in new[] { J.HaL, J.HaR, J.ElL, J.ElR, J.ShL, J.ShR, J.Head, J.FtL, J.FtR }) { var at = dolls[i].Pos[j]; if (g.Phase == Phase.Live || g.Phase == Phase.Dead) fence = MathF.Max(fence, MathF.Max(Court.FenceBackZ - at.Z, MathF.Abs(at.X) - Court.FenceX)); if (at.Y < 2.1f && p.OnFeet) pole = MathF.Min(pole, M.FlatDist(at, new Vector3(0, 0, -1.95f))); }
                     rear = MathF.Min(rear, p.Pos.Z); did[i] = p.Act; was[i] = p.Pos;
                     foreach (var e in g.Events) if (i == 0 && e.Type == Ev.Poster) posters++;
                 }
             }
         }
         past.Sort(); outs.Sort(); slow.Sort(); land.Sort(); Console.WriteLine($"      {dunks} dunks, {string.Join(", ", styles.Select(s => $"{s.Key} {s.Value}"))}, stopped {met}, posters {posters}, behind {rear:0.0}, board {board:0.00}, hop {hop:0.00}, hitches {hitch}, fence {fence:0.00}, pole {pole:0.00}");
-        Check("the run carries a dunker on past the rim", past.Count > 60 && past[past.Count / 2] > 0.4f && outs[outs.Count / 2] > 1.5f && outs[outs.Count / 2] > slow[slow.Count / 2] + 0.4f && land[land.Count / 2] > 1 && held < 1.3f && hop < 0.2f && hitch == 0 && fence < 0.05f && pole > 0.15f, $"half land over {past[past.Count / 2]:0.0} m beyond the middle and run on to {outs[outs.Count / 2]:0.0} m ({slow[slow.Count / 2]:0.0} m from a slow start), landing at {land[land.Count / 2]:0.0} m/s, hanging {held:0.0} s at most");
+        Check("the run carries a dunker on past the rim", past.Count > 60 && past[past.Count / 2] > 0.4f && outs[outs.Count / 2] > 1.5f && outs[outs.Count / 2] > slow[slow.Count / 2] + 0.4f && land[land.Count / 2] > 1 && held < 1.3f && hop < 0.2f && hitch == 0 && fence < -0.02f && pole > 0.19f, $"half land over {past[past.Count / 2]:0.0} m beyond the middle and run on to {outs[outs.Count / 2]:0.0} m ({slow[slow.Count / 2]:0.0} m from a slow start), landing at {land[land.Count / 2]:0.0} m/s, hanging {held:0.0} s at most");
     }
 
     // Which dunk each stick direction asks for, and a defender going up with them.
@@ -964,6 +964,21 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             if (!up) bad = "no dunk";
         }
         Check("a 360 takes off from well out, flies at one speed and keeps turning past the rim", bad == "" && near > 3 && slow > 3.5f && fast - slow < 0.4f && after > 0.35f, $"{bad} off the floor {near:0.0} m out, {slow:0.0} to {fast:0.0} m/s in the air, {after * 57.3f:0} degrees more after the rim");
+        // Pressed from 8 m out and held, or tapped a little early, it still goes up, with the whole gather, for a Slasher too.
+        string early = ""; float dip = 9;
+        foreach (var type in new[] { Archetype.Slasher, Archetype.HiFlyer }) foreach (float y in new[] { 1f, -1f }) foreach (bool tap in new[] { false, true })
+        {
+            var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(type) }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+            p.Pos = new Vector3(0.3f, 0, 11); bool went = false; float floor = 0; int asked = 0;
+            for (int i = 0; i < 300 && !(went && p.Act != Act.Dunk); i++)
+            {
+                bool ask = Court.DistToRim(p.Pos) < (!tap ? 8 : y > 0 ? 5 : 6.8f); if (ask) asked++;
+                g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = ask && (!tap || asked < 6) ? new Vector2(0, y) : default }; g.Tick();
+                if (p.Act == Act.Dunk) { went = true; if (p.Pos.Y <= 0) floor += GameSim.Dt; }
+            }
+            if (!went) early += $" {type} {(y > 0 ? "up" : "down")} {(tap ? "tap" : "hold")}"; else if (y < 0) dip = MathF.Min(dip, floor);
+        }
+        Check("a dunk asked for early goes up once it is in range, with the whole gather", early == "" && dip > 0.33f, $"{early} big dunks gather for {dip:0.00} s at least");
         Check("arms land on the rim and never go through it", iron > Court.RimTube + 0.01f, $"the middle of an arm no closer than {100 * iron:0.0} cm to the middle of the iron");
     }
 
