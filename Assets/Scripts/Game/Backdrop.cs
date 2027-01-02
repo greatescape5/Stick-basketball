@@ -91,8 +91,8 @@ namespace DH.Game
             lean = Mathf.MoveTowards(lean, screen == Screen_.Menu ? 1 : 0, dt * 2);
             float right = Mathf.Tan(23 * Mathf.Deg2Rad) * Mathf.Max(0, cam.aspect - 1080f / 1920) * 0.27f;
             cam.transform.Rotate(0, -Mathf.Atan(right * Mathf.SmoothStep(0, 1, lean)) * Mathf.Rad2Deg, 0, Space.World);
-            // From the sides the scoreboard is out of the picture, so nobody sees it go.
-            court.Clear(cam.transform.position.x, cam.transform.position.z, cam.transform.position.z > 1.5f);
+            // It flies over the scoreboard and then has its back in the way. By then the scoreboard is out of the picture, so nobody sees it go.
+            court.Clear(cam.transform.position.x, cam.transform.position.z, cam.transform.position.z > -2);
         }
 
         /// <summary>Your main player's name, while the camera is still on them.</summary>

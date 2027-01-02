@@ -646,22 +646,25 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
 // --- the shootaround behind the main menu
 {
     var full = new[] { Archetype.Slasher, Archetype.HiFlyer, Archetype.Sharpshooter, Archetype.GlassCleaner, Archetype.Playmaker };
-    bool apart = true, busy = true, smooth = true, above = true, clear = true, backward = true; int seen = 0, shown = 0; var taken = new int[5, 5]; float turned = 0;
+    bool apart = true, busy = true, smooth = true, basket = true, clear = true, backward = true; int seen = 0, shown = 0; var taken = new int[5, 5]; float low = 99, high = 0; var spots = new HashSet<(int, int)>();
     foreach (int n in new[] { 1, 2, 5 })
     {
         var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; var was = eye.At; var pace = Vector3.Zero;
         for (int k = 0; k < 60 * 180; k++)
         {
-            float from = M.Yaw(eye.At - new Vector3(0.3f, 0, 5.2f)); w.Tick(); eye.Step(GameSim.Dt);
+            w.Tick(); eye.Step(GameSim.Dt);
             var v = (eye.At - was) / GameSim.Dt; backward &= eye.Age > Drone.Leave || (v.Z > -0.001f && MathF.Abs(v.Y) < 0.01f); smooth &= v.Length() < 4 && (k == 0 || (v - pace).Length() < 0.1f); pace = v; was = eye.At;
             if (eye.Age > Drone.Leave + Drone.Climb + 2)
             {
-                // Over the tallest tree, and not above any leaves, which would fill the bottom of the picture.
-                above &= eye.At.Y > 7.6f; clear &= eye.At.X is > -10 and < 20 && eye.At.Z is > -5.1f and < 19;
-                float d1 = M.Yaw(eye.At - new Vector3(0.3f, 0, 5.2f)) - from; if (n == 5) turned += d1 < -3 ? d1 + 2 * MathF.PI : d1 > 3 ? d1 - 2 * MathF.PI : d1;
-                // A 46 degree lens is 23 up and down from the middle.
-                var aim = Vector3.Normalize(eye.To - eye.At); var side = Vector3.Normalize(Vector3.Cross(aim, Vector3.UnitY)); var top = Vector3.Cross(side, aim);
-                for (int i = 0; i < n; i++) { var d = w.At(i).Pos + Vector3.UnitY - eye.At; seen++; if (MathF.Abs(Vector3.Dot(d, top)) < 0.42f * Vector3.Dot(d, aim)) shown++; }
+                // Short of the leaves, and over the fence and the backboard.
+                clear &= eye.At.X is > -10 and < 10 && eye.At.Z is > -5.1f and < 19 && eye.At.Y > 4.8f;
+                low = MathF.Min(low, eye.At.Y); high = MathF.Max(high, eye.At.Y);
+                // A 46 degree lens is 23 up and down from the middle, and the menu covers the left of the picture.
+                var aim = Vector3.Normalize(eye.To - eye.At); var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, aim)); var top = Vector3.Cross(aim, right);
+                bool In(Vector3 at) { var d = at - eye.At; float z = Vector3.Dot(d, aim), x = Vector3.Dot(d, right) / z; return z > 0 && x is > -0.27f and < 0.58f && MathF.Abs(Vector3.Dot(d, top)) < 0.42f * z; }
+                basket &= In(new Vector3(0, 3.05f, 0));
+                for (int i = 0; i < n; i++) { seen++; if (In(w.At(i).Pos + Vector3.UnitY)) shown++; clear &= (w.Games[i].Ball.Pos - eye.At).Length() > 1.5f; }
+                if (n == 5 && k % 60 == 0) spots.Add(((int)MathF.Round(eye.At.X / 4), (int)MathF.Round(eye.At.Z / 4)));
             }
             for (int i = 0; i < n; i++)
             {
@@ -677,8 +680,9 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
         Of(0, Warmup.Shot.Dunk) * 2 > All(0) && Of(1, Warmup.Shot.Dunk) * 4 > All(1) * 3 && Of(2, Warmup.Shot.Three) * 4 > All(2) * 3 && Of(3, Warmup.Shot.Dunk) + Of(3, Warmup.Shot.PutBack) == All(3) && All(3) > 5,
         string.Join(", ", Enumerable.Range(0, 5).Select(i => $"{full[i]} {All(i)} shots")));
     Check("menu shootaround: nobody gets stuck or stands in anyone else", busy && apart);
-    Check("menu camera: one smooth shot with no cuts, clear of players and buildings", smooth && clear);
-    Check("menu camera: backs off before it goes up, then goes left round the court above the trees with the players in view", backward && above && shown > seen * 0.97f && turned > 2.2f * 2 * MathF.PI, $"{turned / 2 / MathF.PI:0.0} laps in three minutes, {100f * shown / seen:0.0}% in view");
+    Check("menu camera: one smooth shot with no cuts, clear of the players, the ball and the park", smooth && clear);
+    Check("menu camera: backs off before it goes up, then flies round the basket, high and low, and never loses sight of it", backward && basket && shown > seen * 0.6f && low < 6 && high > 8 && spots.Count > 10,
+        $"{low:0.0} to {high:0.0} m up, players in view {100f * shown / seen:0}% of the time");
 }
 
 // --- tutorial: a scripted learner does what each lesson asks
