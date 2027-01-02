@@ -25,7 +25,7 @@ namespace DH.Sim
             new[] { 0.3f, 0.3f, 0.15f, 0.25f, 0, 0.35f }       // Two-Way
         };
 
-        /// <summary>How long the first player stands and dribbles for the camera before joining in.</summary>
+        /// <summary>When the camera lifts off from the first player. They dribble on the spot until it is well away, then join in.</summary>
         public const float Intro = 6.5f;
         /// <summary>Where they stand for it, and where the camera is.</summary>
         public static readonly Vector3 Mark = new Vector3(0.6f, 0, 8.6f), Lens = new Vector3(0.2f, 0, 13);
@@ -86,7 +86,7 @@ namespace DH.Sim
                 // Just warming up: nobody tires or catches fire.
                 p.Stamina = MathF.Max(p.Stamina, 0.6f);
                 p.Streak = 0;
-                p.Eyes = i == 0 && Time < Intro ? Lens : (Vector3?)null;
+                p.Eyes = i == 0 && Time < Intro + 2.5f ? Lens : (Vector3?)null;
                 Games[i].Human[0] = Think(i);
                 Games[i].Tick();
             }
@@ -111,7 +111,7 @@ namespace DH.Sim
                 Fetch(i, ref o);
                 return o;
             }
-            if (i == 0 && Time < Intro) return o;
+            if (i == 0 && Time < Intro + 2.5f) return o;
             if (!b.Ready) Plan(i);
             bool finish = b.Shot != Shot.Three && b.Shot != Shot.Mid;
             if (b.Driving) { Finish(i, ref o); return o; }

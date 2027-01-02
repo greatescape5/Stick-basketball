@@ -26,7 +26,7 @@ In [PR 2](https://github.com/greatescape5/stick-basketball/pull/2).
 
 | # | Change | What it does now | Where to change it | Code |
 | --- | --- | --- | --- | --- |
-| 54 | **Natural shoulders and a fuller chest** | With the arms hanging, the shoulders were too wide and the ribs too narrow. Underarms no longer pinch or fold. | [`build_bodies.py`](Tools/BaseBodies/build_bodies.py) and [`body_fit.json`](Tools/BaseBodies/body_fit.json) | [`1b838df`](https://github.com/greatescape5/stick-basketball/commit/1b838df) |
+| 54 | **Natural shoulders and a fuller chest** | With the arms hanging, the shoulders were too wide and the ribs too narrow. Underarms no longer pinch or fold. | [`build_bodies.py`](Tools/BaseBodies/build_bodies.py) and [`body_fit.json`](Tools/BaseBodies/body_fit.json) | [`1b838df`](https://github.com/greatescape5/stick-basketball/commit/1b838df), [`76e9750`](https://github.com/greatescape5/stick-basketball/commit/76e9750) |
 
 ## January 1, 2027: computer offense
 
