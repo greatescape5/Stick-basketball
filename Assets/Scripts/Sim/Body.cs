@@ -318,6 +318,7 @@ namespace DH.Sim
         static void Arms(Player p, Ball ball, Vector3[] o, bool has, float speed, Vector3 fwd, Vector3 right, float H, float time, float swing, float run)
         {
             float arm = p.Arm;
+            float girth = M.Clamp01((p.Build.Weight / (H * H) - 27) / 6) * 0.2f;   // heavy players hold their arms clear of their hips
             Vector3 up = Vector3.UnitY;
             for (int s = -1; s <= 1; s += 2)
             {
@@ -325,8 +326,8 @@ namespace DH.Sim
                 // Swings from the shoulder, opposite the legs: hip pocket to chest height, with the elbow bending more in front.
                 float w = swing * s, lift = -0.12f * run + w * M.Lerp(0.3f, 0.85f, run), bend = M.Lerp(0.2f, 1.5f, run) + w * 0.35f * run;
                 Vector3 inward = right * -s * run * (0.1f + 0.14f * MathF.Max(0, w));
-                Vector3 uArm = Vector3.Normalize(-up * MathF.Cos(lift) + fwd * MathF.Sin(lift) + right * s * (0.1f + 0.14f * run));
-                Vector3 lArm = Vector3.Normalize(-up * MathF.Cos(lift + bend) + fwd * MathF.Sin(lift + bend) + inward);
+                Vector3 uArm = Vector3.Normalize(-up * MathF.Cos(lift) + fwd * MathF.Sin(lift) + right * s * (0.1f + girth + 0.14f * run));
+                Vector3 lArm = Vector3.Normalize(-up * MathF.Cos(lift + bend) + fwd * MathF.Sin(lift + bend) + right * s * girth * 0.6f + inward);
                 Vector3 loose = o[sh] + (uArm * 0.48f + lArm * 0.52f) * arm, t = loose;
                 bool strong = s == p.Hand, shot = false;
                 float grip = MathF.Abs(Grip(p));
