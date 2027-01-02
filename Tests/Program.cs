@@ -419,12 +419,12 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     bool apart = true, busy = true, clear = true, steady = true; int framed = 0, ticks = 0, cuts = 0, action = 0; var starred = new HashSet<int>(); var taken = new int[5, 5];
     foreach (int n in new[] { 1, 2, 5 })
     {
-        var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; float age = 0; var was = eye.At; bool shown = false;
+        var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; float age = 0; var was = eye.At; var pace = Vector3.Zero; bool shown = false;
         if (eye.Star != 0) steady = false;
         for (int k = 0; k < 60 * 180; k++)
         {
             w.Tick(); eye.Step(GameSim.Dt); ticks++; if (n == 5) starred.Add(eye.Star);
-            if (eye.Age < age) { cuts++; if (shown) action++; shown = false; } else steady &= (eye.At - was).Length() < 12 * GameSim.Dt;
+            if (eye.Age < age) { cuts++; if (shown) action++; shown = false; } else { var v = (eye.At - was) / GameSim.Dt; steady &= v.Length() < 12 && (eye.Age < 0.1f || (v - pace).Length() < 0.4f); pace = v; }
             age = eye.Age; was = eye.At;
             for (int i = 0; i < n; i++)
             {

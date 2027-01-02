@@ -103,8 +103,9 @@ namespace DH.Game
             if (warm == null) return;
             Build b = warm.At(drone.Star).Build;
             float fade = Mathf.Clamp01(drone.Age * 2.5f), w = ui.Width;
-            ui.Text(new Rect(w - 660, 930, 600, 64), b.Name, 54, new Color(1, 1, 1, fade), TextAnchor.MiddleRight);
-            ui.Text(new Rect(w - 660, 988, 600, 40), b.Label, 28, new Color(0.85f, 0.95f, 0.24f, fade), TextAnchor.MiddleRight);
+            ui.Fill(new Rect(w - 420, 920, 380, 116), new Color(Ui.Panel.r, Ui.Panel.g, Ui.Panel.b, Ui.Panel.a * 0.8f * fade));
+            ui.Text(new Rect(w - 400, 930, 340, 64), b.Name, 54, new Color(1, 1, 1, fade), TextAnchor.MiddleRight);
+            ui.Text(new Rect(w - 400, 984, 340, 40), b.Label, 28, new Color(0.85f, 0.95f, 0.24f, fade), TextAnchor.MiddleRight);
         }
     }
 }

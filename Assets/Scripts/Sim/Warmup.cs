@@ -127,7 +127,7 @@ namespace DH.Sim
             b.Queued = finish && b.Wait <= 0;
             if (b.Wait > 0 || p.Speed > 0.6f) return o;
             // One at a time at the rim, and shots far enough apart that the balls do not meet there.
-            if (Time - lastShot < (finish ? 0.9f : 0.7f) || finish && Busy(i)) return o;
+            if (Time - lastShot < (finish ? 0.9f : 0.7f) || finish && Busy(i) || Crowd(i) > (finish ? 0 : 1) && b.Since < 9) return o;
             lastShot = Time;
             if (finish) { b.Driving = true; b.Queued = false; b.Since = 0; return o; }
             o.Shoot = true;
@@ -196,6 +196,14 @@ namespace DH.Sim
             for (int j = 0; j < Games.Length; j++)
                 if (j != i && (AtRim(j) || Court.DistToRim(At(j).Pos) < 1.4f && Games[j].Ball.State != BallState.Held)) return true;
             return false;
+        }
+
+        /// <summary>How many others are already under the basket.</summary>
+        int Crowd(int i)
+        {
+            int n = 0;
+            for (int j = 0; j < Games.Length; j++) if (j != i && (minds[j].Driving || Court.DistToRim(At(j).Pos) < 2.6f)) n++;
+            return n;
         }
 
         void Finish(int i, ref PlayerInput o)

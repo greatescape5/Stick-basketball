@@ -19,7 +19,7 @@ namespace DH.Sim
         float t;
         int shots, side = 1;
         bool fresh;
-        Vector3 subject, rim = -Vector3.UnitZ;
+        Vector3 subject, face, rim = -Vector3.UnitZ, atSpeed, toSpeed;
 
         public Move Now { get; private set; }
         /// <summary>Who the shot is of.</summary>
@@ -33,8 +33,8 @@ namespace DH.Sim
         {
             this.w = w;
             Now = Move.Rise;
-            subject = Aim();
-            Place(1);
+            subject = face = Aim();
+            Place(0);
         }
 
         Vector3 Aim()
@@ -48,10 +48,11 @@ namespace DH.Sim
             t += dt;
             if (Now == Move.Rise ? t > Warmup.Intro + 3 : t > Longest || t > Usual && w.Idle(Star)) Cut();
             subject = Vector3.Lerp(subject, Aim(), 1 - MathF.Exp(-dt * 4));
+            face = Vector3.Lerp(face, Aim(), 1 - MathF.Exp(-dt * 14));
             // Which way the basket is swings round fast for someone right under it, so there the camera keeps the angle it had.
             float far = Court.DistToRim(subject), yaw = M.Yaw(rim);
             rim = M.Dir(M.TurnTo(yaw, M.Yaw(-subject), dt * 0.5f * M.Clamp01((far - 1.5f) / 3)));
-            Place(fresh ? 1 : 1 - MathF.Exp(-dt * 5));
+            Place(fresh ? 0 : dt);
             fresh = false;
         }
 
@@ -67,16 +68,16 @@ namespace DH.Sim
             Move[] set = inside ? Finishing : Shooting;
             Move next = set[shots % set.Length];
             Now = next == Now ? set[(shots + 1) % set.Length] : next;
-            subject = Aim();
+            subject = face = Aim();
             rim = M.Norm(M.Flat(-subject), -Vector3.UnitZ);
             w.Star = Star;
             fresh = true;
         }
 
-        void Place(float ease)
+        void Place(float dt)
         {
             float tall = w.At(Star).Build.Height, u = M.Clamp01(t / Usual), e = M.Lerp(u, M.Smooth(u), 0.5f);
-            Vector3 s = subject, chest = s + new Vector3(0, tall * 0.58f, 0), at, to = chest;
+            Vector3 s = subject, chest = s + new Vector3(0, tall * 0.58f, 0), at, to = face + new Vector3(0, tall * 0.58f, 0);
             Vector3 across = new Vector3(-rim.Z, 0, rim.X) * side;
             switch (Now)
             {
@@ -85,9 +86,9 @@ namespace DH.Sim
                     // Shoes to face, hold on them, then up and away with the whole court in view.
                     float up = M.Smooth(t / 3.2f), off = M.Smooth((t - Warmup.Intro + 1) / 4);
                     Vector3 home = Warmup.Mark + new Vector3(-0.9f + 1.5f * M.Clamp01(t / Warmup.Intro), 0, 0);
-                    Vector3 close = home + new Vector3(0, M.Lerp(0.3f, tall * 0.86f, up), M.Lerp(2.3f, 3, up));
+                    Vector3 close = home + new Vector3(0, M.Lerp(0.3f, tall * 0.86f, up), M.Lerp(1.35f, 3, up));
                     at = Vector3.Lerp(close, new Vector3(1.5f, 6.2f, 14.5f), off);
-                    Vector3 on = Warmup.Mark + new Vector3(0, M.Lerp(0.35f, tall * 0.78f, up), 0);
+                    Vector3 on = Warmup.Mark + new Vector3(0, M.Lerp(0.2f, tall * 0.78f, up), 0);
                     to = Vector3.Lerp(on, new Vector3(0, 1.3f, 4.5f), off);
                     break;
                 }
@@ -99,10 +100,10 @@ namespace DH.Sim
                 }
                 case Move.Crane:
                     at = s - rim * M.Lerp(3.8f, 5.6f, e) + across * M.Lerp(1.6f, 0.4f, e) + new Vector3(0, M.Lerp(0.7f, 5.2f, e), 0);
-                    to = Vector3.Lerp(chest, chest + rim * 1.2f, e);
+                    to += rim * 1.2f * e;
                     break;
                 case Move.Rim:
-                    at = new Vector3(side * M.Lerp(3.4f, 2.1f, e), M.Lerp(4.6f, 3.7f, e), -0.5f);
+                    at = new Vector3(side * M.Lerp(5.2f, 3.6f, e), M.Lerp(4.7f, 3.9f, e), -0.5f);
                     break;
                 case Move.Track:
                     at = new Vector3(s.X * 0.4f + side * 5.6f, M.Lerp(0.9f, 1.9f, e), s.Z * 0.75f + M.Lerp(3.2f, 1.2f, e));
@@ -111,12 +112,23 @@ namespace DH.Sim
                     at = new Vector3(s.X * 0.7f + side * M.Lerp(4.5f, -1.5f, e), M.Lerp(6.4f, 2.6f, e), s.Z + M.Lerp(7.5f, 4.2f, e));
                     break;
             }
-            At = Vector3.Lerp(At, Clear(at), ease);
-            To = Vector3.Lerp(To, to, MathF.Min(1, ease * 2));
+            at = Clear(at, chest);
+            if (dt <= 0) { At = at; To = to; atSpeed = toSpeed = default; return; }
+            At = Ease(At, at, ref atSpeed, 4, 14, dt);
+            To = Ease(To, to, ref toSpeed, 14, 60, dt);
+        }
+
+        /// <summary>Has weight: it speeds up and slows down toward where it should be, and never jolts.</summary>
+        static Vector3 Ease(Vector3 from, Vector3 to, ref Vector3 speed, float pull, float most, float dt)
+        {
+            Vector3 push = (to - from) * pull * pull - speed * 2 * pull;
+            float l = push.Length();
+            speed += (l > most ? push / l * most : push) * dt;
+            return from + speed * dt;
         }
 
         /// <summary>Inside the fence, off the floor, and never in anyone's face: it lifts over people instead of going through them.</summary>
-        Vector3 Clear(Vector3 at)
+        Vector3 Clear(Vector3 at, Vector3 chest)
         {
             at.X = M.Clamp(at.X, -7.9f, 7.9f);
             at.Z = M.Clamp(at.Z, -0.6f, 17);
@@ -124,9 +136,21 @@ namespace DH.Sim
             if (at.Z < 1 && MathF.Abs(at.X) < 1.9f) at.X = side * 1.9f;
             for (int i = 0; i < w.Games.Length; i++)
             {
-                float d = M.FlatDist(at, w.At(i).Pos);
-                at.Y = MathF.Max(at.Y, M.Lerp(w.At(i).Pos.Y + w.At(i).Build.Height + 0.9f, 0, M.Smooth((d - 0.8f) / 1.6f)));
+                // Where they are, or are about to be: the camera needs a moment to get out of the way of a runner.
+                Player p = w.At(i);
+                float d = MathF.Min(M.SegDist(at, p.Pos, p.Pos + p.Vel * 0.6f, out _), M.SegDist(At, p.Pos, p.Pos + p.Vel * 0.6f, out _));
+                at.Y = MathF.Max(at.Y, M.Lerp(p.Pos.Y + p.Build.Height + 0.9f, 0, M.Smooth((d - 0.8f) / 1.6f)));
             }
+            // And high enough to see its player over whoever is in between.
+            if (Now != Move.Rise)
+                for (int i = 0; i < w.Games.Length; i++)
+                {
+                    if (i == Star) continue;
+                    float off = M.SegDist(w.At(i).Pos, chest, at, out float part);
+                    if (part < 0.05f || part > 0.98f) continue;
+                    float over = chest.Y + (w.At(i).Pos.Y + w.At(i).Build.Height + 0.1f - chest.Y) / part;
+                    if (over > at.Y) at.Y += MathF.Min(over - at.Y, 3.5f) * (1 - M.Smooth((off - 0.45f) / 0.9f));
+                }
             at.Y = MathF.Max(at.Y, 0.25f);
             return at;
         }
