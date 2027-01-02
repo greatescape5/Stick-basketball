@@ -691,9 +691,15 @@ namespace DH.Sim
             Vector3 pole = p.Pos - new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
             float far = M.Flat(pole).Length();
             if (far < (room - 0.08f)) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * ((room - 0.08f) - far); float into = Vector3.Dot(p.Vel, n), fast = p.Speed; if (into < 0) p.Vel -= n * into;
-                // Pushing straight at it slides them round the court side, or they would stay wedged between it and the fence.
+                // Pushing at it slides them round the way they lean. Going across, that is always the court side, or they would stay wedged between it and the fence.
                 var push = new Vector3(p.In.Move.X, 0, p.In.Move.Y); float front = p.Pos.Z > Court.Length / 2 ? -1 : 1;
-                if (p.Act == Act.Free && Vector3.Dot(push, n) < -0.3f && n.Z * front < 0.8f) p.Vel = new Vector3(-n.Z, 0, n.X) * (n.X * front >= 0 ? 1 : -1) * M.Clamp(fast * 0.8f, 2.5f, 4.5f); }
+                if (p.Act == Act.Free && Vector3.Dot(push, n) < -0.3f && n.Z * front < 0.8f)
+                {
+                    Vector3 round = new Vector3(-n.Z, 0, n.X);
+                    if (MathF.Abs(push.X) > MathF.Abs(push.Z) ? round.Z * front < 0 : Vector3.Dot(round, push) < 0) round = -round;
+                    p.Vel = round * M.Clamp(fast * 0.8f, 2.5f, 4.5f);
+                }
+            }
             p.Stride = (p.Stride + p.Speed * Dt / Body.Cycle(p) + (p.Act == Act.Dunk && p.T < p.Lift ? p.Step * Dt : 0) + 1) % 1f;
             // Breath comes back slower with the ball, and not at all right after a dribble move.
             float rest = Time - p.MovedAt < 0.9f ? 0 : (mine ? 0.045f : 0.075f) * M.Lerp(0.7f, 1.2f, p.Build.R.Stamina / 99f);

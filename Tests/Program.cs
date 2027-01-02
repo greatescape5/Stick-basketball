@@ -1027,12 +1027,22 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                 for (int i = 0; i < 240 && M.FlatDist(p.Pos, goal) > 0.4f; i++) { var to = M.Norm(goal - p.Pos, default); g.Human[0] = new PlayerInput { Move = sprint ? new Vector2(-side, 0) : new Vector2(to.X, to.Z), Sprint = sprint }; g.Tick(); if (sprint && p.Pos.X * side < -1.5f) goal = p.Pos; }
                 if (M.FlatDist(p.Pos, goal) > 0.4f) wedged++;
             }
-        Check("nobody gets stuck behind the pole", wedged == 0, $"{wedged} of 12");
+        // Running at the front of it, they go round or stop, and never rock from side to side.
+        int rocks = 0;
+        foreach (float x in new[] { -0.5f, -0.3f, -0.1f, 0.05f, 0.2f, 0.4f })
+            foreach (bool sprint in new[] { false, true })
+            {
+                var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Lockdown) }, Away = new Build[0] }); var p = g.Players[0]; for (int i = 0; i < 30; i++) g.Tick();
+                p.Pos = new Vector3(x, 0, 0.3f); p.Vel = default; float last = 0; int turns = 0;
+                for (int i = 0; i < 240; i++) { float was = p.Pos.X; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = sprint }; g.Tick(); float go = p.Pos.X - was; if (MathF.Abs(go) > 0.002f) { if (go * last < 0) turns++; last = go; } }
+                if (turns > 1) rocks++;
+            }
+        Check("nobody gets stuck behind the pole or rocks in front of it", wedged == 0 && rocks == 0, $"{wedged} stuck and {rocks} rocking of 12");
         // Out of a move at a sprint: feet step instead of skidding, the ball stays off the legs, and a second press still dunks.
         float skid = 0, off = 9; int lost = 0;
         foreach (bool lefty in new[] { false, true })
             foreach (float s in new[] { -1f, 1f })
-                foreach (float from in new[] { 6.5f, 7f, 7.5f, 8f })
+                foreach (float from in new[] { 6.5f, 7.5f, 8f, 8.9f, 9.6f })
                 {
                     var b = Build.Create(Archetype.Slasher); b.Lefty = lefty; b.R.Handles = 99; b.R.Dunk = b.R.Vertical = 92; b.R.Speed = 70;
                     var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { b }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
@@ -1044,12 +1054,13 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                         for (int f = 0; f < 2; f++)
                         {
                             var at = doll.Pos[J.FtL + f]; slid[f] = at.Y < 0.085f && was[f].Y < 0.085f ? slid[f] + M.FlatDist(at, was[f]) : 0; was[f] = at;
+                            if (p.Act == Act.Free && p.MovedAt > 0 && g.Time - p.MovedAt < 0.9f) skid = MathF.Max(skid, slid[f]);
                             if (p.Act == Act.Dribble) { skid = MathF.Max(skid, slid[f]); off = MathF.Min(off, MathF.Min(M.SegDist3(g.Ball.Pos, doll.Pos[J.KnL + f], at) - 0.06f, M.SegDist3(g.Ball.Pos, at, at + p.Forward * 0.18f) - 0.05f) - Court.BallR); }
                         }
                     }
                     if (p.Act != Act.Dunk) lost++;
                 }
-        Check("feet step through a move at a sprint, clear of the ball, and a second press dunks", skid < 0.25f && off > 0 && lost == 0, $"a planted foot slides {100 * skid:0} cm at most, the ball is {100 * off:0.0} cm clear, {lost} presses lost of 16");
+        Check("feet step through a move at a sprint, clear of the ball, and a second press dunks", skid < 0.25f && off > 0 && lost == 0, $"a planted foot slides {100 * skid:0} cm at most, the ball is {100 * off:0.0} cm clear, {lost} presses lost of 20");
         string wrong = "";
         for (int m = 0; m < MoveBook.Dribbles; m++)
         {

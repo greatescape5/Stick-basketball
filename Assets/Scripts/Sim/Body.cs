@@ -857,10 +857,13 @@ namespace DH.Sim
         // In a dribble move, how far each foot is held from where the pose wants it, and whether it is on the floor.
         readonly Vector3[] slip = new Vector3[2], step = new Vector3[2];
         readonly bool[] down = new bool[2], swing = new bool[2];
+        readonly float[] high = new float[2];
+        int since = 99;   // ticks since the last dribble move
 
         /// <summary>A planted foot stays where it landed while the body goes past it. Left too far behind, it steps through instead of dragging.</summary>
         void Steady(Player p)
         {
+            since = p.Act == Act.Dribble ? 0 : since + 1;
             for (int s = 0; s < 2; s++)
             {
                 Vector3 at = target[J.FtL + s];
@@ -894,7 +897,11 @@ namespace DH.Sim
                     float over = 0.045f * p.Build.Height - Vector3.Dot(at + slip[s] - p.Pos, side);
                     if (over > 0) { if (now && over > 0.03f) swing[s] = true; else slip[s] += side * over; }
                 }
-                if (slip[s] != default)
+                // A foot on the move is picked up, however low the pose has it.
+                float quick = started && since < 24 && p.OnFeet && !p.Airborne ? M.Clamp((M.FlatDist(at + slip[s], step[s]) - 0.03f) * 1.4f, 0, 0.09f) : 0;
+                high[s] += (quick - high[s]) * 0.5f;
+                if (high[s] > 0.004f) at.Y = MathF.Max(at.Y, p.Pos.Y + 0.07f + high[s]);
+                if (slip[s] != default || high[s] > 0.004f)
                 {
                     target[J.FtL + s] = at + slip[s];
                     float H = p.Build.Height;
