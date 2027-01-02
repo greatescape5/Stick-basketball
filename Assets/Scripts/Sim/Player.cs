@@ -75,6 +75,11 @@ namespace DH.Sim
         internal float Share => Act != Act.Dunk ? M.Clamp01(T / Dur) : T < Lift ? 0.34f * T / Lift : 0.34f + 0.66f * M.Clamp01((T - Lift) / (Dur - Lift));
         internal Vector2 Ask;                // a dunk asked for too early, started as soon as it is in range
         internal float AskAt = -9, AskFrom;  // when it was last asked for, and first
+        internal Vector3 BallAt;             // where they were last tick with the ball,
+        internal float Going;                // and how fast they are really getting anywhere, which is not Vel when somebody is in the way
+        internal Vector2 Next, NextWorld;    // a stick press made before the last move was over
+        internal float NextAt = -9;
+        internal float Glide;                // forward speed a dribble move at a run carries through it, or 0
         internal float Coast;                // seconds left of running out a dunk after landing
         internal bool Grip;                  // asked to hang on the rim once the dunk was down
         /// <summary>Where the hands hold the rim.</summary>

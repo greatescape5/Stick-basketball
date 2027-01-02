@@ -58,7 +58,16 @@ namespace DH.Sim
         void OnBall(Player p, PlayerInput i, PlayerInput w, bool stickHit)
         {
             if (Down(i.Screen, w.Screen)) { ScreenFor = p.Id; ScreenUntil = Time + 3.5f; }
+            p.Going += (MathF.Min(M.FlatDist(p.Pos, p.BallAt) / Dt, 8) - p.Going) * 0.15f;
+            p.BallAt = p.Pos;
+            // A press that comes while a move is finishing is kept for the end of it.
+            if (stickHit && (p.Act == Act.Dribble || p.CanAct && p.MoveCooldown > 0)) { p.Next = i.Stick; p.NextWorld = i.StickWorld; p.NextAt = Time; stickHit = false; }
             if (!p.CanAct) return;
+            if (p.NextAt > 0 && p.MoveCooldown <= 0)
+            {
+                if (Time - p.NextAt < 0.5f && !stickHit) { i.Stick = p.Next; i.StickWorld = p.NextWorld; stickHit = true; }
+                p.NextAt = -9;
+            }
             p.Post = i.Stance && !p.WaitPostUp;
 
             if (i.Icon)
@@ -108,10 +117,12 @@ namespace DH.Sim
                 return;
             }
             // A dunk asked for on the way in waits for the right distance, while the stick is held or for a moment after a tap.
-            if (i.Sprint && i.Stick.Length() > 0.6f && (p.AskAt > 0 || stickHit && AtRim(p)) && !NeedsClear && Dunker(p))
+            if (i.Sprint && i.Stick.Length() > 0.6f && (p.AskAt > 0 || AtRim(p) && (stickHit || p.Going > 2.5f && p.MoveCooldown <= 0)) && !NeedsClear && Dunker(p))
             {
+                // Still holding it after a move asks as well.
+                bool first = p.AskAt <= 0;
                 bool big = AsksBig(p, i.Stick);
-                if (!stickHit || Court.DistToRim(p.Pos) < 11 && (i.Stick.Y > 0.6f || big && Big(p) && OpenLane(p))) { if (stickHit) p.AskFrom = Time; p.Ask = i.Stick; p.AskAt = Time; }
+                if (!first && !stickHit || Court.DistToRim(p.Pos) < 11 && (i.Stick.Y > 0.6f || big && Big(p) && OpenLane(p))) { if (first || stickHit) p.AskFrom = Time; p.Ask = i.Stick; p.AskAt = Time; }
             }
             if (p.AskAt > 0)
             {
@@ -119,7 +130,7 @@ namespace DH.Sim
                 // Being bumped off line by a defender does not cancel it. Turning away does.
                 if (!i.Sprint || p.Pos.Z < 0 || Vector3.Dot(p.Vel, -M.Flat(p.Pos)) < -0.3f || Time - p.AskAt > 1 || stickHit && p.AskAt < Time) p.AskAt = -9;
                 else if (big && CanFly(p) || CanDunk(p) && AtRim(p)) { p.AskAt = -9; StartDunk(p, p.Ask); return; }
-                else if (p.Speed < 2.2f && Time - p.AskFrom > 0.35f && p.MoveCooldown <= 0)
+                else if (p.Going < 2.2f && Time - p.AskFrom > 0.35f && p.MoveCooldown <= 0)
                 {
                     // Somebody is standing in the way: size them up instead of leaning on them.
                     p.AskAt = -9;
@@ -147,7 +158,10 @@ namespace DH.Sim
             }
             if (p.MoveCooldown > 0) return;
             Vector3 s = new Vector3(i.StickWorld.X, 0, i.StickWorld.Y);
-            Dribble(p, Vector3.Dot(s, p.Forward), Vector3.Dot(s, p.RightDir), i.Sprint);
+            float ahead = Vector3.Dot(s, p.Forward), side = Vector3.Dot(s, p.RightDir);
+            // Straight sideways on the way to the rim is a crossover from any angle, not a spin or a hesitation.
+            if (i.Sprint && MathF.Abs(i.Stick.X) > 0.6f && MathF.Abs(i.Stick.Y) < 0.4f && MathF.Abs(side) > 0.3f && AtRim(p)) { ahead = 0; side = MathF.Sign(side); }
+            Dribble(p, ahead, side, i.Sprint);
         }
 
         bool Uncleared(Player p)
@@ -266,7 +280,7 @@ namespace DH.Sim
             return want.Length() > 1 ? Vector3.Normalize(want) : want;
         }
 
-        void Dribble(Player p, float fwd, float side, bool sprint)
+        void Dribble(Player p, float fwd, float side, bool sprint, bool behind = false)
         {
             p.Set(Act.Dribble, 0.4f);
             p.MoveSide = side >= 0 ? 1 : -1;
@@ -275,19 +289,25 @@ namespace DH.Sim
             p.Keeps = p.MoveSide == p.FromHand;
             Vector3 f = p.Forward, r = p.RightDir * p.MoveSide;
             // Tired legs make for slow moves that fool nobody.
+            // Straight after another move at a sprint, the ball goes behind the back.
+            bool again = Time - p.MovedAt < 1.3f;
             float fresh = Fresh(p), q = M.Lerp(0.8f, 1.12f, p.Build.R.Handles / 99f) * M.Lerp(0.55f, 1, fresh);
             if (fwd < -0.35f && MathF.Abs(side) > 0.35f) { p.Move = DribbleMove.Spin; p.Go = (f * 2.6f + r * 3.6f) * q; }
             else if (fwd < -0.6f) { p.Move = DribbleMove.StepBack; p.Keeps = true; p.Go = -f * 5.2f * q; }
             else if (fwd > 0.7f) { p.Move = DribbleMove.Hesi; p.Keeps = true; p.Go = p.Vel * 0.35f; }
-            else { p.Move = p.Keeps ? DribbleMove.InOut : sprint ? DribbleMove.BehindBack : DribbleMove.Crossover; p.Go = (r * 4.9f + f * (sprint ? 2.9f : 1.3f)) * q; }
+            else { p.Move = p.Keeps ? DribbleMove.InOut : behind || again && sprint ? DribbleMove.BehindBack : DribbleMove.Crossover; p.Go = (r * 4.9f + f * (sprint ? 2.9f : 1.3f)) * q; }
+            // At a run the move bends the run instead of stopping it.
+            float run = Vector3.Dot(p.Vel, f);
+            p.Glide = sprint && run > 3.5f && (p.Move == DribbleMove.Crossover || p.Move == DribbleMove.BehindBack || p.Move == DribbleMove.InOut) ? run * M.Lerp(0.72f, 0.88f, p.Build.R.Handles / 99f) * M.Lerp(0.75f, 1, fresh) : 0;
+            if (p.Glide > 0) p.Go = r * 3.6f * q + f * p.Glide;
             if (!p.Keeps) p.Hand = p.MoveSide;
             p.Spin = 0;
             Clip c = p.Moves.Of(p.Move);
             p.Dur = c.Time * M.Lerp(1.3f, 1, fresh);
             p.Went = false;
             // Sells the drive the other way first.
-            if (c.Burst > 0) p.Vel = p.Vel * 0.55f - r * 1.1f * q; else Burst(p);
-            p.Chain = Time - p.MovedAt < 1.3f ? Math.Min(p.Chain + 1, 3) : 0;
+            if (c.Burst <= 0) Burst(p); else if (p.Glide <= 0) p.Vel = p.Vel * 0.55f - r * 1.1f * q;
+            p.Chain = again ? Math.Min(p.Chain + 1, 3) : 0;
             p.MovedAt = Time;
             p.Stamina = MathF.Max(0, p.Stamina - MoveCost(p));
         }
@@ -301,7 +321,7 @@ namespace DH.Sim
             if (m == DribbleMove.Spin) Dribble(p, -0.7f, away * 0.7f, false);
             else if (m == DribbleMove.StepBack) Dribble(p, -1, 0, false);
             else if (m == DribbleMove.Hesi) Dribble(p, 1, 0, false);
-            else Dribble(p, 0, m == DribbleMove.InOut ? p.Hand : away, m == DribbleMove.BehindBack);
+            else Dribble(p, 0, m == DribbleMove.InOut ? p.Hand : away, m == DribbleMove.BehindBack, m == DribbleMove.BehindBack);
         }
 
         internal static bool Fancy(DunkStyle s) => s >= DunkStyle.Windmill && s != DunkStyle.OneHand;
@@ -310,7 +330,7 @@ namespace DH.Sim
         void Burst(Player p)
         {
             p.Went = true;
-            p.Vel = p.Go;
+            if (p.Glide <= 0) p.Vel = p.Go;
             Ankles(p);
         }
 
@@ -616,7 +636,14 @@ namespace DH.Sim
                 case Act.Dribble:
                     // Back to the defender, pivoting away from the side they are going to.
                     if (p.Move == DribbleMove.Spin) p.Spin = -p.MoveSide * 2 * MathF.PI * M.Smooth(p.T / p.Dur);
-                    Slow(p, 4);
+                    if (p.Glide > 0)
+                    {
+                        // Leans the other way first, then pushes off. Legs take a moment for both.
+                        Vector3 f = p.Forward, goal = p.Went ? p.Go : f * p.Glide - p.RightDir * p.MoveSide * 0.9f, to = goal - M.Flat(p.Vel);
+                        float most = 34 * Dt, l = to.Length();
+                        p.Vel += l > most ? to * (most / l) : to;
+                    }
+                    else Slow(p, 4);
                     if (!p.Went && p.T >= p.Dur * p.Moves.Of(p.Move).Burst) Burst(p);
                     if (p.T > p.Dur) { p.Spin = 0; p.MoveCooldown = 0.05f; p.Set(Act.Free, 0); }
                     break;
@@ -661,7 +688,10 @@ namespace DH.Sim
             // The padded pole behind the board.
             Vector3 pole = p.Pos - new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
             float far = M.Flat(pole).Length();
-            if (far < (room - 0.08f)) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * ((room - 0.08f) - far); float into = Vector3.Dot(p.Vel, n); if (into < 0) p.Vel -= n * into; }
+            if (far < (room - 0.08f)) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * ((room - 0.08f) - far); float into = Vector3.Dot(p.Vel, n); if (into < 0) p.Vel -= n * into;
+                // Pushing straight at it slides them round the court side, or they would stay wedged between it and the fence.
+                var push = new Vector3(p.In.Move.X, 0, p.In.Move.Y); float front = p.Pos.Z > Court.Length / 2 ? -1 : 1;
+                if (p.Act == Act.Free && Vector3.Dot(push, n) < -0.3f && n.Z * front < 0.8f) p.Pos += new Vector3(-n.Z, 0, n.X) * (n.X * front >= 0 ? 1 : -1) * 2.5f * Dt; }
             p.Stride = (p.Stride + p.Speed * Dt / Body.Cycle(p) + (p.Act == Act.Dunk && p.T < p.Lift ? p.Step * Dt : 0) + 1) % 1f;
             // Breath comes back slower with the ball, and not at all right after a dribble move.
             float rest = Time - p.MovedAt < 0.9f ? 0 : (mine ? 0.045f : 0.075f) * M.Lerp(0.7f, 1.2f, p.Build.R.Stamina / 99f);
@@ -861,6 +891,8 @@ namespace DH.Sim
             float a = M.Clamp01((s - 0.38f) / 0.95f);
             p.Pos = along + new Vector3(0, 4 * p.JumpH * a * (1 - a), 0);
             p.Vel = M.Flat(p.Pos - was) / Dt;
+            // Shoved by another body, that is not how fast they are going.
+            if (p.Vel.Length() > 7) p.Vel *= 7 / p.Vel.Length();
             p.Facing = M.TurnTo(p.Facing, M.Yaw(-p.Pos), 12 * Dt);
             if (!p.Released && (Ball.State != BallState.Held || Ball.Holder != p.Id)) p.Released = true;   // stripped on the way up
             if (!p.Released && s >= 0.84f)
