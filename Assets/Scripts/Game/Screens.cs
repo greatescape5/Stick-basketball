@@ -200,7 +200,7 @@ namespace DH.Game
                 { "Dribble moves", K(Do.StickLeft) + ", " + K(Do.StickDown) + ", " + K(Do.StickRight), "RS" },
                 { "Layup near the rim", K(Do.StickUp), "RS up" },
                 { "Dunk near the rim", K(Do.Sprint) + " + " + K(Do.StickUp), P(Do.Sprint) + " + RS up" },
-                { "Big dunks: down, side or both", K(Do.Sprint) + " + " + K(Do.StickLeft) + K(Do.StickDown) + K(Do.StickRight), P(Do.Sprint) + " + RS" },
+                { "Big dunks: down, side or both", K(Do.Sprint) + " + " + K(Do.StickLeft) + "/" + K(Do.StickDown) + "/" + K(Do.StickRight), P(Do.Sprint) + " + RS" },
                 { "Euro step on a drive", "Double " + K(Do.Shoot), "Double " + P(Do.Shoot) },
                 { "Pass, bounce, lob", K(Do.Pass) + ", " + K(Do.Bounce) + ", " + K(Do.Lob), P(Do.Pass) + ", " + P(Do.Bounce) + ", " + P(Do.Lob) },
                 { "Alley-oop", "Double " + K(Do.Lob), "Double " + P(Do.Lob) },

@@ -927,6 +927,35 @@ namespace DH.Sim
             }
         }
 
+        /// <summary>Hands and feet stay on this side of the fence, and off the pole behind the basket.</summary>
+        void Fend(Player p)
+        {
+            bool far = p.Pos.Z > Court.Length / 2;
+            float back = far ? Court.Length + 3 : Court.FenceBackZ, H = p.Build.Height;
+            Vector3 pole = new Vector3(0, 0, far ? Court.Length + 1.95f : -1.95f), own = M.Norm(M.Flat(p.Pos) - pole, Vector3.UnitZ);
+            bool fence = MathF.Abs(p.Pos.X) > Court.FenceX - 1.5f || MathF.Abs(p.Pos.Z - back) < 1.5f, post = M.FlatDist(p.Pos, pole) < 1.6f;
+            if (!fence && !post) return;
+            Vector3 Keep(Vector3 at)
+            {
+                if (post && at.Y < 2.1f)
+                {
+                    // Straight back toward the side the body is on.
+                    Vector3 d = M.Flat(at) - pole;
+                    float along = Vector3.Dot(d, own), wide = (d - own * along).Length(), r = 0.25f;
+                    if (wide < r) at += own * MathF.Max(0, MathF.Sqrt(r * r - wide * wide) - along);
+                }
+                at.X = M.Clamp(at.X, 0.08f - Court.FenceX, Court.FenceX - 0.08f);
+                at.Z = far ? MathF.Min(at.Z, back - 0.08f) : MathF.Max(at.Z, back + 0.08f);
+                return at;
+            }
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 sh = target[J.ShL + s], hand = target[J.HaL + s], to = Keep(hand), hip = target[J.HipL + s], foot = target[J.FtL + s], on = Keep(foot);
+                if (to != hand) { Vector3 bend = target[J.ElL + s] - (sh + hand) * 0.5f; target[J.ElL + s] = Body.Bend(sh, ref to, p.Arm * 0.48f, p.Arm * 0.52f, bend); target[J.HaL + s] = to; }
+                if (on != foot) { Vector3 bend = target[J.KnL + s] - (hip + foot) * 0.5f; target[J.KnL + s] = Body.Bend(hip, ref on, H * 0.25f, H * 0.25f, bend + p.Forward * 0.02f); target[J.FtL + s] = on; }
+            }
+        }
+
         /// <summary>Legs stay on their own side of somebody lying on the floor.</summary>
         void Skirt(Player p, float H)
         {
@@ -995,6 +1024,7 @@ namespace DH.Sim
             Steady(p);
             Ease(p, dt);
             Dodge(p, ball);
+            Fend(p);
             if (!started)
             {
                 started = true;

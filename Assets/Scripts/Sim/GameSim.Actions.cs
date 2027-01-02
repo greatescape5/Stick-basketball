@@ -464,6 +464,8 @@ namespace DH.Sim
 
         void BeginDunk(Player p, DunkStyle s, float dur)
         {
+            // Whole frames, so the last step up to the rim is as long as the others.
+            dur = MathF.Round(dur / Dt) * Dt;
             p.Set(Act.Dunk, dur);
             p.Released = false;
             p.Dunk = s;
@@ -577,13 +579,16 @@ namespace DH.Sim
             p.Push += ((Scripted(p) || p.Airborne || !p.OnFeet ? Vector3.Zero : M.Flat(p.Vel - was) / Dt) - p.Push) * 0.2f;
             p.Dig += ((p.Plant > 0 ? 1 : 0) - p.Dig) * (p.Plant > 0 ? 0.45f : 0.16f);
             if (p.Act != Act.Layup && p.Act != Act.Dunk && p.Act != Act.Hang) p.Pos += M.Flat(p.Vel) * Dt;
-            p.Pos.X = M.Clamp(p.Pos.X, -Court.FenceX + 0.35f, Court.FenceX - 0.35f);
-            p.Pos.Z = Config.Full ? M.Clamp(p.Pos.Z, -2.4f, Court.Length + 2.4f) : M.Clamp(p.Pos.Z, Court.FenceBackZ + 0.4f, Court.FenceFrontZ - 0.35f);
-            if (!Config.Full && p.Pos.Z <= Court.FenceBackZ + 0.4f && p.Vel.Z < 0) p.Vel.Z = 0;
+            // Somebody falling takes up more space, so the fence and the pole nudge them back as they go down.
+            float room = FenceRoom + (p.Act == Act.Down ? 0.45f * M.Smooth(p.T / 0.5f) : p.Act == Act.GetUp ? 0.45f : 0);
+            p.Pos.X = M.Clamp(p.Pos.X, -Court.FenceX + room, Court.FenceX - room);
+            if (MathF.Abs(p.Pos.X) >= Court.FenceX - room && p.Vel.X * p.Pos.X > 0) p.Vel.X = 0;
+            p.Pos.Z = Config.Full ? M.Clamp(p.Pos.Z, Court.FenceBackZ + room, Court.Length - Court.FenceBackZ - room) : M.Clamp(p.Pos.Z, Court.FenceBackZ + room, Court.FenceFrontZ - room);
+            if (!Config.Full && p.Pos.Z <= Court.FenceBackZ + room && p.Vel.Z < 0) p.Vel.Z = 0;
             // The padded pole behind the board.
             Vector3 pole = p.Pos - new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
             float far = M.Flat(pole).Length();
-            if (far < 0.45f) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * (0.45f - far); float into = Vector3.Dot(p.Vel, n); if (into < 0) p.Vel -= n * into; }
+            if (far < (room - 0.08f)) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * ((room - 0.08f) - far); float into = Vector3.Dot(p.Vel, n); if (into < 0) p.Vel -= n * into; }
             p.Stride = (p.Stride + p.Speed * Dt / Body.Cycle(p)) % 1f;
             // Breath comes back slower with the ball, and not at all right after a dribble move.
             float rest = Time - p.MovedAt < 0.9f ? 0 : (mine ? 0.045f : 0.075f) * M.Lerp(0.7f, 1.2f, p.Build.R.Stamina / 99f);
@@ -652,7 +657,7 @@ namespace DH.Sim
             {
                 p.Vel *= 1 - 4.5f * Dt / p.Speed;
                 // Curving away along the fence rather than into it.
-                float room = 3.5f * (Config.Full ? p.Pos.Z > Court.Length / 2 ? Court.Length + 2.4f - p.Pos.Z : p.Pos.Z + 2.4f : p.Pos.Z - Court.FenceBackZ - 0.4f), fast = p.Speed, back = p.Pos.Z > Court.Length / 2 ? 1 : -1;
+                float room = 3.5f * (Config.Full ? p.Pos.Z > Court.Length / 2 ? Court.Length + 2.3f - p.Pos.Z : p.Pos.Z + 2.3f : p.Pos.Z - Court.FenceBackZ - FenceRoom), fast = p.Speed, back = p.Pos.Z > Court.Length / 2 ? 1 : -1;
                 if (p.Vel.Z * back > room) p.Vel = new Vector3(MathF.Sqrt(MathF.Max(0, fast * fast - room * room)) * (MathF.Abs(p.Vel.X) > 0.1f ? MathF.Sign(p.Vel.X) : p.Hand), 0, room * back);
             }
             else Drive(p, want * max, max, M.Lerp(0.82f, 1.2f, (r.Speed - (p.Build.Weight - 90) * 0.5f) / 99f));
@@ -836,10 +841,13 @@ namespace DH.Sim
             Vector3 v = M.Flat(p.Vel);
             if (v.Z > -0.8f) return v;
             float to = -1.95f - p.Pos.Z, x = p.Pos.X + v.X / v.Z * to;
-            if (MathF.Abs(x) > 0.75f) return v;
-            x = MathF.Abs(x) > 0.1f ? 0.75f * MathF.Sign(x) : 0.75f * p.Hand;
+            if (MathF.Abs(x) > 0.95f) return v;
+            x = MathF.Abs(x) > 0.1f ? 0.95f * MathF.Sign(x) : 0.95f * p.Hand;
             return M.Norm(new Vector3(x - p.Pos.X, 0, to), v) * v.Length();
         }
+
+        /// <summary>How close to the fence the middle of a body gets, which keeps the shoulders and arms on this side of it.</summary>
+        const float FenceRoom = 0.7f;
 
         static Vector3 Through(Player p) => M.Norm(p.To - p.From, -Approach(p));
 
@@ -877,7 +885,7 @@ namespace DH.Sim
 
         void StepDunk(Player p)
         {
-            float s = M.Clamp01(p.T / p.Dur);
+            float s = p.T > p.Dur - Dt * 0.5f ? 1 : p.T / p.Dur;
             Vector3 was = p.Pos;
             float a = M.Clamp01((s - 0.34f) / 0.66f);
             // Arrives over the rim still moving.

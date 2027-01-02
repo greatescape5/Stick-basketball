@@ -889,10 +889,10 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
 
     // The run carries them through the rim, and a hand in the way can stop it.
     {
-        var past = new List<float>(); var land = new List<float>(); var outs = new List<float>(); var slow = new List<float>(); float rear = 9, held = 0, board = 9, hop = 0; int dunks = 0, met = 0, posters = 0; var styles = new SortedDictionary<string, int>();
+        var past = new List<float>(); var land = new List<float>(); var outs = new List<float>(); var slow = new List<float>(); int hitch = 0; float fence = -9, pole = 9; float rear = 9, held = 0, board = 9, hop = 0; int dunks = 0, met = 0, posters = 0; var styles = new SortedDictionary<string, int>();
         for (int q = 0; q < 16; q++)
         {
-            var g = new GameSim(Cfg(q)); var from = new Vector3[4]; var did = new Act[4]; var late = new float[4]; var stop = new float[4]; var far = new float[4]; var quick = new float[4]; var was = new Vector3[4]; var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
+            var g = new GameSim(Cfg(q)); var from = new Vector3[4]; var did = new Act[4]; var late = new float[4]; var stop = new float[4]; var far = new float[4]; var pace = new float[4]; var quick = new float[4]; var was = new Vector3[4]; var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
             while (g.Phase != Phase.Over && g.Time < 400)
             {
                 g.Tick();
@@ -906,13 +906,15 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                     if (did[i] is Act.Dunk or Act.Hang or Act.Jump && p.Act is Act.Dunk or Act.Hang or Act.Jump && late[i] > 0) hop = MathF.Max(hop, M.FlatDist(p.Pos, was[i]));
                     if (late[i] > 0 && p.Act == Act.Free && p.Pos.Y <= 0) { var way = M.Norm(-from[i], default); past.Add(Vector3.Dot(M.Flat(p.Pos), way)); land.Add(M.Flat(p.Vel).Length()); far[i] = 0; stop[i] = g.Time + 0.7f; late[i] = 0; }
                     if (p.Act is Act.Hang) foreach (int j in new[] { J.Head, J.Chest }) if (MathF.Abs(dolls[i].Pos[j].X) < Court.BoardHalfW && dolls[i].Pos[j].Y + 0.1f > Court.BoardBottom) board = MathF.Min(board, MathF.Abs(dolls[i].Pos[j].Z - Court.BoardZ));
-                    if (stop[i] > 0 && g.Time > stop[i]) { stop[i] = 0; (quick[i] > 4 ? outs : slow).Add(far[i]); } if (stop[i] > 0) far[i] = MathF.Max(far[i], p.Pos.Length()); rear = MathF.Min(rear, p.Pos.Z); did[i] = p.Act; was[i] = p.Pos;
+                    if (stop[i] > 0 && g.Time > stop[i]) { stop[i] = 0; (quick[i] > 4 ? outs : slow).Add(far[i]); } if (stop[i] > 0) far[i] = MathF.Max(far[i], p.Pos.Length()); float v1 = M.FlatDist(p.Pos, was[i]) / GameSim.Dt; if (did[i] == Act.Dunk && p.Act == Act.Hang && v1 < pace[i] * 0.6f) hitch++; pace[i] = v1;
+                    foreach (int j in new[] { J.HaL, J.HaR, J.ShL, J.ShR, J.Head, J.FtL, J.FtR }) { var at = dolls[i].Pos[j]; if (g.Phase == Phase.Live || g.Phase == Phase.Dead) fence = MathF.Max(fence, MathF.Max(Court.FenceBackZ - at.Z, MathF.Abs(at.X) - Court.FenceX)); if (at.Y < 2.1f && p.OnFeet) pole = MathF.Min(pole, M.FlatDist(at, new Vector3(0, 0, -1.95f))); }
+                    rear = MathF.Min(rear, p.Pos.Z); did[i] = p.Act; was[i] = p.Pos;
                     foreach (var e in g.Events) if (i == 0 && e.Type == Ev.Poster) posters++;
                 }
             }
         }
-        past.Sort(); outs.Sort(); slow.Sort(); land.Sort(); Console.WriteLine($"      {dunks} dunks, {string.Join(", ", styles.Select(s => $"{s.Key} {s.Value}"))}, stopped {met}, posters {posters}, behind {rear:0.0}, board {board:0.00}, hop {hop:0.00}");
-        Check("the run carries a dunker on past the rim", past.Count > 60 && past[past.Count / 2] > 0.4f && outs[outs.Count / 2] > 1.5f && outs[outs.Count / 2] > slow[slow.Count / 2] + 0.4f && land[land.Count / 2] > 1 && held < 1.3f && hop < 0.2f, $"half land over {past[past.Count / 2]:0.0} m beyond the middle and run on to {outs[outs.Count / 2]:0.0} m ({slow[slow.Count / 2]:0.0} m from a slow start), landing at {land[land.Count / 2]:0.0} m/s, hanging {held:0.0} s at most");
+        past.Sort(); outs.Sort(); slow.Sort(); land.Sort(); Console.WriteLine($"      {dunks} dunks, {string.Join(", ", styles.Select(s => $"{s.Key} {s.Value}"))}, stopped {met}, posters {posters}, behind {rear:0.0}, board {board:0.00}, hop {hop:0.00}, hitches {hitch}, fence {fence:0.00}, pole {pole:0.00}");
+        Check("the run carries a dunker on past the rim", past.Count > 60 && past[past.Count / 2] > 0.4f && outs[outs.Count / 2] > 1.5f && outs[outs.Count / 2] > slow[slow.Count / 2] + 0.4f && land[land.Count / 2] > 1 && held < 1.3f && hop < 0.2f && hitch == 0 && fence < 0.05f && pole > 0.15f, $"half land over {past[past.Count / 2]:0.0} m beyond the middle and run on to {outs[outs.Count / 2]:0.0} m ({slow[slow.Count / 2]:0.0} m from a slow start), landing at {land[land.Count / 2]:0.0} m/s, hanging {held:0.0} s at most");
     }
 
     // Which dunk each stick direction asks for, and a defender going up with them.
