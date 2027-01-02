@@ -9,6 +9,16 @@ Every change to the game, newest first. To change something, give Claude its num
 
 **Adding an entry:** put it at the top with the next number. Never renumber old ones. If a change replaces or undoes an earlier one, say so in both.
 
+## January 2, 2027: momentum and bigger dunks
+
+In [PR 8](https://github.com/greatescape5/stick-basketball/pull/8).
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 92 | **Bigger dunks** | New: 360 windmill, 360 between the legs and cradle. With sprint held, stick down is between the legs, down and to a side is the 360 windmill, and left or right is a cradle or windmill. They need high dunk and vertical ratings, and everyone else gets the best one they have. They float higher, and they miss and get blocked more often. | `StartDunk`, `DunkTime` and `Fancy` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs), `Defaults` in [`Moves.cs`](Assets/Scripts/Sim/Moves.cs) | [`2f17b77`](https://github.com/greatescape5/stick-basketball/commit/2f17b77) |
+| 91 | **Dunks can be met in the air** | A defender who is off the floor with a hand on the ball can stop a dunk on the way up. Timing, height, ratings, weight and the dunker's speed decide it. If the dunk goes through, the defender is pushed back, and harder runs put more people on the floor. | `MetAtRim` and `StepDunk` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | [`2f17b77`](https://github.com/greatescape5/stick-basketball/commit/2f17b77) |
+| 90 | **Dunks carry through** | Dunkers used to stop dead at the rim and drop. Now they swing under it, let go and land past it, and a faster run goes further. Push the stick again after the dunk to hang on. They also go round the pole behind the basket. | `SwingOff` and `Carry` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | [`2f17b77`](https://github.com/greatescape5/stick-basketball/commit/2f17b77) |
+
 ## January 2, 2027: crossovers, dunks and the animation builder
 
 In [PR 8](https://github.com/greatescape5/stick-basketball/pull/8).
