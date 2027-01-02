@@ -388,7 +388,6 @@ namespace DH.Sim
             float bob = -MathF.Cos((p.Stride - plant * 0.5f) * 4 * MathF.PI) * M.Lerp(0.008f, 0.03f, run) * going - 0.035f * run;
             float lean = M.Clamp(Vector3.Dot(vel, fwd) * 0.035f, -0.12f, 0.26f) + crouch * 0.3f;
             if (p.Act == Act.Charge) lean = -0.15f;
-            if (p.Act == Act.Hang) lean = 0.1f;
             float side = M.Clamp(Vector3.Dot(vel, right) * 0.02f, -0.1f, 0.1f);
             // Into the push: forward out of a start, back against a stop, and over toward the inside of a turn.
             lean += M.Clamp(Vector3.Dot(p.Push, fwd) * 0.02f, -0.28f, 0.26f);
@@ -403,6 +402,12 @@ namespace DH.Sim
             {
                 lean = MathF.Tan(clip.Value(Ch.Lean, when) * Deg);
                 side = MathF.Tan(clip.Value(Ch.Tilt, when) * Deg) * from;
+            }
+            if (p.Act == Act.Hang)
+            {
+                // Hands on the rim, hips swinging under it.
+                Vector3 to = M.Flat(p.Hold - p.Pos) / (Court.RimY - p.Pos.Y - H * 0.5f);
+                lean = Vector3.Dot(to, fwd); side = Vector3.Dot(to, right);
             }
             // Stretching up at a shot.
             if (p.HandsUp) lean += 0.1f;
@@ -453,6 +458,9 @@ namespace DH.Sim
                     if (p.Act == Act.Jump && !p.Released) tuck = M.Lerp(-0.015f, 0.05f, top * top) + s * p.StepSide * 0.015f * top;
                     if (p.Act == Act.Gather) at = o[hip] - Vector3.UnitY * (H * 0.485f) + fwd * (s == p.Hand ? 0.03f : -0.03f) + right * s * 0.05f;
                     else at = o[hip] - Vector3.UnitY * (H * (0.47f - tuck)) + fwd * (lead ? 0.28f : -0.13f * top * top) + right * s * 0.03f;
+                    // Legs swing ahead of the hips under the rim, then reach out for the floor.
+                    if (p.Act == Act.Hang) at += M.Flat(p.Pos - p.Hold) * 0.3f;
+                    else if (p.Act == Act.Jump && p.Released) at += M.Flat(p.Vel) * 0.07f * (1 - M.Smooth((p.Pos.Y - 0.1f) / 0.5f));
                 }
                 else
                 {
@@ -617,7 +625,7 @@ namespace DH.Sim
                 }
                 else if (p.Act == Act.Dunk) t = Vector3.Lerp(t, ball.Pos, M.Clamp01(p.T / p.Dur));
                 else if (p.Act == Act.Hang) t = strong || p.Dunk == DunkStyle.TwoHand
-                    ? Court.Rim + M.Norm(M.Flat(p.Pos), Vector3.UnitZ) * Court.RimR + right * s * 0.12f
+                    ? new Vector3(p.Hold.X, Court.RimY, p.Hold.Z) + right * s * 0.12f
                     : o[sh] - up * arm * 0.7f + right * s * 0.25f;
                 else if (p.FollowThrough > 0) t = strong || p.Act != Act.Layup ? o[sh] + up * arm * 0.86f + fwd * (strong ? 0.36f : 0.22f) : t;
                 else if (p.Act == Act.Pass) t = o[sh] + fwd * arm * 0.9f - up * 0.06f;

@@ -180,7 +180,7 @@ namespace DH.Sim
         PlayerInput HangOn(Player p)
         {
             if (p.Act != Act.Hang) return default;
-            Vector2 stick = Human[p.Id].HasValue ? Human[p.Id].Value.Stick : p.T < 0.45f ? Vector2.UnitY : Vector2.Zero;
+            Vector2 stick = Human[p.Id].HasValue ? Human[p.Id].Value.Stick : Vector2.Zero;
             return new PlayerInput { Stick = stick };
         }
 

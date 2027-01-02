@@ -49,7 +49,7 @@ namespace DH.Sim
             Vector3 circle = Middle + M.Dir(round) * Radius;
             Vector3 flat = Vector3.Lerp(from, circle, back);
             At = new Vector3(flat.X, M.Lerp(from.Y, Height + 0.3f * MathF.Sin(round * 1.5f), up), flat.Z);
-            To = Vector3.Lerp(chest, new Vector3(0.3f, 0.6f, 4.9f), up);
+            To = Vector3.Lerp(chest, new Vector3(0.3f, 0.6f, 4.3f), up);
         }
 
         /// <summary>Like M.Smooth, with no jump in how hard it speeds up or slows down.</summary>

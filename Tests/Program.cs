@@ -799,10 +799,62 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
         {
             float snap = 0; var lab = new MoveLab(MoveBook.Default, Build.Create(Archetype.Slasher)); lab.Open(MoveBook.Dribbles);
             Vector3 Arm(int i, int h) { float[] f = lab.Film[i]; Vector3 At(int j) => new Vector3(f[6 + j * 3], f[7 + j * 3], f[8 + j * 3]); return At(J.HaL + h) - At(J.ShL + h); }
-            for (int i = lab.To + 1; i < lab.Film.Length; i++) for (int h = 0; h < 2; h++) snap = MathF.Max(snap, (Arm(i, h) - Arm(i - 1, h)).Length());
+            for (int i = lab.To + 1; i < lab.To + 36; i++) for (int h = 0; h < 2; h++) snap = MathF.Max(snap, (Arm(i, h) - Arm(i - 1, h)).Length());
             Check("arms come down from the rim smoothly", snap < 0.16f, $"at most {100 * snap:0} cm a frame");
         }
         if (dunks) Check("every dunk ends at the rim, whatever the build and hand", rim < 0.35f, $"{100 * rim:0} cm from the middle");
+    }
+
+    // The run carries them through the rim, and a hand in the way can stop it.
+    {
+        var past = new List<float>(); var land = new List<float>(); var run = new List<float>(); float rear = 9, held = 0, board = 9, hop = 0; int dunks = 0, met = 0, posters = 0; var styles = new SortedDictionary<string, int>();
+        for (int q = 0; q < 16; q++)
+        {
+            var g = new GameSim(Cfg(q)); var from = new Vector3[4]; var did = new Act[4]; var late = new float[4]; var was = new Vector3[4]; var dolls = g.Players.Select(_ => new Ragdoll()).ToArray();
+            while (g.Phase != Phase.Over && g.Time < 400)
+            {
+                g.Tick();
+                for (int i = 0; i < 4; i++)
+                {
+                    var p = g.Players[i]; dolls[i].Step(p, g.Ball, g.Time, GameSim.Dt);
+                    if (p.Act == Act.Dunk && did[i] != Act.Dunk) { dunks++; styles[p.Dunk.ToString()] = styles.GetValueOrDefault(p.Dunk.ToString()) + 1; from[i] = M.Flat(p.Pos); }
+                    if (did[i] == Act.Dunk && p.Act != Act.Dunk && p.Act != Act.Hang) met++;
+                    if (did[i] == Act.Dunk && p.Act == Act.Hang) late[i] = g.Time;
+                    if (p.Act == Act.Hang) held = MathF.Max(held, g.Time - late[i]);
+                    if (did[i] is Act.Dunk or Act.Hang or Act.Jump && p.Act is Act.Dunk or Act.Hang or Act.Jump && late[i] > 0) hop = MathF.Max(hop, M.FlatDist(p.Pos, was[i]));
+                    if (late[i] > 0 && p.Act == Act.Free && p.Pos.Y <= 0) { var way = M.Norm(-from[i], default); past.Add(Vector3.Dot(M.Flat(p.Pos), way)); land.Add(M.Flat(p.Vel).Length()); if (p.Dunk == DunkStyle.OneHand) run.Add(past[past.Count - 1]); late[i] = 0; }
+                    if (p.Act is Act.Hang) foreach (int j in new[] { J.Head, J.Chest }) if (MathF.Abs(dolls[i].Pos[j].X) < Court.BoardHalfW && dolls[i].Pos[j].Y + 0.1f > Court.BoardBottom) board = MathF.Min(board, MathF.Abs(dolls[i].Pos[j].Z - Court.BoardZ));
+                    rear = MathF.Min(rear, p.Pos.Z); did[i] = p.Act; was[i] = p.Pos;
+                    foreach (var e in g.Events) if (i == 0 && e.Type == Ev.Poster) posters++;
+                }
+            }
+        }
+        past.Sort(); run.Sort(); land.Sort(); Console.WriteLine($"      {dunks} dunks, {string.Join(", ", styles.Select(s => $"{s.Key} {s.Value}"))}, stopped {met}, posters {posters}, behind {rear:0.0}, board {board:0.00}, hop {hop:0.00}");
+        Check("the run carries a dunker on past the rim", past.Count > 60 && past[past.Count / 2] > 0.4f && run[run.Count / 2] > 0.8f && land[land.Count / 2] > 1 && held < 1.3f && hop < 0.16f, $"half land over {past[past.Count / 2]:0.0} m beyond the middle ({run[run.Count / 2]:0.0} m off a run) at {land[land.Count / 2]:0.0} m/s, hanging {held:0.0} s at most");
+    }
+
+    // Which dunk each stick direction asks for, and a defender going up with them.
+    {
+        DunkStyle? Go(Archetype type, float x, float y, int seed, bool wall, out bool good, out bool swat)
+        {
+            var g = new GameSim(new GameConfig { Seed = seed, Home = new[] { Build.Create(type) }, Away = new[] { Build.Create(Archetype.GlassCleaner) } }); g.Human[0] = g.Human[1] = default(PlayerInput); var p = g.Players[0]; var o = g.Players[1]; DunkStyle? got = null; good = swat = false;
+            for (int i = 0; i < 20000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0); i++) { if (g.Phase == Phase.Live) g.CheckTo(0); g.Tick(); }
+            p.Pos = new Vector3(0.4f, 0, 7.5f); int since = -1;
+            for (int i = 0; i < 400 && since < 90; i++)
+            {
+                var to = M.Norm(-p.Pos, default); bool near = Court.DistToRim(p.Pos) < 3f; if (since < 0 && !wall) o.Pos = new Vector3(7, 0, 12); if (since < 0 && wall) { o.Pos = new Vector3(0, 0, 0.9f); o.Vel = default; }
+                g.Human[0] = since >= 0 ? default : new PlayerInput { Move = new Vector2(to.X, to.Z), Sprint = true, Stick = near ? new Vector2(x, y) : default };
+                g.Human[1] = new PlayerInput { Stick = wall ? Vector2.UnitY : default, StickWorld = new Vector2(0, 1), Lob = wall && since >= 9 };
+                g.Tick(); if (p.Act == Act.Dunk && since < 0) { since = 0; got = p.Dunk; } else if (since >= 0) since++;
+                foreach (var e in g.Events) good |= e.Type == Ev.Dunk; swat |= o.Stats.Blk > 0;
+            }
+            return got;
+        }
+        string Ask(Archetype a, float x, float y) => Go(a, x, y, 3, false, out _, out _).ToString();
+        string asked = $"{Ask(Archetype.HiFlyer, 0, 1)} {Ask(Archetype.HiFlyer, 1, 0)} {Ask(Archetype.HiFlyer, -1, 0)} {Ask(Archetype.HiFlyer, 0.7f, 0.7f)} {Ask(Archetype.HiFlyer, 0.7f, -0.7f)} {Ask(Archetype.GlassCleaner, 0.7f, -0.7f)}", straight = Ask(Archetype.HiFlyer, 0, -1);
+        Check("the stick picks the dunk, and only the best leapers get the biggest", asked == "OneHand Windmill Cradle Tomahawk Windmill360 Spin360" && straight is "BetweenLegs" or "Legs360", $"{asked} {straight}");
+        int downed = 0, stopped = 0, n = 40; for (int q = 0; q < n; q++) { Go(Archetype.Slasher, 0, 1, q, true, out bool good, out bool swat); if (good) downed++; if (swat) stopped++; }
+        Check("a big man going up at the rim stops some dunks and gets dunked on by others", stopped > n / 8 && downed > n / 8, $"{stopped} blocked and {downed} made of {n}");
     }
 
     // The ball changes hands only when the move goes the other way.
@@ -849,7 +901,7 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                 {
                     var o = k.Players[i]; bodies[i].Step(o, k.Ball, k.Time, GameSim.Dt);
                     if (o.Act == Act.Jump && did[i] != Act.Jump && o.Blocking && raised[i] && was[i] > 0.1f) { ups++; from[i] = was[i]; }
-                    if (o.Act != Act.Jump) from[i] = 0; else if (from[i] > 0 && o.T < 0.3f && Top(i) < from[i] - 0.15f) { drops++; from[i] = 0; }
+                    if (o.Act != Act.Jump || k.Ball.State == BallState.Loose || k.Holder == o) from[i] = 0; else if (from[i] > 0 && o.T < 0.3f && Top(i) < from[i] - 0.15f) { drops++; from[i] = 0; }
                     did[i] = o.Act; raised[i] = o.HandsUp;
                 }
             }

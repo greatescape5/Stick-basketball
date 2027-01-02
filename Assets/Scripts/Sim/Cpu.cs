@@ -418,7 +418,10 @@ namespace DH.Sim
             for (int k = 0; g.MateAt(p, k) is Player m; k++) if (m.OnFeet && LaneClear(p, m) && (mate == null || Open(m) > Open(mate))) mate = m;
             if (d < g.DunkRange(p) * 0.92f && g.CanDunk(p) && (help < 0.55f || p.Build.R.Dunk > 78 && g.Rng.Chance(0.4f)))
             {
-                Stick(p, ref i, 0, g.OpenLane(p) ? -1 : 1, -p.Forward);
+                // Alone at the rim, the good ones put on a show.
+                bool open = g.OpenLane(p);
+                float pick = open ? g.Rng.Next() : 1;
+                Stick(p, ref i, pick < 0.3f ? 0.7f : pick < 0.45f ? 1 : pick < 0.6f ? -1 : 0, pick < 0.3f ? -0.7f : pick < 0.6f ? 0 : open ? -1 : 1, -p.Forward);
                 b.DriveUntil = 0;
             }
             else if (d < 2.7f)

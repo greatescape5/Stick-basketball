@@ -101,7 +101,7 @@ namespace DH.Sim
             PlayerInput o = default;
             b.Since += GameSim.Dt;
             if (p.Act == Act.Gather) { o.Shoot = !p.Released && p.Meter + 1.5f * GameSim.Dt / p.MeterDur < b.ReleaseAt; return o; }
-            if (p.Act == Act.Hang) { o.Stick = p.T < 0.5f ? Vector2.UnitY : Vector2.Zero; return o; }
+            if (p.Act == Act.Hang) return o;
             if (!p.CanAct) return o;
             if (g.Holder != p)
             {
@@ -144,7 +144,7 @@ namespace DH.Sim
             while (likes[s] <= 0) s = (s + 4) % 5;
             b.Shot = (Shot)s;
             // Close enough to go straight back up with a rebound, or not.
-            if (b.Shot == Shot.PutBack && Court.DistToRim(p.Pos) > 3.5f) b.Shot = Shot.Dunk;
+            if (b.Shot == Shot.PutBack && (Court.DistToRim(p.Pos) > 3.5f || p.Pos.Z < 0.2f)) b.Shot = Shot.Dunk;
             if (b.Shot == Shot.Dunk && !CanDunk(i)) b.Shot = Shot.Layup;
             b.Ready = true;
             b.Driving = false;
@@ -217,7 +217,7 @@ namespace DH.Sim
             o.Sprint = dunk;
             // Stick down is a show-off dunk when the player has one.
             bool show = dunk && b.Shot == Shot.Dunk && p.Build.Archetype != Archetype.GlassCleaner && rng.Chance(p.Build.Archetype == Archetype.HiFlyer ? 0.85f : 0.45f);
-            o.Stick = new Vector2(0, show ? -1 : 1);
+            o.Stick = !show ? Vector2.UnitY : rng.Chance(0.4f) ? new Vector2(0, -1) : rng.Chance(0.5f) ? new Vector2(0.7f, -0.7f) : new Vector2(rng.Chance(0.5f) ? 1 : -1, 0);
             Taken[i, (int)(dunk ? b.Shot : Shot.Layup)]++;
             b.Driving = false;
         }

@@ -5,7 +5,7 @@ namespace DH.Sim
 {
     public enum Act { Free, Gather, PumpFake, Layup, Dunk, Hang, Dribble, Pass, Steal, Jump, Charge, Stagger, Down, GetUp, Cheer }
     public enum DribbleMove { Crossover, BehindBack, Spin, StepBack, Hesi, InOut }
-    public enum DunkStyle { TwoHand, Tomahawk, Reverse, Windmill, Spin360, BetweenLegs, OneHand }
+    public enum DunkStyle { TwoHand, Tomahawk, Reverse, Windmill, Spin360, BetweenLegs, OneHand, Windmill360, Legs360, Cradle }
 
     /// <summary>One tick of controller state. The same struct is meant to be what clients send to the server later.</summary>
     public struct PlayerInput
@@ -64,6 +64,12 @@ namespace DH.Sim
         public float FollowThrough;
         public Vector3 From, To, Into;       // where a drive to the rim starts and ends, and how fast it was going as it began
         public float JumpH, Spin;
+        /// <summary>How high a dunk floats above the rim before it comes down on it, and the speed it is carrying through.</summary>
+        internal float Loft, Carry;
+        internal int Met;                    // who has already had a hand on this dunk
+        internal bool Grip;                  // asked to hang on the rim once the dunk was down
+        /// <summary>Where the hands hold the rim.</summary>
+        internal Vector3 Hold;
         /// <summary>Where the ball was as a layup or dunk began: forward, up and right of the player. The hands sweep it up from there.</summary>
         internal Vector3 PickUp;
 
