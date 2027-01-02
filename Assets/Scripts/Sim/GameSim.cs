@@ -30,6 +30,8 @@ namespace DH.Sim
         /// <summary>There is no bench, so nobody is sent off: every foul past this adds a free throw.</summary>
         public int FoulLimit = 6;
         public Difficulty Difficulty = Difficulty.Pro;
+        /// <summary>The key poses of every dribble move and dunk. Online, both sides need the same ones.</summary>
+        public MoveBook Moves = MoveBook.Default;
         public Build[] Home = { Build.Create(Archetype.Slasher), Build.Create(Archetype.StretchBig) };
         public Build[] Away = { Build.Create(Archetype.Playmaker), Build.Create(Archetype.GlassCleaner) };
     }
@@ -80,7 +82,7 @@ namespace DH.Sim
             Players = new Player[all];
             Human = new PlayerInput?[all];
             for (int i = 0; i < all; i++)
-                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
+                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Moves = config.Moves ?? MoveBook.Default, Build = i < n ? config.Home[i] : config.Away[i - n] };
             cpu = new Cpu(this);
             for (int t = 0; t < 2; t++) chem[t] = Chem.Of(Array.ConvertAll(t == 0 ? config.Home : config.Away, b => b.Archetype));
             if (config.Full) Ball.MaxZ = Court.Length - Court.FenceBackZ;
@@ -574,12 +576,15 @@ namespace DH.Sim
             foreach (Player o in Players)
             {
                 if (o.Team == s.Team || o.Act != Act.Jump || (Ball.Rolled & (1 << o.Id)) != 0) continue;
-                Vector3 hand = o.Pos + o.Forward * 0.35f;
-                if (M.FlatDist(hand, Ball.Pos) > 0.6f || Ball.Pos.Y > o.Reach + 0.12f) continue;
+                // The ball has to come to the hand that is up, wherever the arm has got to by now.
+                float near = 9;
+                for (int k = -1; k <= 1; k += 2)
+                    if (Body.Uses(o, k)) near = MathF.Min(near, M.SegDist3(Body.Contest(o, k), Ball.Pos - Ball.Vel * Dt, Ball.Pos));
+                if (o.ArmsUp < 0.6f || near > 0.36f) continue;
                 Ball.Rolled |= 1 << o.Id;
-                if (!Rng.Chance(0.08f + o.Build.R.Block / 99f * 0.34f)) continue;
-                Blocked(o, s);
-                return;
+                if (Rng.Chance(0.06f + o.Build.R.Block / 99f * 0.34f)) { Blocked(o, s); return; }
+                // Fingertips: it gets by, but not the way it was sent.
+                if (near < 0.2f) Ball.Vel = Ball.Vel * Rng.Range(0.95f, 0.99f) + M.Right(M.Yaw(Ball.Vel)) * Rng.Range(-0.15f, 0.15f);
             }
         }
 
@@ -595,13 +600,27 @@ namespace DH.Sim
             Emit(Ev.Block, o.Id, 1, chase ? "CHASE-DOWN BLOCK" : "BLOCKED");
         }
 
+        // How far the ball still is from where a dribble move wants it, and what its carrier was doing last tick.
+        Vector3 trail, trailV;
+        int carry = -1, carrier = -1;
+        readonly Vector3[] pose = new Vector3[J.Count];
+
         void CarryBall(Player h)
         {
             Vector3 was = Ball.Pos;
             bool dribbling = Body.IsDribbling(h, Phase == Phase.Live) && h.Grab <= 0;
-            if (dribbling)
+            if (dribbling && h.Act == Act.Dribble)
             {
-                float rate = h.Act == Act.Dribble ? 2.6f : M.Lerp(1.55f, 2.3f, h.Speed / 6f);
+                // The key poses say when it hits the floor.
+                Clip c = h.Moves.Of(h.Move);
+                h.DribblePhase = 0.25f;
+                if (c.Bounces((h.T - Dt) / h.Dur, h.T / h.Dur)) { h.DribblesSinceCatch++; Emit(Ev.Bounce, h.Id, 3); }
+            }
+            else if (dribbling)
+            {
+                // Out of a move, the ball carries on up from wherever the other hand picked it up.
+                if (carry >= 0 && carry % 100 == (int)Act.Dribble && carrier == h.Id) h.DribblePhase = Body.Rising(h, was.Y);
+                float rate = M.Lerp(1.55f, 2.3f, h.Speed / 6f);
                 float p0 = h.DribblePhase;
                 h.DribblePhase += rate * Dt;
                 if (p0 % 1f < 0.5f && h.DribblePhase % 1f >= 0.5f) { h.DribblesSinceCatch++; Emit(Ev.Bounce, h.Id, 3); }
@@ -609,6 +628,30 @@ namespace DH.Sim
             else h.DribblePhase = 0;
             Vector3 target = Body.BallPoint(h, dribbling);
             if (h.Grab > 0) target = Vector3.Lerp(target, h.Pos + h.Forward * h.CatchOff.X + h.RightDir * h.CatchOff.Z + new Vector3(0, h.CatchOff.Y, 0), M.Smooth(h.Grab));
+            // Going into a dribble move and out of it, the ball flows from where it was. The gap dies away like a weight on a spring.
+            bool move = h.Act == Act.Dribble;
+            float yaw = h.Facing + h.Spin;
+            if (carrier != h.Id) trail = trailV = default;
+            else if (dribbling && carry != (int)h.Act + 100 * (int)h.Move && (move || carry % 100 == (int)Act.Dribble))
+            {
+                Vector3 gap = was + M.Flat(h.Vel) * Dt - target;
+                trail = new Vector3(Vector3.Dot(gap, M.Right(yaw)), gap.Y, Vector3.Dot(gap, M.Dir(yaw)));
+                trailV = default;
+            }
+            if (!dribbling) trail = trailV = default;
+            carry = dribbling ? (int)h.Act + 100 * (int)h.Move : -1;
+            carrier = h.Id;
+            if (trail != default)
+            {
+                const float w = 24;
+                float e = MathF.Exp(-w * Dt);
+                Vector3 v = (trailV + trail * w) * Dt;
+                trail = (trail + v) * e;
+                trailV = (trailV - v * w) * e;
+                target += M.Right(yaw) * trail.X + M.Dir(yaw) * trail.Z;
+                target.Y = MathF.Max(Court.BallR, target.Y + trail.Y);
+            }
+            if (h.Act != Act.Gather && h.Act != Act.PumpFake) target = Body.Around(h, Ball, Time, target, pose);
             // Hands pull the ball in, so catches do not teleport it.
             Vector3 d = target - was;
             float max = 14f * Dt + h.Speed * Dt;
@@ -633,7 +676,7 @@ namespace DH.Sim
                 float close = M.Clamp01(1 - (dist - 0.6f) / 1.35f);
                 if (close <= 0) continue;
                 float front = dist < 0.1f ? 1 : M.Lerp(0.45f, 1, Vector3.Dot(d / dist, toRim) * 0.5f + 0.6f);
-                float hands = o.Act == Act.Jump ? 1 : o.HandsUp ? 0.8f : 0.5f;
+                float hands = o.Act == Act.Jump ? 1 : o.HandsUp ? o.Hands == 2 ? 0.88f : 0.78f : 0.45f;
                 float def = Court.DistToRim(p.Pos) < 3 ? o.Build.R.Interior : o.Build.R.Perimeter;
                 float size = M.Clamp(1 + (o.StandReach - p.StandReach) * 0.5f, 0.75f, 1.25f);
                 worst = MathF.Max(worst, close * front * hands * size * M.Lerp(0.75f, 1.1f, def / 99f));
@@ -651,9 +694,22 @@ namespace DH.Sim
         public float GreenWindow(Player p, float contest)
         {
             float far = M.Clamp01((Court.DistToRim(p.Pos) - 7.4f) / 3f);
-            return M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) * (1 - 0.55f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1)
-                * (Has(p.Team, Chemistry.CatchAndShoot) && assistTo == p.Id && assistFrom >= 0 && p.DribblesSinceCatch < 2 ? 1.2f : 1);
+            float window = Phase == Phase.FreeThrow ? M.Lerp(0.03f, 0.092f, ShotRating(p) / 99f) : M.Lerp(0.016f, 0.098f, M.Smooth((ShotRating(p) - 48) / 48f)) * (1 - Rush(p));
+            return MathF.Max(OneTick, window * (1 - 0.6f * contest) * (0.65f + 0.35f * p.Stamina) * (1 - 0.6f * far) * (Court.BeyondArc(p.Pos) ? 0.88f : 1)
+                * (Has(p.Team, Chemistry.CatchAndShoot) && assistTo == p.Id && assistFrom >= 0 && p.DribblesSinceCatch < 2 ? 1.2f : 1));
         }
+
+        /// <summary>A perfect release is always green, for anyone from anywhere. For a poor shooter that is the one tick nearest the mark.</summary>
+        const float OneTick = 0.015f;
+
+        /// <summary>The rating for this spot, with 25 as no shooter at all. What separates shooters is that the bottom half of the scale is a long way down.</summary>
+        float Skill(Player p) => M.Clamp01((ShotRating(p) - 25) / 74f);
+
+        /// <summary>How much of a run is being pulled up out of, from 0 to 1. A fresh dribble move counts too.</summary>
+        float Rushed(Player p) => MathF.Max(M.Clamp01((p.Speed - 1) / 4), Time - p.MovedAt < 0.6f ? 0.45f : 0);
+
+        /// <summary>What shooting off the dribble costs. Real shooters are bothered by it far less.</summary>
+        float Rush(Player p) => (p.Act == Act.Gather ? p.OffDribble : Holder == p ? Rushed(p) : 0) * M.Lerp(0.8f, 0.25f, Skill(p));
 
         /// <summary>
         /// How much a jump shot varies in speed and in direction, as a share of its speed. 0.01 is one part in a hundred, or about half a degree.
@@ -662,11 +718,11 @@ namespace DH.Sim
         public float Wobble(Player p, float contest)
         {
             if (Phase == Phase.FreeThrow) return M.Lerp(0.017f, 0.008f, (ShotRating(p) - 50) / 45f);
-            return M.Lerp(0.0138f, 0.0085f, ShotRating(p) / 99f) * (1 + 0.9f * contest) * (1.2f - 0.2f * p.Stamina);
+            return M.Lerp(0.027f, 0.008f, MathF.Pow(Skill(p), 0.7f)) * (1 + 0.6f * contest) * (1.3f - 0.3f * p.Stamina) * (1 + 0.8f * Rush(p));
         }
 
         /// <summary>Releasing this far outside the green, as a share of the meter, makes the shot that much short or long.</summary>
-        internal const float Mistimed = 0.08f;
+        internal const float Mistimed = 0.1f;
 
         /// <summary>An estimate for the computer of how often the rim will be kind to a shot outside the green window. The shot itself never uses it.</summary>
         public float MakeChance(Player p, float contest, float err)

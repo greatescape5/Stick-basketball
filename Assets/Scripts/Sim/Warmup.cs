@@ -25,10 +25,11 @@ namespace DH.Sim
             new[] { 0.3f, 0.3f, 0.15f, 0.25f, 0, 0.35f }       // Two-Way
         };
 
-        /// <summary>When the camera lifts off from the first player. They dribble on the spot until it is well away, then join in.</summary>
-        public const float Intro = 6.5f;
-        /// <summary>Where they stand for it, and where the camera is.</summary>
-        public static readonly Vector3 Mark = new Vector3(0.6f, 0, 8.6f), Lens = new Vector3(0.2f, 0, 13);
+        /// <summary>How long everyone stands in a row and dribbles for the camera before they start shooting.</summary>
+        public const float Intro = 7.5f;
+        /// <summary>Where the first player stands for it. The rest line up on both sides.</summary>
+        public static readonly Vector3 Mark = new Vector3(0, 0, 5.6f);
+        const float Gap = 1.35f;
 
         sealed class Mind
         {
@@ -41,8 +42,6 @@ namespace DH.Sim
         public readonly GameSim[] Games;
         public readonly int[,] Taken;      // by player and Shot, for the checks
         public float Time { get; private set; }
-        /// <summary>Who the camera is on. They go first when several are waiting for the rim.</summary>
-        public int Star;
 
         readonly Mind[] minds;
         readonly Rng rng;
@@ -61,10 +60,9 @@ namespace DH.Sim
                 GameSim g = Games[i] = new GameSim(new GameConfig { Seed = seed + i * 31, Practice = true, OwnBall = true, Home = new[] { builds[i] }, Away = new Build[0] });
                 minds[i] = new Mind();
                 Player p = At(i);
-                // The rest start spread round the arc, behind the first and out of the way of the camera.
-                float a = (i % 2 == 0 ? 1 : -1) * (0.5f + 0.35f * ((i - 1) / 2));
-                p.Pos = i == 0 ? Mark : new Vector3(MathF.Sin(a), 0, MathF.Cos(a)) * 5.2f;
-                p.Facing = M.Yaw(i == 0 ? Lens - Mark : -p.Pos);
+                int side = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
+                p.Pos = Mark + new Vector3(side * Gap, 0, MathF.Abs(side) * -0.25f);
+                p.Facing = 0;
                 g.Ball.Pos = p.Pos + p.Forward * 0.4f + Vector3.UnitY;
             }
         }
@@ -73,9 +71,6 @@ namespace DH.Sim
 
         /// <summary>On the way in to the basket, or already in the air for it.</summary>
         public bool AtRim(int i) => minds[i].Driving || At(i).Act == Act.Layup || At(i).Act == Act.Dunk || At(i).Act == Act.Hang;
-
-        /// <summary>Nothing worth waiting for: not shooting, and no shot in the air.</summary>
-        public bool Idle(int i) => !AtRim(i) && At(i).Act != Act.Gather && Games[i].Ball.State != BallState.Shot;
 
         public void Tick()
         {
@@ -86,12 +81,15 @@ namespace DH.Sim
                 // Just warming up: nobody tires or catches fire.
                 p.Stamina = MathF.Max(p.Stamina, 0.6f);
                 p.Streak = 0;
-                p.Eyes = i == 0 && Time < Intro + 2.5f ? Lens : (Vector3?)null;
+                p.Eyes = Posing(i) ? p.Pos + Vector3.UnitZ : (Vector3?)null;
                 Games[i].Human[0] = Think(i);
                 Games[i].Tick();
             }
             Apart();
         }
+
+        /// <summary>Still in the row. They leave it one after another, from the ends in.</summary>
+        bool Posing(int i) => Time < Intro + 0.35f * (Games.Length - 1 - i);
 
         // ---------------------------------------------------------------- what each one does
 
@@ -111,7 +109,7 @@ namespace DH.Sim
                 Fetch(i, ref o);
                 return o;
             }
-            if (i == 0 && Time < Intro + 2.5f) return o;
+            if (Posing(i)) return o;
             if (!b.Ready) Plan(i);
             bool finish = b.Shot != Shot.Three && b.Shot != Shot.Mid;
             if (b.Driving) { Finish(i, ref o); return o; }
@@ -192,7 +190,7 @@ namespace DH.Sim
         bool Busy(int i)
         {
             for (int j = 0; j < Games.Length; j++)
-                if (j != i && i != Star && minds[j].Queued && (j == Star || minds[j].Since > minds[i].Since)) return true;
+                if (j != i && minds[j].Queued && minds[j].Since > minds[i].Since) return true;
             for (int j = 0; j < Games.Length; j++)
                 if (j != i && (AtRim(j) || Court.DistToRim(At(j).Pos) < 1.4f && Games[j].Ball.State != BallState.Held)) return true;
             return false;

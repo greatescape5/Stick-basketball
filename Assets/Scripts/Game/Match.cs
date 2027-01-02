@@ -10,7 +10,7 @@ namespace DH.Game
     /// </summary>
     public sealed partial class Match : MonoBehaviour
     {
-        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome, Replay }
+        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome, Replay, Lab }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -56,6 +56,7 @@ namespace DH.Game
             leather.mainTexture = Leather();
             ball = Kit.Make("Ball", Kit.Ball(Court.BallR, Vector3.one), leather, transform).transform;
             LoadSaved();
+            LoadMoves();
             NewGame(false);
             if (PlayerPrefs.GetInt("taught", 0) == 0) Show(Screen_.Welcome);
         }
@@ -85,6 +86,7 @@ namespace DH.Game
         void Load(GameSim game)
         {
             g = game;
+            foreach (Player p in g.Players) p.Moves = moves;
             if (!demo) warm = null;
             reel = new Reel();
             dolls.Clear();
@@ -155,6 +157,7 @@ namespace DH.Game
             if (rumbleUntil > 0 && Time.time > rumbleUntil) { rumbleUntil = 0; Controls.Rumble(0, 0); }
 
             if (screen == Screen_.Replay) PlayReplay(dt);
+            else if (screen == Screen_.Lab) PlayLab(dt);
             else
             {
                 float t = acc / GameSim.Dt;
@@ -198,11 +201,13 @@ namespace DH.Game
 
         void Aim(float dt)
         {
-            if (demo && screen != Screen_.Locker) { Fly(dt); return; }
+            bool building = screen == Screen_.Lab;
+            if (demo && screen != Screen_.Locker && !building) { Fly(dt); return; }
             Vector3 b = ball.position, at, to;
             bool locker = screen == Screen_.Locker;
-            bool replay = screen == Screen_.Replay;
+            bool replay = screen == Screen_.Replay || building;
             if (locker) LockerView(out at, out to);
+            else if (building) LabView(out at, out to);
             else if (replay) ReplayView(out at, out to);
             else if (view == 2 && g.Config.Full)
             {

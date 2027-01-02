@@ -5,8 +5,8 @@ using UnityEngine;
 namespace DH.Game
 {
     /// <summary>
-    /// What plays behind the menus: the players in the Locker shooting around, filmed by a drone. Who does what is in Sim/Warmup.cs and the
-    /// camera moves are in Sim/Drone.cs.
+    /// What plays behind the menus: the players in the Locker shooting around, filmed by a drone in one unbroken shot. Who does what is in Sim/Warmup.cs and the
+    /// camera path is in Sim/Drone.cs.
     /// </summary>
     public sealed partial class Match
     {
@@ -64,12 +64,9 @@ namespace DH.Game
                 ballsNow[i] = Kit.U(own.Ball.Pos);
                 foreach (SimEvent e in own.Events) if (e.Type == Ev.Net) court.Swish(e.Power, false);
             }
-            float age = drone.Age;
             drone.Step(GameSim.Dt);
             eyeWas = eyeNow; aimWas = aimNow;
             eyeNow = drone.At; aimNow = drone.To;
-            // A new shot is a cut, not a dash across the court.
-            if (drone.Age < age) { eyeWas = eyeNow; aimWas = aimNow; }
         }
 
         void DrawWarmup(float t, float dt)
@@ -90,22 +87,26 @@ namespace DH.Game
             look = Vector3.Lerp(Kit.U(aimWas), Kit.U(aimNow), t);
             cam.transform.LookAt(look);
             cam.fieldOfView = 46;
-            // The main menu covers the left of the screen, so the star stands in the middle of what is left.
+            // The main menu covers the left of the screen, so the view is centred on the middle of what is left.
             lean = Mathf.MoveTowards(lean, screen == Screen_.Menu ? 1 : 0, dt * 2);
             float right = Mathf.Tan(23 * Mathf.Deg2Rad) * Mathf.Max(0, cam.aspect - 1080f / 1920) * 0.27f;
             cam.transform.Rotate(0, -Mathf.Atan(right * Mathf.SmoothStep(0, 1, lean)) * Mathf.Rad2Deg, 0, Space.World);
-            court.Clear(cam.transform.position.x, cam.transform.position.z);
+            // From the sides the scoreboard is out of the picture, so nobody sees it go.
+            court.Clear(cam.transform.position.x, cam.transform.position.z, cam.transform.position.z > 1.5f);
         }
 
-        /// <summary>Who the camera is on.</summary>
+        /// <summary>Your main player's name, while the camera is still on them.</summary>
         void DrawStar()
         {
             if (warm == null) return;
-            Build b = warm.At(drone.Star).Build;
-            float fade = Mathf.Clamp01(drone.Age * 2.5f), w = ui.Width;
-            ui.Fill(new Rect(w - 420, 920, 380, 116), new Color(Ui.Panel.r, Ui.Panel.g, Ui.Panel.b, Ui.Panel.a * 0.8f * fade));
-            ui.Text(new Rect(w - 400, 930, 340, 64), b.Name, 54, new Color(1, 1, 1, fade), TextAnchor.MiddleRight);
-            ui.Text(new Rect(w - 400, 984, 340, 40), b.Label, 28, new Color(0.85f, 0.95f, 0.24f, fade), TextAnchor.MiddleRight);
+            float fade = Mathf.Clamp01(Mathf.Min(drone.Age * 2.5f, (Drone.Leave + 1.5f - drone.Age) * 1.5f)), w = ui.Width;
+            if (fade <= 0) return;
+            Build b = warm.At(0).Build;
+            // Under their feet, which Fly puts in the middle of what the menu leaves free.
+            float x = w * (0.5f + 0.5f * 0.27f * Mathf.Max(0, 1 - 1080f / 1920 / cam.aspect) * lean) - 190;
+            ui.Fill(new Rect(x, 940, 380, 112), new Color(Ui.Panel.r, Ui.Panel.g, Ui.Panel.b, Ui.Panel.a * 0.8f * fade));
+            ui.Text(new Rect(x + 20, 946, 340, 64), b.Name, 54, new Color(1, 1, 1, fade), TextAnchor.MiddleCenter);
+            ui.Text(new Rect(x + 20, 1002, 340, 40), b.Label, 28, new Color(0.85f, 0.95f, 0.24f, fade), TextAnchor.MiddleCenter);
         }
     }
 }
