@@ -1028,16 +1028,18 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                 if (M.FlatDist(p.Pos, goal) > 0.4f) wedged++;
             }
         // Running at the front of it, they go round or stop, and never rock from side to side.
-        int rocks = 0;
-        foreach (float x in new[] { -0.5f, -0.3f, -0.1f, 0.05f, 0.2f, 0.4f })
-            foreach (bool sprint in new[] { false, true })
+        int rocks = 0, corner = 0;
+        foreach (float x in new[] { -0.5f, -0.3f, 0, 0.05f, 0.2f, 0.4f })
+            foreach (float deg in new[] { -40f, -10f, 0f, 5f, 25f, 45f })
             {
+                bool sprint = deg > 0; var aim = new Vector2(MathF.Sin(deg * MathF.PI / 180), -MathF.Cos(deg * MathF.PI / 180));
                 var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Lockdown) }, Away = new Build[0] }); var p = g.Players[0]; for (int i = 0; i < 30; i++) g.Tick();
-                p.Pos = new Vector3(x, 0, 0.3f); p.Vel = default; float last = 0; int turns = 0;
-                for (int i = 0; i < 240; i++) { float was = p.Pos.X; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = sprint }; g.Tick(); float go = p.Pos.X - was; if (MathF.Abs(go) > 0.002f) { if (go * last < 0) turns++; last = go; } }
-                if (turns > 1) rocks++;
+                p.Pos = new Vector3(x - aim.X * 1.5f, 0, -1.2f - aim.Y * 1.5f); p.Vel = default; float last = 0; int turns = 0;
+                for (int i = 0; i < 240; i++) { float was = p.Pos.X; g.Human[0] = new PlayerInput { Move = aim, Sprint = sprint }; g.Tick(); float go = p.Pos.X - was; if (MathF.Abs(go) > 0.002f) { if (go * last < 0) turns++; last = go; } }
+                if (turns > 2) rocks++;
+                if (deg != 0 && MathF.Abs(p.Pos.X) < 1) corner++;
             }
-        Check("nobody gets stuck behind the pole or rocks in front of it", wedged == 0 && rocks == 0, $"{wedged} stuck and {rocks} rocking of 12");
+        Check("nobody gets stuck behind the pole or rocks in front of it", wedged == 0 && rocks == 0 && corner == 0, $"{wedged} of 12 stuck, {rocks} rocking and {corner} in the corner of 36");
         // Out of a move at a sprint: feet step instead of skidding, the ball stays off the legs, and a second press still dunks.
         float skid = 0, off = 9; int lost = 0;
         foreach (bool lefty in new[] { false, true })

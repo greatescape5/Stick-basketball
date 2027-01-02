@@ -857,7 +857,7 @@ namespace DH.Sim
         // In a dribble move, how far each foot is held from where the pose wants it, and whether it is on the floor.
         readonly Vector3[] slip = new Vector3[2], step = new Vector3[2];
         readonly bool[] down = new bool[2], swing = new bool[2];
-        readonly float[] high = new float[2];
+        readonly float[] high = new float[2], rest = new float[2];
         int since = 99;   // ticks since the last dribble move
 
         /// <summary>A planted foot stays where it landed while the body goes past it. Left too far behind, it steps through instead of dragging.</summary>
@@ -869,10 +869,10 @@ namespace DH.Sim
                 Vector3 at = target[J.FtL + s];
                 if (!started || p.Act != Act.Dribble || p.Airborne)
                 {
-                    slip[s] *= 0.8f;
+                    slip[s] *= 0.74f;
                     if (slip[s].LengthSquared() < 1e-5f) slip[s] = default;
                     // On the way back into the stride it is off the floor.
-                    else if (p.OnFeet && !p.Airborne) at.Y = MathF.Max(at.Y, p.Pos.Y + 0.07f + MathF.Min(0.12f, slip[s].Length() * 0.5f));
+                    else if (p.OnFeet && !p.Airborne) at.Y = MathF.Max(at.Y, p.Pos.Y + 0.07f + M.Clamp(slip[s].Length() * 0.5f - 0.03f, 0, 0.12f));
                     down[s] = swing[s] = false;
                 }
                 else if (swing[s])
@@ -898,10 +898,14 @@ namespace DH.Sim
                     if (over > 0) { if (now && over > 0.03f) swing[s] = true; else slip[s] += side * over; }
                 }
                 // A foot on the move is picked up, however low the pose has it.
-                float quick = started && since < 24 && p.OnFeet && !p.Airborne ? M.Clamp((M.FlatDist(at + slip[s], step[s]) - 0.03f) * 1.4f, 0, 0.09f) : 0;
-                high[s] += (quick - high[s]) * 0.5f;
+                float quick = started && since < 24 && p.OnFeet && !p.Airborne ? M.Clamp((M.FlatDist(at + slip[s], step[s]) - 0.05f) * 1.4f, 0, 0.09f) : 0;
+                high[s] += (quick - high[s]) * 0.6f;
                 if (high[s] > 0.004f) at.Y = MathF.Max(at.Y, p.Pos.Y + 0.07f + high[s]);
-                if (slip[s] != default || high[s] > 0.004f)
+                // One that has stopped just off the floor after a move settles on it.
+                float soft = started && since > 0 && since < 24 && p.OnFeet && !p.Airborne && at.Y - p.Pos.Y < 0.14f && M.FlatDist(at + slip[s], step[s]) < 0.05f ? 1 : 0;
+                rest[s] += (soft - rest[s]) * 0.4f;
+                if (rest[s] > 0.01f) at.Y = M.Lerp(at.Y, MathF.Min(at.Y, p.Pos.Y + 0.07f), rest[s]);
+                if (slip[s] != default || high[s] > 0.004f || rest[s] > 0.01f)
                 {
                     target[J.FtL + s] = at + slip[s];
                     float H = p.Build.Height;

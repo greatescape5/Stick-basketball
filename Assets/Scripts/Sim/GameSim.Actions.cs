@@ -691,12 +691,14 @@ namespace DH.Sim
             Vector3 pole = p.Pos - new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
             float far = M.Flat(pole).Length();
             if (far < (room - 0.08f)) { Vector3 n = M.Norm(M.Flat(pole), Vector3.UnitZ); p.Pos += n * ((room - 0.08f) - far); float into = Vector3.Dot(p.Vel, n), fast = p.Speed; if (into < 0) p.Vel -= n * into;
-                // Pushing at it slides them round the way they lean. Going across, that is always the court side, or they would stay wedged between it and the fence.
+                // Pushing at it slides them round. In front they go the way they are heading, or to the nearer side when that is straight on.
+                // Beside or behind it they always come out on the court side, or they would stay in the corner between it and the fence.
                 var push = new Vector3(p.In.Move.X, 0, p.In.Move.Y); float front = p.Pos.Z > Court.Length / 2 ? -1 : 1;
-                if (p.Act == Act.Free && Vector3.Dot(push, n) < -0.3f && n.Z * front < 0.8f)
+                if (p.Act == Act.Free && (Vector3.Dot(push, n) < -0.3f || push.X * n.X < 0 && n.Z * front < 0.5f && MathF.Abs(push.X) > 0.6f))
                 {
                     Vector3 round = new Vector3(-n.Z, 0, n.X);
-                    if (MathF.Abs(push.X) > MathF.Abs(push.Z) ? round.Z * front < 0 : Vector3.Dot(round, push) < 0) round = -round;
+                    float across = MathF.Abs(push.X) > 0.04f ? push.X : n.X;
+                    if (n.Z * front > 0 ? round.X * across < 0 : round.Z * front < 0) round = -round;
                     p.Vel = round * M.Clamp(fast * 0.8f, 2.5f, 4.5f);
                 }
             }
