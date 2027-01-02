@@ -137,7 +137,15 @@ namespace DH.Sim
                 normal = M.Norm(Vector3.Lerp(normal, -n, ready), -n);
                 palm = Vector3.Lerp(empty, at, ready);
             }
-            else palm = empty;
+            else
+            {
+                // A hand on the floor lies flat on it, where the pose put it.
+                float down = 1 - M.Smooth((palm.Y - 0.05f) / 0.13f);
+                palm = Vector3.Lerp(empty, palm, down);
+                fingers = M.Norm(Vector3.Lerp(fingers, M.Norm(M.Flat(fingers), face), down), face);
+                normal = M.Norm(Vector3.Lerp(normal, -up, down), -up);
+                palm.Y = MathF.Max(palm.Y, 0.03f);
+            }
             // The follow-through: the shooting wrist has snapped down, and the other hand stays up with the palm in.
             float snap = M.Clamp01(MathF.Abs(grip) - 1);
             if (snap > 0)

@@ -9,6 +9,22 @@ Every change to the game, newest first. To change something, give Claude its num
 
 **Adding an entry:** put it at the top with the next number. Never renumber old ones. If a change replaces or undoes an earlier one, say so in both.
 
+## January 2, 2027: playtest fixes
+
+In PRLINK.
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 76 | **Ratings decide jump shots** | A perfect release still goes in for anyone, but the green window is now one frame for poor shooters and wide for good ones. Pulling up off a run or a dribble move shrinks it, mostly for poor shooters. With good timing, a 55 rated shooter pulling up for three went from 88% to about 30%. A 95 stays near 95%. | `GreenWindow`, `Wobble`, `Rush` and `OneTick` in [`GameSim.cs`](Assets/Scripts/Sim/GameSim.cs) | CODE |
+| 75 | **Defenders play to their build** | They no longer just mirror you. On the ball they contain, press, lunge, sag off or sit on your strong hand, and change every second or two. Lockdowns crowd you, playmakers reach and jump passing lanes, slashers press in bursts, hi-flyers bait the shot then go get it, glass cleaners drop and wall up, stretch bigs take charges. They also back off poor shooters and crowd good ones. | One line per archetype: `Styles` in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs). Choices: `Choose` | CODE |
+| 74 | **One and two hand contests** | Computer players put up one hand on the run and both with their feet set, aimed at the ball. A block now happens where the hand is, and fingertips can nudge a shot off line. | `Contest` and `Toward` in [`Body.cs`](Assets/Scripts/Sim/Body.cs), `TryBlock` in [`GameSim.cs`](Assets/Scripts/Sim/GameSim.cs) | CODE |
+| 73 | **Right stick up puts your hands up on defense** | It stays up through passes and shots until the ball is off the rim. Tilt the stick to a side to put up just that hand and move faster. Triangle is still block and rebound. | `Buttons` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | CODE |
+| 72 | **Dribble moves cost energy** | From about 7% for a hesitation to 15% for a spin, more when strung together, less with good handles and stamina. It was 3.5% for everything. Energy does not come back right after a move, and tired players move slower and break no ankles. | `MoveCost`, `Fresh` and `rest` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | CODE |
+| 71 | **Knockdowns and ankle-breakers redone** | Players fall onto their seat, back, or hands and knees, then get up one foot at a time. Legs no longer cross through each other or the floor, and other players step round someone who is down. | `Fall` in [`Body.cs`](Assets/Scripts/Sim/Body.cs), `Around` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | CODE |
+| 70 | **Dunks and layups flow from the run** | The ball is swept up from the dribble instead of jumping to the hips, and the run keeps its speed into the jump. | `Sweep` and `Carry` in [`Body.cs`](Assets/Scripts/Sim/Body.cs), `Glide` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | CODE |
+| 69 | **Players stay loose when standing** | In games they bend their knees, shift their weight and reset their feet. | `alive` in [`Body.cs`](Assets/Scripts/Sim/Body.cs). How ready they are: `Posture` in [`GameSim.Actions.cs`](Assets/Scripts/Sim/GameSim.Actions.cs) | CODE |
+| 68 | **No more chicken arm** | The free arm hangs by the hip while dribbling, and only comes up when a defender is close. | `easy` and `guard` in [`Body.cs`](Assets/Scripts/Sim/Body.cs) | CODE |
+
 ## January 2, 2027: main menu
 
 In [PR 7](https://github.com/greatescape5/stick-basketball/pull/7).

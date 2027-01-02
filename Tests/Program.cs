@@ -174,6 +174,36 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         Check("hanging hands stay outside the shorts", room > 0.075f, $"wrist {room:0.000} of height out from the hip joint");
         Check("nobody snaps into a jump, or in or out of a stance", snap < 0.06f && ease < 0.05f, $"hips move {100 * snap:0.0} cm a frame at most loading a jump, {100 * ease:0.0} cm for a stance");
     }
+    // Knocked down from every side, at every size: legs stay apart, nothing goes through the floor, and the way back up is as clean.
+    {
+        float legs = 9, under = 9, arms = 9, jump = 0; string where = "";
+        foreach (var arch in new[] { Archetype.Playmaker, Archetype.Slasher, Archetype.GlassCleaner })
+            for (int dir = 0; dir < 12; dir++)
+                foreach (float hit in new[] { 1.2f, 2.2f, 3.8f })
+                {
+                    var g = new GameSim(new GameConfig { Practice = true, Home = new[] { Build.Create(arch) }, Away = new Build[0] });
+                    var p = g.Players[0]; var doll = new Ragdoll(); var r = new Rig(rest, 1.98f, p.Build); float k = r.Scale;
+                    p.Pos = new Vector3(0, 0, 8); p.Facing = 0.7f; g.Ball.Launch(BallState.Loose, new Vector3(7, 0.12f, 12), default); Vector3 was = default;
+                    for (int t = 0; t < 190; t++)
+                    {
+                        g.Ball.Pos = new Vector3(7, 0.12f, 12); g.Human[0] = new PlayerInput { Move = t < 20 && dir % 2 == 0 ? new Vector2(0, 0.9f) : default };
+                        if (t == 20) g.Knock(p, M.Dir(dir * MathF.PI / 6) * hit, 1.3f);
+                        g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt); r.Solve(doll.Pos, p.Facing, g.Ball.Pos);
+                        if (t < 20) { was = r.Pos[B.Hips] - p.Pos; continue; }
+                        jump = MathF.Max(jump, (r.Pos[B.Hips] - p.Pos - was).Length()); was = r.Pos[B.Hips] - p.Pos;
+                        if (p.Act != Act.Down && p.Act != Act.GetUp) break;
+                        float Apart(int a, int b, int c, int d) { Ragdoll.Nearest(r.Pos[a], r.Pos[b], r.Pos[c], r.Pos[d], out float u, out float v); return (Vector3.Lerp(r.Pos[a], r.Pos[b], u) - Vector3.Lerp(r.Pos[c], r.Pos[d], v)).Length() / k; }
+                        float now = MathF.Min(Apart(B.ShinL, B.FootL, B.ShinR, B.FootR), MathF.Min(Apart(B.ShinL, B.FootL, B.ThighR, B.ShinR), Apart(B.ShinR, B.FootR, B.ThighL, B.ShinL)));
+                        if (now < legs) { legs = now; where = $"{arch} dir {dir} hit {hit} {p.Act} {p.T:0.00}"; }
+                        arms = MathF.Min(arms, MathF.Min(Apart(B.ForeL, B.HandL, B.Spine, B.Spine2), Apart(B.ForeR, B.HandR, B.Spine, B.Spine2)));
+                        // How thick each part is round its bone.
+                        foreach (var (b, thick) in new[] { (B.Hips, 0.11f), (B.Spine2, 0.11f), (B.Head, 0.09f), (B.ShinL, 0.055f), (B.ShinR, 0.055f), (B.ForeL, 0.04f), (B.ForeR, 0.04f), (B.HandL, 0.02f), (B.HandR, 0.02f), (B.FootL, 0.05f), (B.FootR, 0.05f) }) under = MathF.Min(under, r.Pos[b].Y - thick * k);
+                    }
+                }
+        Check("a knocked down player's legs never pass through each other", legs > 0.09f, $"closest {legs:0.00} m between the bones, {where}");
+        Check("a knocked down player stays on top of the floor, arms clear of the body", under > -0.015f && arms > 0.12f, $"lowest {100 * under:0.0} cm, arms {arms:0.00} m from the spine");
+        Check("falling and getting up are smooth", jump < 0.1f, $"hips move {100 * jump:0.0} cm a frame at most");
+    }
     bool whole = true;
     float low = 9, toe = 9;
     int held = 0, touch = 0, near = 0, facing = 0; var caught = new List<float>(); var cocked = new List<float>();
@@ -317,7 +347,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
         }
         return ("", seen);
     }
-    var good = Shot(0.985f); var early = Shot(0.6f); var tap = Shot(0.05f);
+    var good = Shot(0.959f); var early = Shot(0.6f); var tap = Shot(0.05f);
     Check("releasing at the mark is green", good.Item1.StartsWith("GREEN"), good.Item1);
     Check("releasing too soon is early", early.Item1.StartsWith("EARLY"), early.Item1);
     Check("a tap is a pump fake", tap.Item2 == Act.PumpFake);
@@ -336,7 +366,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     }
     var pull = new PlayerInput { Stick = -Vector2.UnitY, StickWorld = Vector2.UnitY };
     var a = Mine(); var me = a.Players[0];
-    for (int i = 0; i < 120 && a.Ball.State != BallState.Shot; i++) { a.Human[0] = me.Act != Act.Gather || me.Meter < 0.985f ? pull : default; a.Tick(); }
+    for (int i = 0; i < 120 && a.Ball.State != BallState.Shot; i++) { a.Human[0] = me.Act != Act.Gather || me.Meter < 0.959f ? pull : default; a.Tick(); }
     Check("holding the stick down shoots and letting go releases", a.Ball.State == BallState.Shot && a.ShotFeedback.StartsWith("GREEN"), a.ShotFeedback);
     var b = Mine(); var pb = b.Players[0]; bool back = false;
     for (int i = 0; i < 20; i++) { b.Human[0] = i < 4 ? pull : default; b.Tick(); back |= pb.Act == Act.Dribble && pb.Move == DribbleMove.StepBack; }
@@ -349,6 +379,111 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     bool tapped = s.Current == 1;
     for (int i = 0; i < 25; i++) { s.Apply(d, new PlayerInput { Pass = true }); d.Tick(); }
     Check("tap switches player, hold trades matchups", tapped && d.Players[0].Guards == 1 && d.Players[1].Guards == 0);
+}
+
+// --- what playtesting asked for: ratings that matter, tiring dribbles, hands up, and no stiff arm
+{
+    // Good human timing, about 30 ms either side of perfect.
+    int Made(float rating, bool run)
+    {
+        int made = 0; var r = new Rng(7);
+        for (int k = 0; k < 300; k++)
+        {
+            var b = Build.Create(Archetype.Slasher); b.R.Three = b.R.Mid = rating;
+            var g = new GameSim(new GameConfig { Seed = k + 1, Practice = true, Home = new[] { b }, Away = new Build[0] });
+            var p = g.Players[0]; var dir = M.Dir(r.Range(-0.9f, 0.9f)); float stop = 0.959f + r.Gauss() * 0.05f; bool shot = false;
+            p.Pos = dir * (run ? 9.2f : 7.3f); g.Ball.Pos = p.Pos;
+            for (int i = 0; i < 240 && p.Stats.Fgm == 0; i++)
+            {
+                bool go = run ? Court.DistToRim(p.Pos) < 7.75f : i > 30;
+                g.Human[0] = new PlayerInput { Move = !go && run ? new Vector2(-dir.X, -dir.Z) : default, Sprint = run, Shoot = go && !shot && (p.Act != Act.Gather || p.Meter < stop) };
+                g.Tick(); shot |= g.Ball.State == BallState.Shot;
+            }
+            made += p.Stats.Fgm > 0 ? 1 : 0;
+        }
+        return made / 3;
+    }
+    int poor = Made(50, true), fair = Made(72, false), great = Made(94, false);
+    Check("a slasher cannot just pull up and make threes, and a shooter can", poor < 35 && fair is > 45 and < 82 && great > 80, $"50 rating off a run {poor}%, 72 set {fair}%, 94 set {great}%");
+
+    GameSim One(Archetype mine, Archetype theirs = Archetype.TwoWay)
+    {
+        var g = new GameSim(new GameConfig { Seed = 3, Home = new[] { Build.Create(mine) }, Away = new[] { Build.Create(theirs) } }); g.Human[0] = g.Human[1] = default(PlayerInput);
+        while (g.Phase != Phase.Live || g.Possession != 0) { if (g.Phase == Phase.Live) g.CheckTo(0); g.Tick(); }
+        return g;
+    }
+    float Spent(Archetype a)
+    {
+        var g = One(a); var p = g.Players[0]; g.Players[1].Pos = new Vector3(7, 0, 0); p.Stamina = 1; int moves = 0; var was = p.Act;
+        for (int i = 0; moves < 5 && i < 400; i++) { g.Human[0] = new PlayerInput { Stick = i % 30 < 5 ? new Vector2(1, 0) : default, StickWorld = i % 30 < 5 ? p.RightDir is var v ? new Vector2(v.X, v.Z) * (i / 30 % 2 == 0 ? 1 : -1) : default : default }; g.Tick(); if (p.Act == Act.Dribble && was != Act.Dribble) moves++; was = p.Act; }
+        return 1 - p.Stamina;
+    }
+    float guard = Spent(Archetype.Playmaker), big = Spent(Archetype.GlassCleaner);
+    Check("five dribble moves in a row cost real energy, and more for a big man", guard is > 0.3f and < 0.7f && big > guard + 0.1f, $"{100 * guard:0}% for a playmaker, {100 * big:0}% for a glass cleaner");
+
+    (float l, float r) Hands(Vector2 stick, bool pass)
+    {
+        var g = One(Archetype.Slasher); var p = g.Players[1]; var doll = new Ragdoll(); p.Pos = g.Players[0].Pos * 0.75f;
+        for (int i = 0; i < 40; i++) { var s = p.RightDir * stick.X + p.Forward * stick.Y; g.Human[1] = new PlayerInput { Stick = stick, StickWorld = new Vector2(s.X, s.Z) }; g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt); }
+        return (doll.Pos[J.HaL].Y / p.Build.Height, doll.Pos[J.HaR].Y / p.Build.Height);
+    }
+    var both = Hands(new Vector2(0, 1), false); var right = Hands(new Vector2(0.7f, 0.7f), false); var left = Hands(new Vector2(-0.7f, 0.7f), false);
+    Check("right stick up puts both hands up on defense, and to a side puts up that one", both.l > 1.1f && both.r > 1.1f && right.r > 1.1f && right.l < 0.9f && left.l > 1.1f && left.r < 0.9f, $"hands at {both.l:0.00} and {both.r:0.00} of height, one up {right.r:0.00} and down {right.l:0.00}");
+
+    {
+        var g = One(Archetype.Slasher); var p = g.Players[0]; var doll = new Ragdoll(); float high = 0, bent = 180, least = 9, most = -9; g.Players[1].Pos = new Vector3(7, 0, 0);
+        for (int i = 0; i < 400; i++)
+        {
+            g.Players[1].Pos = new Vector3(7, 0, 0); g.Human[0] = default(PlayerInput); g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt); if (i < 90) continue;
+            int off = p.Hand > 0 ? 0 : 1; Vector3 e = doll.Pos[J.ElL + off]; high = MathF.Max(high, doll.Pos[J.HaL + off].Y / p.Build.Height); float x = Vector3.Dot(doll.Pos[J.Chest] - p.Pos, p.RightDir); least = MathF.Min(least, x); most = MathF.Max(most, x);
+            bent = MathF.Min(bent, MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(doll.Pos[J.ShL + off] - e), Vector3.Normalize(doll.Pos[J.HaL + off] - e)), -1, 1)) * 180 / MathF.PI);
+        }
+        Check("the free arm hangs loose while dribbling on the spot, and the body keeps moving", high < 0.5f && bent > 105 && most - least > 0.04f, $"hand no higher than {high:0.00} of height, elbow at least {bent:0} degrees, chest sways {100 * (most - least):0} cm");
+    }
+
+    foreach (bool dunk in new[] { true, false })
+    {
+        float ball = 0, hips = 0, turn = 0; int n = 0;
+        for (int from = -2; from <= 2; from++)
+        {
+            var g = One(Archetype.Slasher); var p = g.Players[0]; var doll = new Ragdoll(); p.Pos = new Vector3(from * 1.6f, 0, 8); Vector3 b0 = default, h0 = default, v0 = default; int since = -1;
+            for (int i = 0; i < 300 && since < 20; i++)
+            {
+                g.Players[1].Pos = new Vector3(7.5f, 0, 13); var to = M.Norm(-p.Pos, default); bool go = Court.DistToRim(p.Pos) < 2.9f;
+                g.Human[0] = new PlayerInput { Move = new Vector2(to.X, to.Z), Sprint = dunk, Stick = go ? Vector2.UnitY : default }; g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt);
+                Vector3 b = g.Ball.Pos - p.Pos, h = doll.Pos[J.Pelvis] - p.Pos, v = M.Flat(p.Vel);
+                if (p.Act is Act.Dunk or Act.Layup) { since++; if (since < 12) { ball = MathF.Max(ball, (b - b0).Length()); hips = MathF.Max(hips, (h - h0).Length()); turn = MathF.Max(turn, (v - v0).Length()); } }
+                b0 = b; h0 = h; v0 = v;
+            }
+            if (since >= 20) n++;
+        }
+        Check($"a {(dunk ? "dunk" : "layup")} grows out of the run and the dribble", n == 5 && ball < 0.13f && hips < 0.06f && turn < 1.3f, $"{n} of 5, at most {100 * ball:0} cm a frame for the ball, {100 * hips:0.0} for the hips, and {turn:0.0} m/s change of speed");
+    }
+}
+
+// --- defenders play like who they are
+{
+    var row = new (float gap, float spread, float hands, float steals)[8];
+    System.Threading.Tasks.Parallel.For(0, 8, a =>
+    {
+        float gap = 0, sq = 0, up = 0; int n = 0, tries = 0;
+        for (int s = 0; s < 6; s++)
+        {
+            var g = new GameSim(new GameConfig { Seed = s + 1, TargetScore = 999, Home = new[] { Build.Create(Archetype.TwoWay) }, Away = new[] { Build.Create((Archetype)a) } }); g.Human[0] = default(PlayerInput); var was = Act.Free;
+            for (int i = 0; i < 60 * 90; i++)
+            {
+                if (g.Phase == Phase.Live && (g.Possession != 0 || g.Holder == null)) g.CheckTo(0);
+                // Dribbling from side to side out front.
+                var me = g.Players[0]; var to = new Vector3(MathF.Sin(i * 0.012f) * 4, 0, 7) - me.Pos; g.Human[0] = new PlayerInput { Move = new Vector2(to.X, to.Z) * 0.6f }; g.Tick();
+                var d = g.Players[1]; if (d.Act == Act.Steal && was != Act.Steal) tries++; was = d.Act; if (g.Phase != Phase.Live || g.PhaseTime < 1.5f || g.Holder != me) continue;
+                float x = M.FlatDist(d.Pos, me.Pos); gap += x; sq += x * x; n++; if (d.HandsUp) up++;
+            }
+        }
+        gap /= n; row[a] = (gap, MathF.Sqrt(sq / n - gap * gap), 100 * up / n, tries / (n / 3600f));
+    });
+    for (int a = 0; a < 8; a++) Console.WriteLine($"      {Build.Labels[a],-14} {row[a].gap:0.0} m off, give or take {row[a].spread:0.00}, hands up {row[a].hands:0}% of the time, {row[a].steals:0} reaches a minute");
+    var lockd = row[(int)Archetype.Lockdown]; var glass = row[(int)Archetype.GlassCleaner]; var play = row[(int)Archetype.Playmaker];
+    Check("defenders differ by build: lockdowns crowd, big men drop and wall up, playmakers reach", lockd.gap < glass.gap - 0.4f && glass.hands > lockd.hands + 5 && play.steals > glass.steals * 2 && row.All(r => r.spread > 0.15f));
 }
 
 // --- made players
@@ -433,7 +568,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
 // --- the shootaround behind the main menu
 {
     var full = new[] { Archetype.Slasher, Archetype.HiFlyer, Archetype.Sharpshooter, Archetype.GlassCleaner, Archetype.Playmaker };
-    bool apart = true, busy = true, smooth = true, above = true, clear = true, inView = true; var taken = new int[5, 5]; float turned = 0;
+    bool apart = true, busy = true, smooth = true, above = true, clear = true, inView = true; var taken = new int[5, 5]; float turned = 0, edge = 0;
     foreach (int n in new[] { 1, 2, 5 })
     {
         var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; var was = eye.At; var pace = Vector3.Zero;
@@ -447,7 +582,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
                 above &= eye.At.Y > 8.5f; clear &= eye.At.X is > -19 and < 23 && eye.At.Z is > -11 and < 27;
                 float d = M.Yaw(eye.At - new Vector3(0.3f, 0, 5.2f)) - from; if (n == 5) turned += d < -3 ? d + 2 * MathF.PI : d > 3 ? d - 2 * MathF.PI : d;
                 // A 46 degree lens: everyone stays within its height.
-                for (int i = 0; i < n; i++) inView &= Vector3.Dot(Vector3.Normalize(w.At(i).Pos + Vector3.UnitY - eye.At), Vector3.Normalize(eye.To - eye.At)) > MathF.Cos(0.62f);
+                for (int i = 0; i < n; i++) { float off = MathF.Acos(Vector3.Dot(Vector3.Normalize(w.At(i).Pos + Vector3.UnitY - eye.At), Vector3.Normalize(eye.To - eye.At))); edge = MathF.Max(edge, off); inView &= off < 0.62f; }
             }
             for (int i = 0; i < n; i++)
             {
@@ -464,7 +599,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
         string.Join(", ", Enumerable.Range(0, 5).Select(i => $"{full[i]} {All(i)} shots")));
     Check("menu shootaround: nobody gets stuck or stands in anyone else", busy && apart);
     Check("menu camera: one smooth shot with no cuts, clear of players and buildings", smooth && clear);
-    Check("menu camera: circles above the trees with everyone in view", above && inView && turned > 2.9f * 2 * MathF.PI, $"{turned / 2 / MathF.PI:0.0} laps in three minutes");
+    Check("menu camera: circles above the trees with everyone in view", above && inView && turned > 2.9f * 2 * MathF.PI, $"widest {edge:0.00} rad off centre, {turned / 2 / MathF.PI:0.0} laps in three minutes");
 }
 
 // --- tutorial: a scripted learner does what each lesson asks

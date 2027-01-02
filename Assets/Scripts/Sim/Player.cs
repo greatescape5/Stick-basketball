@@ -56,8 +56,10 @@ namespace DH.Sim
         public DunkStyle Dunk;
         public bool Euro, Oop, HandsUp, Stance, Sprinting, Post, BoxOut;
         public float FollowThrough;
-        public Vector3 From, To;
+        public Vector3 From, To, Into;       // where a drive to the rim starts and ends, and how fast it was going as it began
         public float JumpH, Spin;
+        /// <summary>Where the ball was as a layup or dunk began: forward, up and right of the player. The hands sweep it up from there.</summary>
+        internal Vector3 PickUp;
 
         /// <summary>Loading up for a jump: how long the last step and knee bend take. Act.Jump leaves the floor when T passes it.</summary>
         public float Load;
@@ -82,6 +84,24 @@ namespace DH.Sim
         public int GrabSide = 1;
         internal Vector3 CatchOff;           // where the ball was caught: forward, up and right of the player
 
+        /// <summary>1 during live play, when nobody stands flat-footed. 0 in the Locker, at a check ball and after the whistle.</summary>
+        public float Ready;
+        /// <summary>1 with a defender close in front of the ball, when the free arm comes up to shield it.</summary>
+        public float Pressure;
+
+        /// <summary>Which hands go up to contest: -1 left, 1 right, 2 both. Aim is what they reach for.</summary>
+        public int Hands = 2;
+        public Vector3 Aim;
+        /// <summary>This jump is at a shooter and not for a rebound.</summary>
+        public bool Blocking;
+
+        /// <summary>A fall: true onto hands and knees, false back onto the seat, and Flat when hit hard enough to land on the back.</summary>
+        public bool FallFront, Flat;
+        /// <summary>Which way a hit sent them.</summary>
+        public Vector3 FallDir;
+        /// <summary>Same knockdown, same pose: which leg is out further and which hand goes down first.</summary>
+        public int FallSide = 1;
+
         // Contact, read by the ragdoll. Seq goes up once per hit.
         public Vector3 Impact;
         public int ImpactSeq;
@@ -89,7 +109,10 @@ namespace DH.Sim
         internal bool Released;
         internal float NoLobUntil = -9, LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
         internal bool WaitShootUp, WaitPostUp, StickShot;
-        internal float StickDownAt = -9;
+        internal float StickDownAt = -9, MovedAt = -9;
+        internal int Chain;
+        /// <summary>0 for a set shot, 1 for one pulled up into at a run.</summary>
+        internal float OffDribble;
 
         /// <summary>Slot of the opponent this player guards. Swapped when a person switches matchups.</summary>
         public int Guards;

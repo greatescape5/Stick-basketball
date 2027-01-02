@@ -49,6 +49,11 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | How quickly hands move to a loose ball | `Pull` and `Quickest` in `Body.cs` |
 | Default camera | `BaselineAim` in `Match.cs` |
 | Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
+| How much energy each dribble move costs | `MoveCost` in `GameSim.Actions.cs`. How fast it comes back: `rest` in `Step` |
+| What pulling up off a run costs a shooter | `Rush` in `GameSim.cs` |
+| How each archetype defends | `Styles` in `Cpu.cs`, one line each |
+| Falling and getting up | `Fall` in `Body.cs` |
+| How one action blends into the next | `Carry` in `Body.cs` |
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
 | CPU builds and ratings | `Builds.cs` |
 | Body tradeoffs, attribute points and caps for made players | `Roster.cs` |

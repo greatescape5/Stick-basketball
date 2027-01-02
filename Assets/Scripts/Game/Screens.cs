@@ -202,7 +202,7 @@ namespace DH.Game
                 { "Pass, bounce, lob", K(Do.Pass) + ", " + K(Do.Bounce) + ", " + K(Do.Lob), P(Do.Pass) + ", " + P(Do.Bounce) + ", " + P(Do.Lob) },
                 { "Alley-oop", "Double " + K(Do.Lob), "Double " + P(Do.Lob) },
                 { "Icon pass, screen", K(Do.Icon) + ", " + K(Do.Screen), P(Do.Icon) + ", " + P(Do.Screen) },
-                { "Stay low, hands up", K(Do.StickDown) + ", " + K(Do.StickUp), P(Do.Stance) + ", RS up" },
+                { "Stay low, hands up", K(Do.StickDown) + ", " + K(Do.StickUp), P(Do.Stance) + ", RS up (tilt for one hand)" },
                 { "Rebound, box out (shot in the air)", K(Do.Lob) + ", hold " + K(Do.StickDown), P(Do.Lob) + ", hold " + P(Do.Stance) },
                 { "Steal, block", K(Do.Shoot) + ", " + K(Do.Lob), P(Do.Shoot) + ", " + P(Do.Lob) },
                 { "Charge, switch (hold: matchup)", K(Do.Bounce) + ", " + K(Do.Pass), P(Do.Bounce) + ", " + P(Do.Pass) },
