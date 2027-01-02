@@ -169,8 +169,8 @@ namespace DH.Sim
         public static float Still(Player p) =>
             p.Act == Act.Free && !p.Airborne && !p.HandsUp && !p.Stance && !p.Post ? 1 - M.Smooth((p.Speed - 0.2f) / 2) : 0;
 
-        /// <summary>Fill joints with the target pose for this tick. still is how upright they stand, for a caller that eases Still over time.</summary>
-        public static void Solve(Player p, Ball ball, float time, Vector3[] o, float still = -1)
+        /// <summary>Fill joints with the target pose for this tick. A caller that eases over time passes how upright they stand, from Still, and how low a stance has left them.</summary>
+        public static void Solve(Player p, Ball ball, float time, Vector3[] o, float still = -1, float sunk = 0)
         {
             float H = p.Build.Height, yaw = p.Facing + p.Spin;
             Vector3 fwd = M.Dir(yaw), right = M.Right(yaw), up = Vector3.UnitY;
@@ -193,13 +193,14 @@ namespace DH.Sim
             {
                 // Sinks into it, then drives up through the floor.
                 float q = p.Loading;
-                crouch = M.Lerp(0.05f, M.Lerp(0.6f, 1, (p.Load - 0.1f) / 0.12f), M.Smooth(q / 0.6f)) * (1 - 0.8f * M.Smooth((q - 0.72f) / 0.28f));
+                crouch = M.Lerp(0.05f, M.Lerp(0.45f, 1, (p.Load - 0.1f) / 0.12f), M.Smooth(q / 0.72f)) * (1 - 0.8f * M.Smooth((q - 0.72f) / 0.28f));
             }
             else if (p.Act == Act.Steal) crouch = 0.45f;
             else if (p.Act == Act.GetUp) crouch = M.Lerp(1.1f, 0.2f, p.T / p.Dur);
             else if (p.Act == Act.Free && has) crouch = M.Lerp(0.3f, 0.03f, still);
             // From standing, sinking into anything but a shot or a jump takes a moment.
             if (p.Stance || p.Post || p.Act != Act.Free && p.Act != Act.Jump && p.Act != Act.Gather) crouch *= 1 - still;
+            crouch = MathF.Max(crouch, p.Stance || p.Post ? 0 : sunk);
             crouch += p.Dig * 0.3f + 0.5f * MathF.Sin(p.Land * MathF.PI) * (p.Act == Act.Free ? 1 : 0);
             After(p, out float knees, out float tip, out Vector3 after, out _, out _);
             crouch = MathF.Max(crouch * (1 - M.Smooth(p.Grab) * 0.5f), knees);
@@ -459,7 +460,7 @@ namespace DH.Sim
         readonly float[] len = new float[25];
         bool started;
         int seen;
-        float muscle = 1, still;
+        float muscle = 1, still, sunk;
 
         bool turned;
         readonly Vector3[] hands = new Vector3[2];
@@ -520,7 +521,9 @@ namespace DH.Sim
             // Nobody drops out of standing tall, or back into it, in one frame.
             float calm = Body.Still(p);
             still = started ? still + M.Clamp(calm - still, -7 * dt, 5 * dt) : calm;
-            Body.Solve(p, ball, time, target, still);
+            // They come up out of a stance over a moment too.
+            sunk = p.Stance ? 0.62f : p.Post ? 0.5f : MathF.Max(0, sunk - 4 * dt);
+            Body.Solve(p, ball, time, target, still, sunk);
             Ease(p, dt);
             if (!started)
             {

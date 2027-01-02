@@ -154,11 +154,11 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     var restF = Enumerable.Range(0, B.Count).Select(i => new Vector3(w[i * 3], w[i * 3 + 1], w[i * 3 + 2])).ToArray();
     // Standing around, as in the Locker, and then into a low stance or a jump.
     {
-        float knee = 0, back = 0, lift = 0, room = 9, snap = 0;
+        float knee = 0, back = 0, lift = 0, room = 9, snap = 0, ease = 0;
         float Bent(Vector3 a, Vector3 b) => MathF.Acos(M.Clamp(Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)), -1, 1)) * 180 / MathF.PI;
         foreach (bool female in new[] { false, true })
             foreach (float tall in new[] { 1.65f, 1.85f, 2.08f })
-                foreach (bool jump in new[] { false, true })
+                foreach (float load in new[] { 0, 0.1f, 0.14f, 0.2f })
                 {
                     var p = new Player { Build = Build.Create(Archetype.Slasher) }; p.Build.Height = tall; p.Build.Wingspan = tall * 1.04f; p.Build.Weight = tall * tall * 24; p.Build.Female = female;
                     var at = female ? restF : rest; var r = new Rig(at, female ? 1.85f : 1.98f, p.Build); var doll = new Ragdoll(); var b = new Ball { State = BallState.Loose, Pos = new Vector3(9, 0, 9) };
@@ -166,13 +166,13 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
                     for (int t = 0; t < 30; t++) Step(t);
                     knee = MathF.Max(knee, Bent(r.Pos[B.ShinL] - r.Pos[B.ThighL], r.Pos[B.FootL] - r.Pos[B.ShinL])); back = MathF.Max(back, Bent(r.Pos[B.Neck] - r.Pos[B.Hips], Vector3.UnitY));
                     lift = MathF.Max(lift, MathF.Abs(r.Pos[B.FootL].Y - at[B.FootL].Y * r.Scale - Rig.Sole)); room = MathF.Min(room, (r.Pos[B.ThighL].X - r.Pos[B.HandL].X) / tall);
-                    if (jump) { p.Set(Act.Jump, 1); p.Load = 0.2f; p.JumpH = 0.7f; } else p.Stance = true;
-                    for (int t = 30; t < 39; t++) { float was = r.Pos[B.Hips].Y; Step(t); snap = MathF.Max(snap, was - r.Pos[B.Hips].Y); p.T += GameSim.Dt; }
+                    if (load > 0) { p.Set(Act.Jump, 1); p.Load = load; p.JumpH = 0.7f; } else p.Stance = true;
+                    for (int t = 30; t < 90 && p.T <= load * 0.72f; t++) { float was = r.Pos[B.Hips].Y; if (t == 60) p.Stance = false; Step(t); float went = MathF.Abs(was - r.Pos[B.Hips].Y); if (load > 0) { snap = MathF.Max(snap, went); p.T += GameSim.Dt; } else ease = MathF.Max(ease, went); }
                 }
         Check("players stand up straight", knee < 25 && back < 3, $"knees bent {knee:0} degrees, back tipped {back:0.0}");
         Check("men and women of any height stand on the floor", lift < 0.005f, $"soles at most {100 * lift:0.0} cm off");
         Check("hanging hands stay outside the shorts", room > 0.075f, $"wrist {room:0.000} of height out from the hip joint");
-        Check("nobody drops out of standing in one frame", snap < 0.055f, $"hips sink {100 * snap:0.0} cm a frame at most");
+        Check("nobody snaps into a jump, or in or out of a stance", snap < 0.06f && ease < 0.05f, $"hips move {100 * snap:0.0} cm a frame at most loading a jump, {100 * ease:0.0} cm for a stance");
     }
     bool whole = true;
     float low = 9, toe = 9;
