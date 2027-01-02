@@ -241,6 +241,16 @@ def sleeve(me,sp,s):
     if s<0:P=P*[-1,1,1]
     me.add(P,np.stack([u,vv],1),q,zn,1 if s>0 else 2,fl)
 # ---------------------------------------------------------------- bottoms
+def girth(K,z,b='Basis'):
+    "the outline of the hips at one height, as cloth pulled tight around them: no dip at the back"
+    from scipy.spatial import ConvexHull
+    c=K.co[b];q=c[K.skin&(K.arm<.1)&(np.abs(c[:,2]-z)<.014)][:,:2];q=np.concatenate([q,q*[-1,1]]);return q[ConvexHull(q).vertices]
+def reach(h,o,d):
+    "how far the outline is from a point inside it, in the directions d"
+    a=h;e=np.roll(h,-1,0)-h;R=np.full(len(d),0.)
+    for i,(x,y) in enumerate(d):
+        dt=x*e[:,1]-y*e[:,0];w=a-o;ok=np.abs(dt)>1e-12;t=np.full(len(a),-1.);u=t.copy();t[ok]=(w[ok,0]*e[ok,1]-w[ok,1]*e[ok,0])/dt[ok];u[ok]=(w[ok,0]*y-w[ok,1]*x)/dt[ok];g=(t>0)&(u>=-1e-6)&(u<=1+1e-6);R[i]=t[g].max() if g.any() else 0
+    return R
 def bottom(name,sp):
     O,m=measure_(name);g,fig,ms=O['g'],O['fig'],O['m'];hem,wa,zc=sp['hem'],sp['waist'],sp['crotch'];yc=-.0;no,ni=36,16
     Z=np.arange(max(hem,.05),wa,.01);xo,xi,fr,bk=[],[],[],[]
@@ -274,12 +284,15 @@ def bottom(name,sp):
         d=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(p,axis=0),axis=1))]);s_=np.linspace(0,d[-1],n);return np.stack([np.interp(s_,d,p[:,k]) for k in(0,1)],1)
     tr=M.tree(f=M.arm[M.t].mean(1)<.3)
     for i,z in enumerate(zs):
-        W,I,A,B=(np.interp(z,Z,a) for a in(xo,xi,fr,bk));y=(B-A)/2;dep=(A+B)/2+sp.get('deep',0);n=sp.get('n',2.5)
+        W,I,A,B=(np.interp(z,Z,a) for a in(xo,xi,fr,bk));I=max(I,np.interp(z,*zip(*sp.get('gap',[(0,0)]))));W+=np.interp(z,*zip(*sp.get('wide',[(0,0)])));y=(B-A)/2;dep=(A+B)/2+sp.get('deep',0);n=sp.get('n',2.5)
         # the whole seat: half an oval from centre front round the side to centre back
         t=np.linspace(0,np.pi,181);r=sup(max(W,.05),dep,dep,t,n);D=np.stack([np.sin(t)*r,y-np.cos(t)*r],1)
         if z>=zc-.13:
             rb=np.array([last_hit(tr,(0,y,z),(np.sin(q),-np.cos(q),0),.5) for q in t[::6]]);rb=np.interp(t,t[::6],np.where(np.isfinite(rb)&(rb<.3),rb,0))
-            if z>zc:r=np.maximum(r,g1(rb,3)+sp.get('ease',.01));D=np.stack([np.sin(t)*r,y-np.cos(t)*r],1);D[[0,-1],0]=0
+            if z>zc:
+                r=np.maximum(r,g1(rb,3)+sp.get('ease',.01));k=np.clip((z-.84)/.14,0,1)*sp.get('snug',0);
+                if k>0:hr=reach(girth(M,z),np.array([0,y]),np.stack([np.sin(t),-np.cos(t)],1));r=np.where(hr>0,r*(1-k)+(g1(hr,2)+.012)*k,r)
+            if z>zc:D=np.stack([np.sin(t)*r,y-np.cos(t)*r],1);D[[0,-1],0]=0
         oD=rs(D,no+1);iD=np.stack([np.zeros(ni+1),np.linspace(D[-1,1],D[0,1],ni+1)],1)
         if z<zc:
             k=np.clip((zc-z)/sp.get('split',.12),0,1);k=k*k*(3-2*k);cx=(W+I)/2;hw=(W-I)/2;a0=np.radians(-52)
@@ -494,7 +507,7 @@ def cover(me,fit,sp):
         return out
     sleeved=(me.part==1).any()
     for K in(M,F):
-        for b in('Basis','Build_Stocky','Build_Slim'):
+        for b in('Basis','Build_Stocky','Build_Slim','Build_Buff'):
             v=fit[K.k+b];tr=BVHTree.FromPolygons(v[i].tolist(),T.tolist());c=K.co[b];n=normals(c,K.t);A,B,pp=rims_at(me,v)
             A0=rims_at(me,me.v)[0];pa=me.part[pp];keep=np.where(pa==0,(A0[:,2]<1.34)|(np.abs(A0[:,0])<.165),me.zone[pp].max(1)>.5) if sleeved else np.ones(len(A),bool);A=A[keep];A0=A0[keep]
             hi=(A0[:,2]>1.3)|(np.abs(A0[:,0])>.27);o=np.zeros(len(c));cand=np.nonzero(K.skin&(c[:,2]<K.bone['Neck'][2]+.1)&(c[:,2]>v[:,2].min()-.02))[0]
@@ -544,7 +557,7 @@ def under_points(K,me,v,T,sp,bld='Basis'):
     hit=np.array([h[0] is not None and h[1].dot(Vector(n[i]))>.1 and not(top_ and K.arm[i]>.3 and me.part[own[h[2]]]==0) for i,h in zip(q,hit)]);q=q[hit]
     C,N_,Wp,ids=c[q],n[q],W[q],q
     if leg and (me.part<5).all() and v[:,2].min()<.2:
-        sv,st=K.shoe;sn=normals(sv,st);h=np.array([tr.ray_cast(Vector(a),Vector(b),.1)[0] is not None and z>v[:,2].min()+.012 for a,b,z in zip(sv,sn,sv[:,2])]);h[::2]=False
+        sv,st=K.shoe;sn=normals(sv,st);h=np.array([tr.ray_cast(Vector(a),Vector(b),.1)[0] is not None and z>v[:,2].min()+.012 for a,b,z in zip(sv,sn,sv[:,2])]);
         w=np.zeros((h.sum(),20));w[:,18]=sv[h,0]>0;w[:,19]=sv[h,0]<=0;C,N_,Wp,ids=np.r_[C,sv[h]],np.r_[N_,sn[h]],np.r_[Wp,w],np.r_[ids,np.full(h.sum(),-1)]
     return C,N_,Wp,ids
 def out_in(K,C,N_,Wp,v,Wc,T,X,margin,body=None):
@@ -558,6 +571,27 @@ def out_in(K,C,N_,Wp,v,Wc,T,X,margin,body=None):
     return r
 def four(w):
     th=np.sort(w,1)[:,-4][:,None];w=np.where(w>=th,w,0);return w/w.sum(1,keepdims=True)
+def in_shoe(K,p,deep=.016):
+    "which points are inside the shoe and at least this far below its opening"
+    sv,st=K.shoe;tr=BVHTree.FromPolygons(sv.tolist(),st.tolist());o=np.zeros(len(p),bool)
+    for i,q in enumerate(p):
+        if q[2]>.16:continue
+        if q[2]<.088:o[i]=True;continue   # lower than any part of the opening, even where a heel is a little bigger than the shoe
+        h=[tr.ray_cast(Vector(q+[0,0,deep]),Vector((np.cos(a),np.sin(a),0)),.3)[0] is not None for a in np.arange(12)*np.pi/6]
+        o[i]=sum(h)>=12
+    return o
+def intoshoe(me,fit):
+    "the part of a sock inside the shoe is left out, and the part around the opening moves with the foot, like the shoe"
+    i,inv=weld(me.v,me.t);gone=np.ones(len(i),bool)
+    for K in(M,F):
+        for b in K.co:gone&=in_shoe(K,fit[K.k+b][i])
+        v=fit[K.k+'Basis'];k=np.clip((.150-v[:,2])/.035,0,1)[:,None];W=np.zeros_like(fit[K.k+'_w']);left=v[:,0]>0
+        for s,q in(('Left',left),('Right',~left)):W[q,K.names.index(s+'Foot')]=1
+        fit[K.k+'_w']=four(fit[K.k+'_w']*(1-k)+W*k)
+    me.t=me.t[~gone[inv[me.t]].all(1)];u,n=np.unique(me.t,return_inverse=True);me.t=n.reshape(-1,3)
+    for a in('v','uv','zone','part'):setattr(me,a,getattr(me,a)[u])
+    for a in fit:fit[a]=fit[a][u]
+    return np.minimum(*[in_shoe(K,K.co['Basis'],.012)&(K.skin) for K in(M,F)])
 def movefit(me,fit,sp,rounds=14):
     """lets the cloth's bones follow the skin under it more closely wherever skin came through in the poses in poses.npz, which are from real games"""
     i,inv=weld(me.v,me.t);T=inv[me.t];top_=(me.part<3).all();e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
@@ -571,15 +605,15 @@ def movefit(me,fit,sp,rounds=14):
         e=np.concatenate([e,np.repeat(sew,2,0)]);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
     left={};side_=(pt[T]==0).all(1)&(V0[T][:,:,2].max(1)<1.44)   # the shirt's side never follows the arm beside it
     for K in(M,F):
-        idx=[next((j for j,n in enumerate(K.names) if n==d)) for d in DRV];w=fit[K.k+'_w'][i].copy();push=np.zeros(len(i));sets=[]
-        for b in('Basis','Build_Stocky','Build_Slim'):
-            v=fit[K.k+b][i];C,N_,Wp,ids=under_points(K,me,v,T,sp,b);m=np.where(top_&(C[:,2]<1.2),.008,.003);sets.append((b,v,C,N_,Wp,ids,m))
+        idx=[next((j for j,n in enumerate(K.names) if n==d)) for d in DRV];w=fit[K.k+'_w'][i].copy();push=np.zeros(len(i));sets=[];cuff=np.clip((.36-V0[:,2])/.24,0,1)*(pt>=3).all();cap=.012+sp.get('cuff',.014)*cuff   # cuffs may open wider, over the shoes
+        for b in('Basis','Build_Stocky','Build_Slim','Build_Buff'):
+            v=fit[K.k+b][i];C,N_,Wp,ids=under_points(K,me,v,T,sp,b);m=np.where(top_&(C[:,2]<1.2),.008,np.where(ids<0,.006,.003));sets.append((b,v,C,N_,Wp,ids,m))
         for r in range(rounds):
             add=np.zeros((len(i),20));tot=np.zeros(len(i));deep=np.zeros(len(i))
             Wc=collapse(K,w);pull=np.zeros(len(i))
             for k,X in enumerate(POSE[K.k]):
                 if r<rounds-2 and (k+r)%2:continue
-                b,v,C,N_,Wp,ids,m=sets[(0 if k%4<2 else k%4-1)];vn=vnorm(v,T);vv=v+vn*push[:,None]
+                b,v,C,N_,Wp,ids,m=sets[(k//2+r//2)%4];vn=vnorm(v,T);vv=v+vn*push[:,None]
                 # where the cloth is torn long between two bones, its weights are blended more
                 pv=posed(K,vv,Wc,X);l0=np.linalg.norm(vv[e[:,0]]-vv[e[:,1]],axis=1);l1=np.linalg.norm(pv[e[:,0]]-pv[e[:,1]],axis=1);far=np.clip((l1/np.maximum(l0,.004)-1.6)/1.2,0,1)*(l1>.012);np.maximum.at(pull,e[:,0],far);np.maximum.at(pull,e[:,1],far)
                 for j,t,d in out_in(K,C,N_,Wp,vv,Wc,T,X,m,side_):
@@ -592,7 +626,10 @@ def movefit(me,fit,sp,rounds=14):
                     x=np.zeros_like(w);n_=np.zeros(len(w));np.add.at(x,sew[:,0],w[sew[:,1]]);np.add.at(x,sew[:,1],w[sew[:,0]]);np.add.at(n_,sew.ravel(),1);y=n_>0;w[y]=.5*w[y]+.5*x[y]/n_[y][:,None]
                     hold=np.zeros(len(w));hold[y]=1;ring=np.clip(near(near(hold[:,None]))[:,0]*2,0,1)*(1-hold);w=w*(1-ring[:,None]*.6)+near(w)*ring[:,None]*.6
             w=four(w)
-            if r>=3:p=np.minimum(push+np.minimum(deep,.012)*.5,.012);p=np.maximum(p,near(p[:,None])[:,0]*.9);push=np.where(push.max()+deep.max()>0,np.minimum(p,.012),push)
+            if r>=3:p=np.minimum(push+np.minimum(deep,cap)*.5,cap);p=np.maximum(p,near(p[:,None])[:,0]*.9)
+            if r>=3:
+                for _ in range(6):p=np.where(cuff>0,np.maximum(p,near(p[:,None])[:,0]*(1-.02*(1-cuff))),p)
+                push=np.where(push.max()+deep.max()>0,np.minimum(p,cap),push)
         fit[K.k+'_w']=w[inv]
         for b in K.co:v=fit[K.k+b][i];fit[K.k+b]=(v+vnorm(v,T)*push[:,None])[inv]
         bad=np.zeros(len(K.w))
@@ -619,14 +656,16 @@ def cover2(me,fit,sp,left):
         if (me.part==1).any():A0=rims_at(me,me.v)[0];k=np.where(me.part[pp]==0,(A0[:,2]<1.34)|(np.abs(A0[:,0])<.165),me.zone[pp].max(1)>.5);A,B=A[k],B[k]   # not where sleeves are sewn on
         far=np.minimum(far,cKDTree(np.concatenate([A,B,(A+B)/2])).query(K.co['Basis'])[0]);C,_,_,ids=under_points(K,me,v[i],T,sp);u=np.zeros(len(M.w),bool);u[ids[ids>=0]]=True;und&=u;poke=np.maximum(poke,left[K.k])
     bad=(poke>.0015)&und&(far>.012);ring=np.zeros(len(M.w),bool);t=M.t[bad[M.t].any(1)];ring[t.ravel()]=True;bad=bad|(ring&und&(far>.02));out=np.where(bad,1,out)
-    drop=np.zeros(len(M.w),bool);cand=np.nonzero((out>.5)&(far<.35)&((M.co['Basis'][:,2]>1.08) if top_ else True))[0]
+    drop=np.zeros(len(M.w),bool);cand=np.nonzero((out>.5)&(far<.35)&((M.co["Basis"][:,2]>1.20) if top_ else True))[0]
     if socks:return out
     for K in(M,F):
         v=fit[K.k+'Basis'][i];Wc=collapse(K,fit[K.k+'_w'][i]);c=K.co['Basis'];n=normals(c,K.t);Wb=collapse(K,K.w);acts=list(PO['act'])
+        hips=not top_
         for P in [None]+[acts.index(a) for a in('Free','Gather','Jump','Down','Layup')]:
             X=None if P is None else POSE[K.k][P];cv,(bv,bn)=(v,(c,n)) if X is None else (posed(K,v,Wc,X),posed(K,c,Wb,X,n));ct=BVHTree.FromPolygons(cv.tolist(),T.tolist());bt=BVHTree.FromPolygons(bv.tolist(),K.t.tolist())
             for q in cand:
                 if drop[q]:continue
+                if hips and M.co["Basis"][q,2]>.84:continue   # inside a fold at the hip, cloth looks better than skin
                 if X is not None and (bad[q] or ct.ray_cast(Vector(bv[q]),Vector(bn[q]),.16)[0] is None):continue
                 s=seen(bv[q],bn[q],ct,bt)
                 if s>=(5 if bad[q] else 2 if X is None else 3):drop[q]=True
@@ -637,6 +676,14 @@ def tuck(me,fit,K):
     for i,p in enumerate(v):
         a,n,_,_=tr.find_nearest(Vector(p))
         if a is not None:d[i]=np.array(a+n*.004)-p
+    # over the hips it lies against their outline and does not follow the dip at the back
+    hs={}
+    for i,p in enumerate(v):
+        k=np.clip((p[2]-.90)/.06,0,1)*np.clip((1.05-p[2])/.035,0,1)   # higher up even a tight top hides it, and follows the dip
+        if k<=0:continue
+        z=round(p[2]/.01)*.01
+        if z not in hs:hs[z]=girth(K,z);hs[z]=(hs[z],np.array([0,(hs[z][:,1].min()+hs[z][:,1].max())/2]))
+        h,o=hs[z];q=p[:2]-o;l=np.linalg.norm(q);f=reach(h,o,(q/l)[None])[0]+.004;d[i]=d[i]*(1-k)+np.array([*(q/l*min(f-l,0)),0])*k
     l=np.linalg.norm(d,axis=1)[:,None];return lap_scalar(d*np.minimum(1,.09/np.maximum(l,1e-6)),me.v,me.t,3)
 SP={
 'Basketball jersey':dict(bands=dict(neck=(.019,1),arm=(.018,1)),panels=[(-.098,.027,0,1.5)],hem=.968,loose_from=1.38,folds=.004,ease=.012,
@@ -644,7 +691,7 @@ SP={
   neckb=[(0,1.690),(.045,1.696),(.06,1.701),(.075,1.708),(.09,1.716),(.105,1.732),(.12,1.76),(.13,1.80)],
   armf=[(1.3,.6),(1.452,.6),(1.458,.235),(1.47,.200),(1.48,.180),(1.51,.160),(1.54,.151),(1.57,.145),(1.60,.142),(1.63,.142),(1.66,.145),(1.69,.150),(1.72,.155),(1.8,.16)],
   armb=[(1.3,.6),(1.452,.6),(1.458,.235),(1.47,.205),(1.48,.19),(1.51,.165),(1.54,.153),(1.57,.146),(1.60,.142),(1.63,.142),(1.66,.145),(1.69,.150),(1.72,.155),(1.8,.16)]),
-'Basketball shorts':dict(foot=.70,string=1.0,notch=(-.04,.05,.075),bands=dict(leg=(.014,1)),panels=[(-.064,-.018,.745,1.155)],copy=[('f',-.045,.045,1.03,1.17,.45,.6)],hem=.665,waist=1.20,crotch=.775,folds=.022,ease=.01),
+'Basketball shorts':dict(foot=.70,string=1.0,notch=(-.04,.05,.075),bands=dict(leg=(.014,1)),panels=[(-.064,-.018,.745,1.155)],copy=[('f',-.045,.045,1.03,1.17,.45,.6)],hem=.665,waist=1.20,crotch=.872,split=.06,gap=[(.66,.074),(.76,.056),(.86,.018)],folds=.022,ease=.01),
 }
 
 def side(y,bottom):
@@ -666,13 +713,13 @@ SP.update({
 'Number shirt':dict(hem=1.034,ease=.011,folds=.002,neckf=crew,neckb=[(0,1.716),(.06,1.722),(.09,1.733),(.105,1.75),(.12,1.80)],armf=slv,armb=slv,sleeve=dict(len=.165,r=.071),bands=dict(neck=(.022,1),hem=(.016,0),cuff=(.024,1)),copy=[('f',-.14,.14,1.37,1.60,.42,.72),('b',-.16,.16,1.34,1.625,.42,.72)]),
 'Number tank':dict(hem=.945,ease=.013,folds=.005,neckf=[(0,1.602),(.03,1.609),(.06,1.628),(.075,1.645),(.09,1.669),(.1,1.692),(.11,1.735),(.117,1.80)],neckb=[(0,1.681),(.045,1.688),(.06,1.692),(.09,1.709),(.105,1.732),(.117,1.80)],
   armf=side([(1.428,.24),(1.445,.208),(1.48,.188),(1.52,.174),(1.56,.166),(1.6,.162),(1.69,.16),(1.8,.16)],1.428),armb=side([(1.428,.24),(1.445,.21),(1.48,.192),(1.52,.176),(1.56,.164),(1.6,.158),(1.69,.158),(1.8,.158)],1.428),bands=dict(neck=(.022,1),arm=(.019,1),hem=(.018,1)),copy=[('f',-.14,.14,1.325,1.555,.42,.72),('b',-.13,.13,1.31,1.58,.42,.72)]),
-'Baggy shorts':dict(hem=.41,foot=.47,waist=1.21,crotch=.707,folds=.02,clean=.55,string=.98,bands=dict(leg=(.034,1)),rings=[(1.147,1.3)],outer=1,lines=[(lambda x,y,z:(x-np.interp(z,[.44,1.14],[.285,.168]))*.97,.012)],darker=[lambda x,y,z,o:np.clip((x-np.interp(z,[.44,1.14],[.285,.168]))/.004,0,1)*o*(z<1.147)],copy=[('f',-.05,.05,.95,1.147,.38,.5)]),
+'Baggy shorts':dict(hem=.41,foot=.47,waist=1.21,crotch=.79,split=.09,snug=1,gap=[(.41,.052),(.60,.040),(.76,.015)],wide=[(.45,.030),(.68,.022),(.88,0)],folds=.02,clean=.55,string=.98,bands=dict(leg=(.034,1)),rings=[(1.147,1.3)],outer=1,lines=[(lambda x,y,z:(x-np.interp(z,[.44,.75,.95,1.14],[.300,.250,.187,.150]))*.97,.012)],darker=[lambda x,y,z,o:np.clip((x-np.interp(z,[.44,.75,.95,1.14],[.300,.250,.187,.150]))/.004,0,1)*o*(z<1.147)],copy=[('f',-.05,.05,.95,1.147,.38,.5)]),
 'Sweatpants':dict(hem=.145,waist=1.225,crotch=.88,ease=.01,smooth=1,clean=.55,split=.1,string=1.0,bands=dict(leg=(.052,1)),rings=[(1.158,1.3)],darker=[lambda x,y,z,o:np.clip(np.minimum(y+.086,.045-y)/.004,0,1)*o*(z<1.158)*0],copy=[('f',-.05,.05,1.0,1.158,.38,.5),('f',-.235,-.145,.985,1.13,.4,.52),('f',.145,.235,.985,1.13,.4,.52)]),
-'Baggy sweatpants':dict(hem=.045,waist=1.235,crotch=.695,folds=.008,foot=.13,clean=.55,string=.7,rings=[(1.204,1.214)],copy=[('f',-.075,.075,.71,1.14,.38,.5),('f',-.29,-.13,.88,1.1,.4,.52),('f',.13,.29,.88,1.1,.4,.52)]),
-'Parachute pants':dict(hem=.138,waist=1.24,crotch=.79,smooth=1,folds=.004,clean=.5,rings=[(.183,.196)],lines=[(lambda x,y,z:z-.668-.062*np.clip((x-.12)/.22,0,1),.012),(lambda x,y,z:z-.455-.068*np.clip((x-.12)/.22,0,1),.012)],copy=[('f',-.27,-.13,.94,1.13,.4,.52),('f',.13,.27,.94,1.13,.4,.52)]),
+'Baggy sweatpants':dict(hem=.045,waist=1.235,crotch=.77,split=.09,snug=1,gap=[(.1,.050),(.60,.038),(.75,.012)],wide=[(.2,.0),(.45,.018),(.70,.018),(.88,0)],folds=.008,foot=.13,clean=.55,string=.7,rings=[(1.204,1.214)],copy=[('f',-.075,.075,1.0,1.14,.38,.5),('f',-.29,-.13,.88,1.1,.4,.52),('f',.13,.29,.88,1.1,.4,.52)]),
+'Parachute pants':dict(hem=.138,waist=1.24,crotch=.80,snug=1,smooth=1,folds=.004,clean=.5,rings=[(.183,.196)],lines=[(lambda x,y,z:z-.668-.062*np.clip((x-.12)/.22,0,1),.012),(lambda x,y,z:z-.455-.068*np.clip((x-.12)/.22,0,1),.012)],copy=[('f',-.27,-.13,.94,1.13,.4,.52),('f',.13,.27,.94,1.13,.4,.52)]),
 'Jeans':dict(hem=.06,waist=1.215,crotch=.875,foot=.12,ease=.01,smooth=1,clean=None,split=.1,bands=dict(leg=(.018,0))),
-'Baggy jeans':dict(hem=.04,waist=1.165,crotch=.72,foot=.11,smooth=.7,clean=None,white=.84),
-'Cargo pants':dict(hem=.09,waist=1.22,crotch=.79,smooth=1,clean=.52,rings=[(.122,.15)],panels=[(-.138,.06,.822,.893)],darker=[lambda x,y,z,o:np.clip(np.minimum(np.minimum(y+.132,.055-y),np.minimum(z-.662,.822-z))/.004,0,1)*o*.6],copy=[('f',-.26,-.13,.97,1.14,.4,.52),('f',.13,.26,.97,1.14,.4,.52)]),
+'Baggy jeans':dict(cuff=.032,hem=.04,waist=1.165,crotch=.79,split=.09,snug=1,gap=[(.1,.055),(.60,.040),(.76,.012)],wide=[(.2,.0),(.45,.015),(.70,.015),(.88,0)],foot=.11,smooth=.7,clean=None,white=.84),
+'Cargo pants':dict(cuff=.022,hem=.09,waist=1.22,crotch=.80,snug=.6,smooth=1,clean=.52,rings=[(.122,.15)],panels=[(-.138,.06,.822,.893)],darker=[lambda x,y,z,o:np.clip(np.minimum(np.minimum(y+.132,.055-y),np.minimum(z-.662,.822-z))/.004,0,1)*o*.6],copy=[('f',-.26,-.13,.97,1.14,.4,.52),('f',.13,.26,.97,1.14,.4,.52)]),
 'No-show socks':dict(top=.104,dip=.012),
 'Crew socks':dict(top=.281,stripes=[(.217,.246)]),
 'Calf socks':dict(top=.475,stripes=[(.409,.44),(.365,.389)]),
@@ -683,7 +730,8 @@ def save(p,tex):
     a=np.zeros(tex.shape[:2]+(3,),'u1');a[...,:2]=(np.clip(tex[::-1],0,1)*255).round();Image.fromarray(a).save(p)
 def make(key):
     kind='Tops' if 'neckf' in SP[key] else 'Socks' if 'top' in SP[key] else 'Bottoms';n=kind+'/'+key
-    me={'Tops':top,'Bottoms':bottom,'Socks':sock}[kind](n,SP[key]);fit=refit(me);return n,me,fit,cover2(me,fit,SP[key],movefit(me,fit,SP[key]))
+    me={'Tops':top,'Bottoms':bottom,'Socks':sock}[kind](n,SP[key]);fit=refit(me);shod=intoshoe(me,fit) if kind=='Socks' else False
+    return n,me,fit,np.maximum(cover2(me,fit,SP[key],movefit(me,fit,SP[key],0 if kind=='Socks' else 14)),shod)
 # ---------------------------------------------------------------- the game's file, read by Assets/Scripts/Sim/Garment.cs
 COVER=512
 def export(path,me,fit,cov,sp):

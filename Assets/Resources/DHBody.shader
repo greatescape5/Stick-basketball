@@ -43,10 +43,10 @@ Shader "DH/Body"
             half face = tex2D(_Edge, at).r * inside.x * inside.y;
             b = lerp(b, tex2D(_Face, at).rgb * 2, face);
             m.g *= 1 - face;
-            // The kit's grey is half as bright as the skin's base colour.
-            half bare = m.r * (1 - l.r) * _Bare;
-            b = lerp(b, min(b * 2, 0.95), bare);
-            m.r -= bare;
+            // Plain skin covers all of the painted top, its seams and soft edges too. 0.847 is the skin's base colour.
+            half bare = saturate(m.r * 4) * (1 - l.r) * _Bare;
+            b = lerp(b, 0.847, bare);
+            m.r = max(0, m.r - bare);
             half hair = max(m.g, l.g * 0.92) * (1 - m.r);
             fixed3 kit = lerp(_Top.rgb, _Shorts.rgb, l.r) * 2.0;
             o.Albedo = b * lerp(lerp(_Skin.rgb * 1.15, _Hair.rgb, hair), kit, m.r) * lerp(0.3, 1, l.b);

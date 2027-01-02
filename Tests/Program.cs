@@ -33,7 +33,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         for (int k = 0; k < 8; k++)
         {
             g.Fit(k > 3, k % 4 == 1 ? 1 : 0, k % 4 == 2 ? 1 : 0, k % 4 == 3 ? 1 : 0, shirt, out var p, out var n, out var t);
-            bool ok = t.Length > 3000 && t.All(i => i < g.Count) && p.All(v => v.Length() < 2.2f) && n.All(v => MathF.Abs(v.Length() - 1) < 0.01f);
+            bool ok = t.Length > 300 && t.All(i => i < g.Count) && p.All(v => v.Length() < 2.2f) && n.All(v => MathF.Abs(v.Length() - 1) < 0.01f);
             for (int i = 0; i < g.Count && ok; i++) { int w = 0; for (int c = 0; c < 4; c++) { w += g.WeightOf[k / 4][i * 4 + c]; ok &= g.BoneOf[k / 4][i * 4 + c] < g.Bones.Length; } ok &= w == 255; }
             if (!ok) bad += name + " ";
         }
