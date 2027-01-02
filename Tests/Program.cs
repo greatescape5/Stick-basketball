@@ -1000,7 +1000,7 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             var g = new GameSim(new GameConfig { Seed = 3 + q, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new[] { Build.Create(Archetype.Lockdown) } }); g.Human[0] = g.Human[1] = default(PlayerInput); var p = g.Players[0]; bool any = false;
             for (int i = 0; i < 20000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0); i++) { if (g.Phase == Phase.Live) g.CheckTo(0); g.Tick(); }
             p.Pos = new Vector3(0.2f, 0, 8.5f); p.Vel = default;
-            for (int i = 0; i < 180 && !any; i++) { g.Players[1].Pos = new Vector3(0, 0, 4.5f); g.Players[1].Vel = default; bool ask = Court.DistToRim(p.Pos) < 7; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = ask ? Vector2.UnitY : default, StickWorld = ask ? -Vector2.UnitY : default }; g.Tick(); any = p.Act != Act.Free; }
+            for (int i = 0; i < 180 && !any; i++) { g.Players[1].Pos = new Vector3(0, 0, 4.5f); g.Players[1].Vel = default; bool ask = Court.DistToRim(p.Pos) < 7; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = ask ? Vector2.UnitY : default, StickWorld = ask ? -Vector2.UnitY : default }; g.Tick(); any = p.Act is Act.Dunk or Act.Dribble or Act.Stagger; }
             if (!any) idle2++;
         }
         Check("asking for a dunk with the way blocked still gets a move", idle2 == 0, $"nothing came out {idle2} times in 8");
