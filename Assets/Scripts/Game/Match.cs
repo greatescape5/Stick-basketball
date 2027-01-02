@@ -32,7 +32,7 @@ namespace DH.Game
         /// <summary>0 faces the baseline, 1 follows the player and 2 watches from the corner, or the sideline in full-court games.</summary>
         int view;
         float swing;
-        float acc, shake, overAt = -1, callAt = -9, rumbleUntil;
+        float acc, shake, shakeAt, overAt = -1, callAt = -9, rumbleUntil;
         string call = "";
         int size = 2, minutes = 5, mate = (int)Archetype.StretchBig, mate2 = (int)Archetype.Lockdown, level = (int)Difficulty.Pro;
 
@@ -190,7 +190,14 @@ namespace DH.Game
                 if (e.Type == Ev.Net) court.Swish(e.Power, g.Turned);
                 if (e.Type == Ev.Score) court.Score(g.Score[0], g.Score[1]);
                 if (e.Type == Ev.GameOver) overAt = Time.time;
-                if (e.Type == Ev.Dunk) { shake = 1; Buzz(0.8f, 0.5f, 0.3f); }
+                if (e.Type == Ev.Dunk)
+                {
+                    // Harder for a faster run, a big dunk, and harder still over somebody.
+                    Sim.Player d = g.Players[e.Player];
+                    shake = Mathf.Max(shake, Mathf.Clamp(0.45f + d.Speed * 0.09f + (d.Dunk >= DunkStyle.Windmill && d.Dunk != DunkStyle.OneHand ? 0.2f : 0), 0.6f, 1.1f));
+                    Buzz(0.5f + 0.4f * Mathf.Min(shake, 1), 0.5f, 0.3f);
+                }
+                if (e.Type == Ev.Poster) shake = 1.35f;
                 if (e.Type == Ev.Block || e.Type == Ev.Knockdown) { shake = Mathf.Max(shake, 0.4f); Buzz(0.4f, 0.4f, 0.15f); }
                 if (!string.IsNullOrEmpty(e.Text)) { call = e.Text; callAt = Time.time; }
             }
@@ -239,10 +246,13 @@ namespace DH.Game
                 if (view == 0) at.z = Mathf.Clamp(at.z, g.Config.Full ? -4.5f : 0, g.Config.Full ? Court.Length + 4.5f : 19.5f);
             }
             float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : view == 1 ? 5 : view == 0 ? swing > 0 && swing < 1 ? 7 : 4.5f : 2.6f));
-            shake *= Mathf.Exp(-dt * 7);
+            shake *= Mathf.Exp(-dt * 5);
+            shakeAt += dt;
             cam.transform.position = Vector3.Lerp(cam.transform.position, at, s);
             look = Vector3.Lerp(look, to, s);
-            cam.transform.LookAt(look + Vector3.up * (Mathf.Sin(Time.time * 58) * 0.06f * shake));
+            cam.transform.LookAt(look);
+            // A dunk jolts the picture down first, then rattles it. Turning only, so the camera never drifts off its mark.
+            if (shake > 0.01f && !replay && !locker) cam.transform.rotation *= Quaternion.Euler(1.5f * shake * Mathf.Cos(shakeAt * 44), 0.8f * shake * Mathf.Sin(shakeAt * 37), 1.1f * shake * Mathf.Sin(shakeAt * 51));
             cam.fieldOfView = 46;
             if (view == 0 && !locker && !replay) court.Clear(cam.transform.position.x, cam.transform.position.z); else court.ShowAll();
         }

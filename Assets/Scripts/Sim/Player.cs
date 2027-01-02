@@ -67,6 +67,7 @@ namespace DH.Sim
         /// <summary>How high a dunk floats above the rim before it comes down on it, and the speed it is carrying through.</summary>
         internal float Loft, Carry;
         internal int Met;                    // who has already had a hand on this dunk
+        internal float Coast;                // seconds left of running out a dunk after landing
         internal bool Grip;                  // asked to hang on the rim once the dunk was down
         /// <summary>Where the hands hold the rim.</summary>
         internal Vector3 Hold;

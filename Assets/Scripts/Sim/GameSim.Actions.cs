@@ -283,7 +283,7 @@ namespace DH.Sim
         }
 
         static bool Fancy(DunkStyle s) => s >= DunkStyle.Windmill && s != DunkStyle.OneHand;
-        static float DunkTime(Player p, DunkStyle s) => M.Clamp(0.36f + Court.DistToRim(p.Pos) * 0.115f, 0.45f, 0.95f) + (s == DunkStyle.Windmill360 || s == DunkStyle.Legs360 ? 0.26f : Fancy(s) ? 0.16f : 0);
+        static float DunkTime(Player p, DunkStyle s) => MathF.Min(M.Clamp(0.36f + Court.DistToRim(p.Pos) * 0.115f, 0.45f, 0.95f), MathF.Max(0.54f, (Court.DistToRim(p.Pos) - 0.5f) / (0.75f * MathF.Max(1, p.Speed)))) + (s == DunkStyle.Windmill360 || s == DunkStyle.Legs360 ? 0.26f : Fancy(s) ? 0.16f : 0);
 
         /// <summary>The fake is over and the body goes.</summary>
         void Burst(Player p)
@@ -474,7 +474,7 @@ namespace DH.Sim
             // A little more hang time than real legs have, and a lot more for the big ones.
             p.Loft = M.Lerp(0.04f, 0.14f, p.Build.R.Vertical / 99f) + (Fancy(s) ? 0.22f : 0);
             // What is left of the run once they are at the rim.
-            p.Carry = M.Clamp(p.Into.Length() / dur * 0.8f, 1.6f, 4.2f);
+            p.Carry = M.Clamp(MathF.Min(p.Into.Length() * 0.9f, (p.To - p.From).Length() * 1.6f) / dur, 2.2f, 5.5f);
             p.Met = 0;
             p.Hand = p.ShotHand;
             p.Stamina = MathF.Max(0, p.Stamina - 0.1f);
@@ -578,7 +578,8 @@ namespace DH.Sim
             p.Dig += ((p.Plant > 0 ? 1 : 0) - p.Dig) * (p.Plant > 0 ? 0.45f : 0.16f);
             if (p.Act != Act.Layup && p.Act != Act.Dunk && p.Act != Act.Hang) p.Pos += M.Flat(p.Vel) * Dt;
             p.Pos.X = M.Clamp(p.Pos.X, -Court.FenceX + 0.35f, Court.FenceX - 0.35f);
-            p.Pos.Z = Config.Full ? M.Clamp(p.Pos.Z, -2.4f, Court.Length + 2.4f) : M.Clamp(p.Pos.Z, -1.9f, Court.FenceFrontZ - 0.35f);
+            p.Pos.Z = Config.Full ? M.Clamp(p.Pos.Z, -2.4f, Court.Length + 2.4f) : M.Clamp(p.Pos.Z, Court.FenceBackZ + 0.4f, Court.FenceFrontZ - 0.35f);
+            if (!Config.Full && p.Pos.Z <= Court.FenceBackZ + 0.4f && p.Vel.Z < 0) p.Vel.Z = 0;
             // The padded pole behind the board.
             Vector3 pole = p.Pos - new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
             float far = M.Flat(pole).Length();
@@ -645,10 +646,20 @@ namespace DH.Sim
             if (p.HandsUp) max *= p.Hands == 2 ? 0.66f : 0.82f;
             if (ball) max *= M.Lerp(0.86f, 0.97f, r.Handles / 99f);
             if (p.Hot) max *= 1.04f;
-            Drive(p, want * max, max, M.Lerp(0.82f, 1.2f, (r.Speed - (p.Build.Weight - 90) * 0.5f) / 99f));
+            // Running out a dunk: the legs go with it instead of stopping dead. Turning back the other way cuts it short.
+            p.Coast -= Dt * (Phase == Phase.Live && Vector3.Dot(want, p.Vel) < -0.3f ? 2.5f : 1);
+            if (p.Coast > 0 && p.Speed > 1 && want.Length() * max < p.Speed + 0.5f) 
+            {
+                p.Vel *= 1 - 4.5f * Dt / p.Speed;
+                // Curving away along the fence rather than into it.
+                float room = 3.5f * (Config.Full ? p.Pos.Z > Court.Length / 2 ? Court.Length + 2.4f - p.Pos.Z : p.Pos.Z + 2.4f : p.Pos.Z - Court.FenceBackZ - 0.4f), fast = p.Speed, back = p.Pos.Z > Court.Length / 2 ? 1 : -1;
+                if (p.Vel.Z * back > room) p.Vel = new Vector3(MathF.Sqrt(MathF.Max(0, fast * fast - room * room)) * (MathF.Abs(p.Vel.X) > 0.1f ? MathF.Sign(p.Vel.X) : p.Hand), 0, room * back);
+            }
+            else Drive(p, want * max, max, M.Lerp(0.82f, 1.2f, (r.Speed - (p.Build.Weight - 90) * 0.5f) / 99f));
 
             float yaw = p.Facing;
-            if (p.Post) yaw = M.Yaw(p.Pos);                          // back to the basket
+            if (p.Coast > 0 && p.Speed > 1) yaw = M.Yaw(p.Vel);
+            else if (p.Post) yaw = M.Yaw(p.Pos);                          // back to the basket
             else if (p.Stance || p.HandsUp || !ball && p.Team != Possession && !p.Sprinting) yaw = M.Yaw(Ball.Pos - p.Pos);
             else if (want.Length() > 0.15f) yaw = M.Yaw(want);
             else if (ball) yaw = M.Yaw((p.Eyes ?? Vector3.Zero) - p.Pos);
@@ -785,7 +796,7 @@ namespace DH.Sim
                 Shoot(p, Rng.Gauss() * w, Rng.Gauss() * w, default, 0.42f);
                 Emit(Ev.Release, p.Id);
             }
-            if (s >= 1.33f) { p.Pos.Y = 0; p.Vel *= 0.2f; p.FollowThrough = 0; p.Land = 1; p.Set(Act.Free, 0); }
+            if (s >= 1.33f) { p.Pos.Y = 0; p.Vel *= 0.7f; p.Coast = 0.45f; p.FollowThrough = 0; p.Land = 1; p.Set(Act.Free, 0); }
         }
 
         /// <summary>
@@ -799,8 +810,10 @@ namespace DH.Sim
             if (push && p.Prev.Stick.Length() <= 0.6f) p.Grip = true;
             if (!push) p.Grip = false;
             bool two = p.Dunk == DunkStyle.TwoHand || p.Dunk == DunkStyle.Reverse;
-            if (p.T > (two ? 0.2f : 0.1f) && !(p.Grip && p.T < 1.2f))
+            if (p.T > (two ? 0.14f : 0.05f) && !(p.Grip && p.T < 1.2f))
             {
+                p.Vel = PastPole(p);
+                p.Coast = 0.8f;
                 p.JumpH = p.Load = 0;
                 p.Set(Act.Jump, 9);
                 p.Released = true;
@@ -817,6 +830,17 @@ namespace DH.Sim
             p.Pos.Y += Lift(off) - Lift(was);
         }
 
+        /// <summary>The way they are already going, bent to one side if the pole behind the basket is in the way.</summary>
+        static Vector3 PastPole(Player p)
+        {
+            Vector3 v = M.Flat(p.Vel);
+            if (v.Z > -0.8f) return v;
+            float to = -1.95f - p.Pos.Z, x = p.Pos.X + v.X / v.Z * to;
+            if (MathF.Abs(x) > 0.75f) return v;
+            x = MathF.Abs(x) > 0.1f ? 0.75f * MathF.Sign(x) : 0.75f * p.Hand;
+            return M.Norm(new Vector3(x - p.Pos.X, 0, to), v) * v.Length();
+        }
+
         static Vector3 Through(Player p) => M.Norm(p.To - p.From, -Approach(p));
 
         /// <summary>A defender in the air with a hand on the ball can stop it. What decides it is who is higher, who is stronger, and how much speed is behind it.</summary>
@@ -830,7 +854,7 @@ namespace DH.Sim
                 if (near > 0.3f) continue;
                 p.Met |= 1 << o.Id;
                 Ratings a = p.Build.R, b = o.Build.R;
-                float stop = 0.42f + (b.Interior + b.Block - a.Dunk - a.Strength) / 240f - (p.Carry * p.Mass / o.Mass - 3f) * 0.08f + (o.Pos.Y - p.Pos.Y) * 0.2f
+                float stop = 0.42f + (b.Interior + b.Block - a.Dunk - a.Strength) / 240f - (p.Carry * p.Mass / o.Mass - 3.7f) * 0.08f + (o.Pos.Y - p.Pos.Y) * 0.2f
                     + (Fancy(p.Dunk) ? 0.12f : 0) + (Has(o.Team, Chemistry.Wall) ? 0.05f : 0);
                 if (Rng.Chance(M.Clamp(stop, 0.06f, 0.75f)))
                 {
@@ -890,7 +914,7 @@ namespace DH.Sim
                 return;
             }
             // Who gets put on the floor depends on how hard the dunker came in and how big each of them is.
-            float force = p.Mass * p.Carry / (d == null ? 1 : d.Mass * 3f);
+            float force = p.Mass * p.Carry / (d == null ? 1 : d.Mass * 3.7f);
             bool poster = d != null && (d.Act == Act.Jump && Rng.Chance(M.Clamp(0.55f * force, 0.15f, 0.9f)) || M.FlatDist(d.Pos, p.Pos) < 0.75f && Rng.Chance(M.Clamp(0.33f * force, 0.05f, 0.6f)));
             if (poster)
             {
