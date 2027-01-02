@@ -433,25 +433,28 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
 // --- the shootaround behind the main menu
 {
     var full = new[] { Archetype.Slasher, Archetype.HiFlyer, Archetype.Sharpshooter, Archetype.GlassCleaner, Archetype.Playmaker };
-    bool apart = true, busy = true, clear = true, steady = true; int framed = 0, ticks = 0, cuts = 0, action = 0; var starred = new HashSet<int>(); var taken = new int[5, 5];
+    bool apart = true, busy = true, smooth = true, above = true, clear = true, inView = true; var taken = new int[5, 5]; float turned = 0;
     foreach (int n in new[] { 1, 2, 5 })
     {
-        var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; float age = 0; var was = eye.At; var pace = Vector3.Zero; bool shown = false;
-        if (eye.Star != 0) steady = false;
+        var w = new Warmup(full.Take(n).Select(Build.Create).ToArray(), 7 + n); var eye = new Drone(w); var idle = new float[n]; var was = eye.At; var pace = Vector3.Zero;
         for (int k = 0; k < 60 * 180; k++)
         {
-            w.Tick(); eye.Step(GameSim.Dt); ticks++; if (n == 5) starred.Add(eye.Star);
-            if (eye.Age < age) { cuts++; if (shown) action++; shown = false; } else { var v = (eye.At - was) / GameSim.Dt; steady &= v.Length() < 12 && (eye.Age < 0.1f || (v - pace).Length() < 0.4f); pace = v; }
-            age = eye.Age; was = eye.At;
+            float from = M.Yaw(eye.At - new Vector3(0.3f, 0, 5.2f)); w.Tick(); eye.Step(GameSim.Dt);
+            var v = (eye.At - was) / GameSim.Dt; smooth &= v.Length() < 4 && (k == 0 || (v - pace).Length() < 0.1f); pace = v; was = eye.At;
+            if (eye.Age > Drone.Leave + Drone.Climb)
+            {
+                // Over the tallest tree, and short of the walls round the park.
+                above &= eye.At.Y > 8.5f; clear &= eye.At.X is > -19 and < 23 && eye.At.Z is > -11 and < 27;
+                float d = M.Yaw(eye.At - new Vector3(0.3f, 0, 5.2f)) - from; if (n == 5) turned += d < -3 ? d + 2 * MathF.PI : d > 3 ? d - 2 * MathF.PI : d;
+                // A 46 degree lens: everyone stays within its height.
+                for (int i = 0; i < n; i++) inView &= Vector3.Dot(Vector3.Normalize(w.At(i).Pos + Vector3.UnitY - eye.At), Vector3.Normalize(eye.To - eye.At)) > MathF.Cos(0.62f);
+            }
             for (int i = 0; i < n; i++)
             {
-                bool shot = w.Games[i].Events.Any(e => e.Type is Ev.Release or Ev.Dunk); shown |= shot && i == eye.Star;
-                idle[i] = shot ? 0 : idle[i] + GameSim.Dt; busy &= idle[i] < 35;
+                idle[i] = w.Games[i].Events.Any(e => e.Type is Ev.Release or Ev.Dunk) ? 0 : idle[i] + GameSim.Dt; busy &= idle[i] < 35;
                 clear &= (w.At(i).Pos + new Vector3(0, 1, 0) - eye.At).Length() > 1;
                 for (int j = 0; j < i; j++) apart &= M.FlatDist(w.At(i).Pos, w.At(j).Pos) > 0.5f || MathF.Abs(w.At(i).Pos.Y - w.At(j).Pos.Y) > 1;
             }
-            // Within a wide screen's view of the middle of what the camera looks at.
-            var s = w.At(eye.Star).Pos + new Vector3(0, 1.1f, 0); if (Vector3.Dot(Vector3.Normalize(s - eye.At), Vector3.Normalize(eye.To - eye.At)) > 0.93f) framed++;
         }
         if (n == 5) for (int i = 0; i < n; i++) for (int s = 0; s < 5; s++) taken[i, s] = w.Taken[i, s];
     }
@@ -460,8 +463,8 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
         Of(0, Warmup.Shot.Dunk) * 2 > All(0) && Of(1, Warmup.Shot.Dunk) * 4 > All(1) * 3 && Of(2, Warmup.Shot.Three) * 4 > All(2) * 3 && Of(3, Warmup.Shot.Dunk) + Of(3, Warmup.Shot.PutBack) == All(3) && All(3) > 5,
         string.Join(", ", Enumerable.Range(0, 5).Select(i => $"{full[i]} {All(i)} shots")));
     Check("menu shootaround: nobody gets stuck or stands in anyone else", busy && apart);
-    Check("menu camera: opens on the main player, shows everyone, moves smoothly and hits nobody", steady && clear && starred.Count == 5);
-    Check("menu camera: keeps its player in view, and nearly every cut has a shot in it", framed > ticks * 0.95f && action > cuts * 0.8f, $"in view {100f * framed / ticks:0}%, {action} of {cuts} cuts");
+    Check("menu camera: one smooth shot with no cuts, clear of players and buildings", smooth && clear);
+    Check("menu camera: circles above the trees with everyone in view", above && inView && turned > 2.9f * 2 * MathF.PI, $"{turned / 2 / MathF.PI:0.0} laps in three minutes");
 }
 
 // --- tutorial: a scripted learner does what each lesson asks
