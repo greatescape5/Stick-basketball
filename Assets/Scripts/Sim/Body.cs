@@ -1099,6 +1099,8 @@ namespace DH.Sim
                 Vector3 pull = M.Flat(p.Pos - Pos[J.Pelvis]) * 0.06f;
                 for (int i = 0; i < J.Count; i++) { Pos[i] += pull; prev[i] += pull * 0.8f; }
             }
+            Vector3 pole = new Vector3(0, 0, p.Pos.Z > Court.Length / 2 ? Court.Length + 1.95f : -1.95f);
+            bool post = M.FlatDist(p.Pos, pole) < 2.2f;
             for (int it = 0; it < 6; it++)
             {
                 for (int i = 0; i < len.Length; i++)
@@ -1110,6 +1112,15 @@ namespace DH.Sim
                     d *= 0.5f * (l - len[i]) / l;
                     Pos[a] += d; Pos[b] -= d;
                 }
+                // Nothing ends up inside the pole behind the basket, standing or falling.
+                if (post)
+                    for (int i = 0; i < J.Count; i++)
+                    {
+                        Vector3 d = M.Flat(Pos[i]) - pole;
+                        float l = d.Length(), r = i == J.Head || i == J.Neck ? 0.3f : 0.24f;
+                        if (Pos[i].Y > 2.2f || l >= r) continue;
+                        Pos[i] += (l > 1e-3f ? d / l : Vector3.UnitZ) * (r - l);
+                    }
                 if (muscle < 0.95f) Apart(p.Build.Height / 1.95f);
                 for (int i = 0; i < J.Count; i++)
                 {

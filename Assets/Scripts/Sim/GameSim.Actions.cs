@@ -111,12 +111,12 @@ namespace DH.Sim
             if (i.Sprint && i.Stick.Length() > 0.6f && (stickHit || p.AskAt > 0) && AtRim(p) && !NeedsClear && Dunker(p))
             {
                 bool big = i.Stick.Y < -0.4f || MathF.Abs(i.Stick.X) > 0.6f && i.Stick.Y < 0.4f;
-                if (!stickHit || Court.DistToRim(p.Pos) < 8.5f && (i.Stick.Y > 0.6f || big && Big(p) && p.Speed > 4.2f && OpenLane(p))) { p.Ask = i.Stick; p.AskAt = Time; }
+                if (!stickHit || Court.DistToRim(p.Pos) < 11 && (i.Stick.Y > 0.6f || big && Big(p) && OpenLane(p))) { p.Ask = i.Stick; p.AskAt = Time; }
             }
             if (p.AskAt > 0)
             {
                 bool big = p.Ask.Y < -0.4f || MathF.Abs(p.Ask.X) > 0.6f && p.Ask.Y < 0.4f;
-                if (!i.Sprint || !AtRim(p) || Time - p.AskAt > 0.6f || stickHit && p.AskAt < Time) p.AskAt = -9;
+                if (!i.Sprint || !AtRim(p) || Time - p.AskAt > 1 || stickHit && p.AskAt < Time) p.AskAt = -9;
                 else if (big && CanFly(p) || CanDunk(p)) { p.AskAt = -9; StartDunk(p, p.Ask); return; }
                 else return;
             }
@@ -457,7 +457,12 @@ namespace DH.Sim
         }
 
         /// <summary>Moving, and toward the basket.</summary>
-        static bool AtRim(Player p) => p.Speed > 2 && p.Pos.Z > 0 && Vector3.Dot(p.Vel, M.Norm(-M.Flat(p.Pos), Vector3.UnitZ)) > p.Speed * 0.8f;
+        static bool AtRim(Player p)
+        {
+            Vector3 to = M.Norm(-M.Flat(p.Pos), Vector3.UnitZ), push = new Vector3(p.In.Move.X, 0, p.In.Move.Y);
+            // Just setting off counts too, by where they are being told to go.
+            return p.Pos.Z > 0 && (p.Speed > 2.5f ? Vector3.Dot(p.Vel, to) > p.Speed * 0.8f : push.Length() > 0.5f && Vector3.Dot(push, to) > push.Length() * 0.8f);
+        }
         static bool Dunker(Player p) => p.Build.R.Dunk >= 40 && p.StandReach + p.Leap + 0.12f > Court.RimY && p.Stamina > 0.08f;
 
         /// <summary>Running at an open rim fast enough to take off from well out.</summary>
@@ -512,6 +517,8 @@ namespace DH.Sim
                 // Too close for the speed: a shorter gather, then a quicker jump. Too far for it: take longer over both.
                 float least = run * 0.75f, dip = Fancy(s) ? 0.38f : 0.2f, most = MathF.Max(3.4f, run * 1.02f);
                 for (int k = 0; k < 12 && Speed(gather, air) < least; k++) if (gather > dip) gather -= 0.02f; else if (air > (Turns(s) ? 0.61f : Fancy(s) ? 0.52f : 0.36f)) air -= 0.02f;
+                // Asked for late at a sprint: a quick gather and a quick jump keep the speed, rather than floating up and stopping.
+                for (int k = 0; k < 24 && Speed(gather, air) < run * 0.65f; k++) if (gather > 0.2f) gather -= 0.02f; else if (air > 0.46f) air -= 0.02f;
                 for (int k = 0; k < 14 && Speed(gather, air) > most; k++) { gather += 0.015f; air += 0.02f; }
             }
             p.Lift = MathF.Round(gather / Dt) * Dt;
@@ -527,7 +534,7 @@ namespace DH.Sim
             // A little more hang time than real legs have, and a lot more for the big ones.
             p.Loft = M.Lerp(0.04f, 0.14f, p.Build.R.Vertical / 99f) + (Fancy(s) ? 0.22f : 0);
             // What is left of the run once they are at the rim.
-            p.Carry = M.Clamp(p.Fly, 2.2f, 6);
+            p.Carry = M.Clamp(MathF.Max(p.Fly, run * 0.7f), 2.2f, 6);
             p.Whirl = 0;
             p.Met = 0;
             p.Hand = p.ShotHand;

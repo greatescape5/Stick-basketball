@@ -909,7 +909,7 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
                     if (late[i] > 0 && p.Act == Act.Free && p.Pos.Y <= 0) { var way = M.Norm(-from[i], default); past.Add(Vector3.Dot(M.Flat(p.Pos), way)); land.Add(M.Flat(p.Vel).Length()); far[i] = 0; stop[i] = g.Time + 0.7f; late[i] = 0; }
                     if (p.Act is Act.Hang) foreach (int j in new[] { J.Head, J.Chest }) if (MathF.Abs(dolls[i].Pos[j].X) < Court.BoardHalfW && dolls[i].Pos[j].Y + 0.1f > Court.BoardBottom) board = MathF.Min(board, MathF.Abs(dolls[i].Pos[j].Z - Court.BoardZ));
                     if (stop[i] > 0 && g.Time > stop[i]) { stop[i] = 0; if (quick[i] > 4) outs.Add(far[i]); else if (quick[i] < 2.5f) slow.Add(far[i]); } if (stop[i] > 0) far[i] = MathF.Max(far[i], p.Pos.Length()); float v1 = M.FlatDist(p.Pos, was[i]) / GameSim.Dt; if (did[i] == Act.Dunk && p.Act == Act.Hang && v1 < pace[i] * 0.6f) hitch++; pace[i] = v1;
-                    foreach (int j in new[] { J.HaL, J.HaR, J.ElL, J.ElR, J.ShL, J.ShR, J.Head, J.FtL, J.FtR }) { var at = dolls[i].Pos[j]; if (g.Phase == Phase.Live || g.Phase == Phase.Dead) fence = MathF.Max(fence, MathF.Max(Court.FenceBackZ - at.Z, MathF.Abs(at.X) - Court.FenceX)); if (at.Y < 2.1f && p.OnFeet) pole = MathF.Min(pole, M.FlatDist(at, new Vector3(0, 0, -1.95f))); }
+                    foreach (int j in new[] { J.HaL, J.HaR, J.ElL, J.ElR, J.ShL, J.ShR, J.Head, J.FtL, J.FtR }) { var at = dolls[i].Pos[j]; if (g.Phase == Phase.Live || g.Phase == Phase.Dead) fence = MathF.Max(fence, MathF.Max(Court.FenceBackZ - at.Z, MathF.Abs(at.X) - Court.FenceX)); if (at.Y < 2.1f) pole = MathF.Min(pole, M.FlatDist(at, new Vector3(0, 0, -1.95f))); }
                     rear = MathF.Min(rear, p.Pos.Z); did[i] = p.Act; was[i] = p.Pos;
                     foreach (var e in g.Events) if (i == 0 && e.Type == Ev.Poster) posters++;
                 }
@@ -972,12 +972,27 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             p.Pos = new Vector3(0.3f, 0, 11); bool went = false; float floor = 0; int asked = 0;
             for (int i = 0; i < 300 && !(went && p.Act != Act.Dunk); i++)
             {
-                bool ask = Court.DistToRim(p.Pos) < (!tap ? 8 : y > 0 ? 5 : 6.8f); if (ask) asked++;
+                bool ask = Court.DistToRim(p.Pos) < 8.2f; if (ask) asked++;
                 g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = ask && (!tap || asked < 6) ? new Vector2(0, y) : default }; g.Tick();
                 if (p.Act == Act.Dunk) { went = true; if (p.Pos.Y <= 0) floor += GameSim.Dt; }
             }
             if (!went) early += $" {type} {(y > 0 ? "up" : "down")} {(tap ? "tap" : "hold")}"; else if (y < 0) dip = MathF.Min(dip, floor);
         }
+        // Late at a sprint, and from a standing start well out.
+        float holds = 9; string dead = "";
+        foreach (var type in new[] { Archetype.Slasher, Archetype.HiFlyer }) foreach (float y in new[] { 1f, -1f }) foreach (bool stand in new[] { false, true })
+        {
+            var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(type) }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+            p.Pos = new Vector3(0.3f, 0, 9.5f); p.Vel = default; bool went = false; float run = 0, air = 9; var was = p.Pos;
+            for (int i = 0; i < 300 && !(went && p.Act != Act.Dunk); i++)
+            {
+                if (p.Act == Act.Free) run = p.Speed;
+                g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = i > 3 && (stand || Court.DistToRim(p.Pos) < 3.1f) ? new Vector2(0, y) : default }; was = p.Pos; g.Tick();
+                if (p.Act == Act.Dunk) { went = true; if (p.Pos.Y > 0.1f) air = MathF.Min(air, M.FlatDist(p.Pos, was) / GameSim.Dt); }
+            }
+            if (!went) dead += $" {type} {y} {stand}"; else if (!stand) holds = MathF.Min(holds, air / run);
+        }
+        Check("a late press keeps most of the run, and an early one from standing still dunks", dead == "" && holds > 0.5f, $"{dead} {100 * holds:0}% of the speed kept in the air");
         Check("a dunk asked for early goes up once it is in range, with the whole gather", early == "" && dip > 0.33f, $"{early} big dunks gather for {dip:0.00} s at least");
         Check("arms land on the rim and never go through it", iron > Court.RimTube + 0.01f, $"the middle of an arm no closer than {100 * iron:0.0} cm to the middle of the iron");
     }
