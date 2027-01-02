@@ -313,7 +313,7 @@ namespace DH.Sim
             p.DribblesSinceCatch = 0;
             p.HandsUp = false;
             p.FollowThrough = 0;
-            p.LobAt = p.BounceAt = -9;
+            p.LobAt = p.BounceAt = p.NextPassAt = -9;
             p.WaitShootUp = p.In.Shoot;
             p.WaitPostUp = p.In.Stance;   // still held from boxing out
         }
@@ -650,10 +650,11 @@ namespace DH.Sim
                 target += M.Right(yaw) * trail.X + M.Dir(yaw) * trail.Z;
                 target.Y = MathF.Max(Court.BallR, target.Y + trail.Y);
             }
+            if (h.Act == Act.Pass) target = Body.Bring(h, was + M.Flat(h.Vel) * Dt);
             if (h.Act != Act.Gather && h.Act != Act.PumpFake) target = Body.Around(h, Ball, Time, target, pose);
             // Hands pull the ball in, so catches do not teleport it.
             Vector3 d = target - was;
-            float max = 14f * Dt + h.Speed * Dt;
+            float max = (h.Act == Act.Pass ? 20f : 14f) * Dt + h.Speed * Dt;
             Ball.Pos = d.Length() > max ? was + d / d.Length() * max : target;
             Ball.Vel = (Ball.Pos - was) / Dt;
             // Fingers kill the spin, and a dribble pushed forward rolls a little.

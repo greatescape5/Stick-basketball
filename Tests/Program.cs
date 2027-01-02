@@ -337,6 +337,57 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         }
         Check($"a {kind} pass leaves from the hands", thrown == 16 && late == 0 && turn < 25 && gap < 0.4f && path > 0.2f && off < (kind == "no-look" ? 75 : 50), $"{thrown} of 16 thrown, {off:0} degrees off line at most, {100 * gap:0} cm from a hand, no nearer than {100 * path:0} cm to the middle of the body, turning {turn:0} degrees a frame");
     }
+    // From the press to the release, standing or at a sprint: the ball goes round the body, the head stays up and nobody waits for it.
+    foreach (bool run in new[] { false, true }) foreach (string kind in new[] { "chest", "no-look" })
+    {
+        float spine = 9, nod = 0; int longest = 0, thrown = 0;
+        for (int a = 0; a < 8; a++) for (int q = 0; q < 4; q++)
+        {
+            var b = Build.Create(q < 2 ? Archetype.GlassCleaner : Archetype.Playmaker); b.Lefty = q % 2 == 1;
+            var g = new GameSim(new GameConfig { Seed = 3 + a, Practice = true, Home = new[] { b, Build.Create(Archetype.HiFlyer) }, Away = new Build[0] });
+            var p = g.Players[0]; var m = g.Players[1]; g.Human[0] = default(PlayerInput); g.Human[1] = default(PlayerInput);
+            for (int i = 0; i < 400 && !(g.Phase == Phase.Live && g.Holder == p && p.CanAct && g.PhaseTime > 0.5f); i++) g.Tick();
+            p.Pos = new Vector3(0, 0, run ? 11.5f : 10); p.Vel = default; p.Facing = MathF.PI; var doll = new Ragdoll(); int hold = 0, at = 30 + q * 4; float head = 0;
+            for (int i = 0; i < 120 && g.Ball.State == BallState.Held; i++)
+            {
+                if (p.CanAct) { if (!run) p.Facing = MathF.PI; m.Pos = p.Pos + M.Dir(p.Facing + a * MathF.PI / 4) * 5; }
+                bool tap = i == at + 6 || i == at && kind == "no-look";
+                g.Human[0] = new PlayerInput { Move = run ? new Vector2(0, -1) : default, Sprint = run, Pass = tap && kind == "chest", Bounce = tap && kind == "no-look" };
+                g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt); var o = doll.Pos;
+                if (p.Act == Act.Pass && g.Ball.State == BallState.Held)
+                {
+                    hold++; nod = MathF.Max(nod, MathF.Abs(o[J.Head].Y - head));
+                    foreach (var (lo, hi) in new[] { (o[J.Pelvis], o[J.Neck]), (o[J.Neck], o[J.Head]) })
+                        spine = MathF.Min(spine, (g.Ball.Pos - lo - (hi - lo) * M.Clamp01(Vector3.Dot(g.Ball.Pos - lo, hi - lo) / (hi - lo).LengthSquared())).Length());
+                }
+                head = o[J.Head].Y;
+            }
+            longest = Math.Max(longest, hold); if (g.Ball.State == BallState.Pass) thrown++;
+        }
+        Check($"turning for a {kind} pass {(run ? "at a sprint" : "standing")} takes the ball round the body", thrown == 32 && spine > 0.28f && nod < 0.06f && longest <= 9, $"{thrown} of 32 thrown, {100 * spine:0} cm from the spine at the nearest, the head moves {100 * nod:0} cm a frame at most, {longest} frames at most");
+    }
+    // A pass pressed during a dribble move comes out as soon as the move is over, as the pass that was pressed.
+    {
+        string wrong = ""; int slow = 0;
+        foreach (string kind in new[] { "chest", "icon", "lob", "bounce", "no-look", "alley-oop" }) foreach (var stick in new[] { new Vector2(1, 0), new Vector2(-1, 0), new Vector2(0, 1) }) foreach (int after in new[] { 1, 8, 16 })
+        {
+            var g = new GameSim(new GameConfig { Seed = 5, Practice = true, Home = new[] { Build.Create(Archetype.Playmaker), Build.Create(Archetype.HiFlyer) }, Away = new Build[0] });
+            var p = g.Players[0]; var m = g.Players[1]; g.Human[0] = default(PlayerInput); g.Human[1] = default(PlayerInput);
+            for (int i = 0; i < 400 && !(g.Phase == Phase.Live && g.Holder == p && p.CanAct && g.PhaseTime > 0.5f); i++) g.Tick();
+            p.Pos = new Vector3(1, 0, 8); p.Vel = default; int began = -1, ended = -1, left = -1; bool pressed = false;
+            for (int i = 0; i < 120 && left < 0; i++)
+            {
+                m.Pos = new Vector3(-1, 0, 4); m.Vel = default;
+                if (began < 0 && p.Act == Act.Dribble) began = i; if (began >= 0 && ended < 0 && p.Act != Act.Dribble) ended = i;
+                bool one = began >= 0 && i == began + after, two = began >= 0 && i == began + after + 5, twice = kind is "no-look" or "alley-oop", tap = one || two && twice; pressed |= one && p.Act == Act.Dribble;
+                g.Human[0] = new PlayerInput { Stick = i < 4 ? stick : default, StickWorld = i < 4 ? new Vector2(stick.X, -stick.Y) : default, Icon = kind == "icon" && began >= 0, Pass = tap && kind is "chest" or "icon", Lob = tap && kind is "lob" or "alley-oop", Bounce = tap && kind is "bounce" or "no-look" };
+                g.Tick(); if (g.Ball.State == BallState.Pass) left = i;
+            }
+            bool right = left >= 0 && pressed && g.Ball.Lob == kind is "lob" or "alley-oop" && (kind == "alley-oop") == (m.Act == Act.Dunk);
+            if (!right) wrong += $" {kind} {stick} {after}"; else slow = Math.Max(slow, left - Math.Max(ended, began + after));
+        }
+        Check("a pass pressed during a dribble move is thrown when it ends", wrong == "" && slow < 26, $"{slow} ticks after the move and the press at most{(wrong == "" ? "" : ", missing:" + wrong)}");
+    }
     // Whenever it is asked for, a big dunk grows out of the stride: no leg kicks out as it starts.
     {
         float kick = 0; string where = ""; int dunks = 0;

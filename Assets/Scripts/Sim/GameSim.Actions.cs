@@ -55,14 +55,50 @@ namespace DH.Sim
             else if (Down(i.Bounce, w.Bounce)) p.Set(Act.Charge, 0.8f);
         }
 
+        /// <summary>A pass pressed during a dribble move is thrown when the move ends. The last press counts.</summary>
+        void KeepPass(Player p, PlayerInput i, PlayerInput w)
+        {
+            void Keep(Player.Throw kind, Player to = null) { p.NextPass = kind; p.NextPassTo = to?.Id ?? -1; p.NextPassAt = Time; p.LobAt = p.BounceAt = p.NextAt = -9; }
+            if (i.Icon)
+            {
+                int pick = Down(i.Pass, w.Pass) ? 0 : Down(i.Bounce, w.Bounce) ? 1 : Down(i.Shoot, w.Shoot) ? 2 : Down(i.Lob, w.Lob) ? 3 : -1;
+                if (pick >= 0 && MateAt(p, pick) is Player t) Keep(Player.Throw.Chest, t);
+                return;
+            }
+            // A single tap goes on waiting for the second one, as it does outside a move.
+            if (Down(i.Lob, w.Lob) && Time > p.NoLobUntil)
+            {
+                if (Time - p.LobAt < DoubleTap) Keep(Player.Throw.Oop);
+                else { p.LobAt = Time; p.BounceAt = p.NextPassAt = p.NextAt = -9; }
+            }
+            if (Down(i.Bounce, w.Bounce))
+            {
+                if (Time - p.BounceAt < DoubleTap) Keep(Player.Throw.Special);
+                else { p.BounceAt = Time; p.LobAt = p.NextPassAt = p.NextAt = -9; }
+            }
+            if (Down(i.Pass, w.Pass)) Keep(Player.Throw.Chest);
+        }
+
         void OnBall(Player p, PlayerInput i, PlayerInput w, bool stickHit)
         {
             if (Down(i.Screen, w.Screen)) { ScreenFor = p.Id; ScreenUntil = Time + 3.5f; }
             p.Going += (MathF.Min(M.FlatDist(p.Pos, p.BallAt) / Dt, 8) - p.Going) * 0.15f;
             p.BallAt = p.Pos;
             // A press that comes while a move is finishing is kept for the end of it.
-            if (stickHit && (p.Act == Act.Dribble || p.CanAct && p.MoveCooldown > 0)) { p.Next = i.Stick; p.NextWorld = i.StickWorld; p.NextAt = Time; stickHit = false; }
+            if (stickHit && (p.Act == Act.Dribble || p.CanAct && p.MoveCooldown > 0)) { p.Next = i.Stick; p.NextWorld = i.StickWorld; p.NextAt = Time; p.NextPassAt = -9; stickHit = false; }
+            if (p.Act == Act.Dribble) KeepPass(p, i, w);
             if (!p.CanAct) return;
+            if (p.NextPassAt > 0)
+            {
+                bool fresh = Time - p.NextPassAt < 0.8f;
+                p.NextPassAt = -9;
+                if (fresh && (p.NextPass != Player.Throw.Oop || !AlleyOop(p)))
+                {
+                    Player t = p.NextPassTo >= 0 ? Players[p.NextPassTo] : PassTarget(p);
+                    if (t != null) WindUp(p, t, p.NextPass == Player.Throw.Oop ? Player.Throw.Lob : p.NextPass);
+                }
+                if (!p.CanAct) return;
+            }
             if (p.NextAt > 0 && p.MoveCooldown <= 0)
             {
                 if (Time - p.NextAt < 0.8f && !stickHit) { i.Stick = p.Next; i.StickWorld = p.NextWorld; stickHit = true; }
@@ -380,18 +416,25 @@ namespace DH.Sim
             p.Set(Act.Pass, 0.28f);
             p.Released = false;
             CallFor = -1;
+            p.PassAim = Aim(p);
+            // Almost straight behind, they turn to the side the ball is on, so it does not have to come across.
+            float off = MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI);
+            p.PassWay = (MathF.Abs(off) > 2.7f ? Body.Round(p, Ball.Pos) : off) >= 0 ? 1 : -1;
             LetGo(p);
         }
+
+        static float Aim(Player p, Player t) => M.Yaw(p.Pass == Player.Throw.Oop ? OopPoint(t) - p.Pos : t.Pos + M.Flat(t.Vel) * 0.3f - p.Pos);
+        float Aim(Player p) => Aim(p, Players[p.PassTo]);
 
         /// <summary>Turn to where the pass goes, and throw it once round and with the ball up in the hands.</summary>
         void LetGo(Player p)
         {
             Player t = Players[p.PassTo];
             bool oop = p.Pass == Player.Throw.Oop, special = p.Pass == Player.Throw.Special;
-            p.PassAim = M.Yaw(oop ? OopPoint(t) - p.Pos : t.Pos + M.Flat(t.Vel) * 0.3f - p.Pos);
-            float off = MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI), most = special ? NoLook : PassAngle;
-            // A no-look pass only turns as far as it has to.
-            p.PassYaw = special ? p.Facing + off - M.Clamp(off, -NoLook, NoLook) : p.PassAim;
+            p.PassAim = Aim(p);
+            float off = Body.ToPass(p), most = special ? NoLook : PassAngle;
+            // A no-look pass only turns as far as it has to, and a little over, because the angle grows while they run.
+            p.PassYaw = p.Facing + M.Clamp(special ? off - M.Clamp(off, -NoLook + 0.15f, NoLook - 0.15f) : off, -3, 3);
             if ((MathF.Abs(off) > most + 0.01f || (Ball.Pos - Body.BallPoint(p, false)).Length() > 0.3f) && p.T < 0.4f) return;
             p.Released = true;
             p.T = 0;

@@ -135,6 +135,26 @@ namespace DH.Sim
             return p.Pos + new Vector3(0, H * (0.5f - knees * 0.12f), 0) - p.Forward * knees * 0.12f + (new Vector3(0, MathF.Cos(tip), 0) + dir * MathF.Sin(tip)) * H * 0.305f;
         }
 
+        /// <summary>How far the body still is from facing where the pass goes, round the way it is turning.</summary>
+        internal static float ToPass(Player p)
+        {
+            float off = MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI);
+            return MathF.Abs(off) > 1.8f && off * p.PassWay < 0 ? off + p.PassWay * 2 * MathF.PI : off;
+        }
+
+        /// <summary>How far round from straight ahead the ball is, to the right.</summary>
+        internal static float Round(Player p, Vector3 ball) => MathF.IEEERemainder(M.Yaw(ball - p.Pos) - p.Facing, 2 * MathF.PI);
+
+        /// <summary>From the dribble up to where a pass leaves, the ball goes round in front of the body and never through it.</summary>
+        internal static Vector3 Bring(Player p, Vector3 from)
+        {
+            Vector3 to = BallPoint(p, false);
+            float at = Round(p, from), goal = Round(p, to), far = M.Flat(from - p.Pos).Length();
+            far += M.Clamp(0.42f - far, -0.1f, 0.2f);
+            at += M.Clamp(goal - at, -0.6f, 0.6f);
+            return p.Pos + M.Dir(p.Facing + at) * far + new Vector3(0, from.Y + M.Clamp(to.Y - from.Y, -0.2f, 0.2f), 0);
+        }
+
         public static Vector3 BallPoint(Player p, bool dribbling)
         {
             float H = p.Build.Height, f = 0.3f, r = 0, y = H * 0.6f;
@@ -163,7 +183,7 @@ namespace DH.Sim
             {
                 // Up into both hands where the pass leaves from, leading the body round.
                 y = H * (p.Pass == Player.Throw.Lob || p.Pass == Player.Throw.Oop ? 0.92f : 0.67f);
-                return p.Pos + M.Dir(p.Facing + M.Clamp(MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI), -1.2f, 1.2f)) * 0.42f + new Vector3(0, y, 0);
+                return p.Pos + M.Dir(p.Facing + M.Clamp(ToPass(p), -1.2f, 1.2f)) * 0.42f + new Vector3(0, y, 0);
             }
             else if (p.Act == Act.Gather)
             {
@@ -643,7 +663,7 @@ namespace DH.Sim
                 // The arms follow the ball out.
                 else if (p.Act == Act.Pass)
                 {
-                    Vector3 way = M.Dir(p.Facing + M.Clamp(MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI), -1.2f, 1.2f)), on = ball.Pos + right * s * 0.1f - o[sh];
+                    Vector3 way = M.Dir(p.Facing + M.Clamp(ToPass(p), -1.2f, 1.2f)), on = ball.Pos + right * s * 0.1f - o[sh];
                     if (on.Length() > arm * 0.9f) on *= arm * 0.9f / on.Length();
                     t = o[sh] + Vector3.Lerp(on, way * arm * 0.9f - up * 0.06f, M.Smooth(p.T / 0.1f));
                 }

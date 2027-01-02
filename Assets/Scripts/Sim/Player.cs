@@ -81,6 +81,10 @@ namespace DH.Sim
         internal Throw Pass;                 // the pass they are turning to make,
         internal int PassTo = -1;            // and who to
         internal float PassYaw, PassAim;     // which way the body turns for a pass, and which way the ball goes
+        internal int PassWay;                // the side the body turns to for a pass
+        internal Throw NextPass;             // a pass pressed during a dribble move, thrown when the move ends,
+        internal int NextPassTo = -1;        // who to, if they were picked
+        internal float NextPassAt = -9;
         internal Vector2 Next, NextWorld;    // a stick press made before the last move was over
         internal float NextAt = -9;
         internal float Glide;                // forward speed a dribble move at a run carries through it, or 0
