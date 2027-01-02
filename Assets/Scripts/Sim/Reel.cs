@@ -44,7 +44,7 @@ namespace DH.Sim
                 int k = Head + Per * i;
                 f[k] = g.WorldFacing(g.Players[i]);
                 f[k + 1] = g.Players[i].Hot ? 1 : 0;
-                f[k + 2] = Body.Grip(g.Players[i]);
+                f[k + 2] = Body.Hold(g.Players[i]);
                 for (int j = 0; j < J.Count; j++) Put(f, k + 3 + j * 3, g.World(dolls[i].Pos[j]));
             }
             film.Enqueue(f);

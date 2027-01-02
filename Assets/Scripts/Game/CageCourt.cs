@@ -41,6 +41,7 @@ namespace DH.Game
 
             Fence();
             Park();
+            int sign = root.childCount;
             Prop("Scoreboard", new Vector3(4.9f, 4.9f, -2.96f));
             Kit.Box("Screen", Kit.Flat(Kit.Hex(0x0B0D0E)), root, new Vector3(4.9f, 4.9f, -2.94f), new Vector3(3.1f, 1.12f, 0.01f), false);
             GameObject text = new GameObject("Score");
@@ -50,6 +51,7 @@ namespace DH.Game
             board = text.AddComponent<TextMesh>();
             board.anchor = TextAnchor.MiddleCenter;
             board.fontSize = 96; board.characterSize = 0.085f; board.fontStyle = FontStyle.Bold;
+            int signEnd = root.childCount;
             Score(0, 0);
 
             // The other half, shown only for full-court games: this end turned half way round, and the left side carried on.
@@ -58,6 +60,11 @@ namespace DH.Game
             for (int i = from; i < to; i++) Copy(root.GetChild(i));
             foreach (Transform t in ends) Copy(t);
             farNet = far.Find("Net");
+            // The first two at each end are the slab and the painted court, which always stay.
+            for (int i = 2; i < far.childCount; i++) (i < to - from ? hoop1 : end1).Add(far.GetChild(i).gameObject);
+            for (int i = from + 2; i < to; i++) hoop0.Add(root.GetChild(i).gameObject);
+            foreach (Transform t in ends) end0.Add(t.gameObject);
+            for (int i = sign; i < signEnd; i++) end0.Add(root.GetChild(i).gameObject);
             far.localRotation = Quaternion.Euler(0, 180, 0);
             far.localPosition = new Vector3(0, 0, Court.Length);
             side = new GameObject("Far side").transform;
@@ -86,11 +93,31 @@ namespace DH.Game
             c.localPosition = t.localPosition; c.localRotation = t.localRotation; c.localScale = t.localScale;
         }
 
+        bool full;
+        readonly System.Collections.Generic.List<GameObject> hoop0 = new System.Collections.Generic.List<GameObject>(), hoop1 = new System.Collections.Generic.List<GameObject>(), end0 = new System.Collections.Generic.List<GameObject>(), end1 = new System.Collections.Generic.List<GameObject>();
+
+        /// <summary>Takes away whatever stands between a camera here and the play: the half-court fence, or the basket at the near end of a full court.</summary>
+        public void Clear(float x, float z)
+        {
+            // A hoop is only in the way from right behind it, and the fence from outside it.
+            bool behind = Mathf.Abs(x) < 4.5f;
+            Show(front, !full && z < Court.FenceFrontZ);
+            foreach (GameObject o in hoop0) Show(o, !full || !behind || z > 1);
+            foreach (GameObject o in end0) Show(o, !full || z > Court.FenceBackZ + 0.3f);
+            foreach (GameObject o in hoop1) Show(o, !behind || z < Court.Length - 1);
+            foreach (GameObject o in end1) Show(o, z < Court.Length - Court.FenceBackZ - 0.3f);
+        }
+
+        public void ShowAll() => Clear(0, full ? Court.Length / 2 : 0);
+
+        static void Show(GameObject o, bool on) { if (o.activeSelf != on) o.SetActive(on); }
+
         public void Full(bool on)
         {
             far.gameObject.SetActive(on);
             side.gameObject.SetActive(on);
-            front.SetActive(!on);
+            full = on;
+            ShowAll();
             near.gameObject.SetActive(!on);
         }
 

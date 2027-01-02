@@ -32,8 +32,20 @@ The brief for how players move until recorded clips replace it. `Sim/Body.cs` de
 6. Left-handers are a mirror image. Each player's shooting hand is picked in the Locker, under Look.
 7. A pump fake shows the ball partway up the same path and brings it back.
 
+## Starting, stopping and cutting
+1. The body leans into the push: forward out of a start, back against a stop, and toward the inside of a turn.
+2. Nobody turns on the spot at speed. Runners curve, and a sharp cut digs in the foot away from the new direction, sinks the hips, and pushes off it.
+3. The foot that is dug in stays where it landed until the body has left it.
+
+## Loose balls and rebounds
+1. **On the floor:** the knees bend first, then the back, with a step toward the ball. The player stands back up with it.
+2. **Out to the side:** the body leans after it and the near hand goes at full stretch, with the other arm out behind for balance.
+3. **Overhead or close:** both hands go to it.
+4. The hands set off before the ball arrives. It only counts as caught when it is within reach of them, and then they bring it in.
+5. Someone boxing out keeps their arms wide until the ball is almost on them.
+
 ## Sliding and backpedalling
 Short, quick, low steps. Feet never cross and heels never kick up.
 
 ## How it is checked
-Automated checks in `Tests` cover the palm facing the ball, planted feet not sliding, and the free hand moving during a run with the ball, and for the jump shot the pocket side, set point, elbow and release for both hands. The rest is judged from frame strips.
+Automated checks in `Tests` cover the palm facing the ball, planted feet not sliding, and the free hand moving during a run with the ball, and for the jump shot the pocket side, set point, elbow and release for both hands. The rest is judged from frame strips. The same checks cover a cut planting a foot, and the hand being on the ball for one on the floor, one to the side and one overhead.

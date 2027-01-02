@@ -57,7 +57,7 @@ namespace DH.Sim
         /// <summary>Which way the palm faces at rest.</summary>
         Vector3 FrontOf(int s) => Vector3.Cross(rest[B.MiddleL + s] - rest[B.HandL + s], rest[B.IndexL + s] - rest[B.PinkyL + s]) * (s == 0 ? -1 : 1);
 
-        /// <summary>ball is the centre of the ball. A hand close to it is laid on its surface. grip is from Body.Grip.</summary>
+        /// <summary>ball is the centre of the ball. A hand close to it is laid on its surface. grip is from Body.Hold.</summary>
         public void Solve(Vector3[] j, float yaw, Vector3 ball, float grip = 0)
         {
             Vector3 up = Vector3.UnitY, face = M.Dir(yaw);
@@ -68,6 +68,7 @@ namespace DH.Sim
             Quaternion hips = Frame(low, j[J.HipR] - j[J.HipL]), chest = Frame(high, j[J.ShR] - j[J.ShL]);
             // The ragdoll's hips sit lower than the model's.
             Put(B.Hips, j[J.Pelvis] + low * (0.045f * H), hips);
+            Pos[B.Hips] -= up * Short(j, hips);
             Child(B.Spine, B.Hips, Quaternion.Slerp(hips, chest, 0.35f));
             Child(B.Spine1, B.Spine, Quaternion.Slerp(hips, chest, 0.7f));
             Child(B.Spine2, B.Spine1, chest);
@@ -99,11 +100,14 @@ namespace DH.Sim
             float a = (rest[fore] - rest[arm]).Length() * Scale * arms, b = (rest[hand] - rest[fore]).Length() * Scale * arms;
             float palmLen = (rest[B.MiddleL + s] - rest[hand]).Length() * 0.85f * Scale;
 
+            // Snatching at a loose ball: the hand goes where the pose put it, in line with the arm.
+            float snatch = M.Clamp01(grip - Body.Snatch);
+            if (grip >= Body.Snatch) grip = 0;
             bool shooter = grip > 0 == (s == 1);
             // How much this hand is on the ball: fully within reach of it, and still while it hovers over a dribble.
             Vector3 off = palm - ball;
             float gap = off.Length(), flat = M.Flat(off).Length();
-            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? 0.12f : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) : 0;
+            float hold = 1 - M.Smooth((gap - 0.2f) / (grip == 0 ? M.Lerp(0.12f, 0.45f, snatch) : 0.45f)), over = off.Y > 0 ? (1 - M.Smooth((flat - 0.16f) / 0.16f)) * (1 - M.Smooth((off.Y - 0.9f) / 0.3f)) * (1 - snatch) : 0;
             float ready = MathF.Max(hold, over);
 
             // The ragdoll's arms are longer than the model's. An empty hand keeps the shape of the pose, not the exact spot.
@@ -118,15 +122,16 @@ namespace DH.Sim
             {
                 Vector3 n = M.Norm(off, up), at = palm;
                 // High balls are carried from underneath, low ones from on top.
-                float high = M.Clamp01((ball.Y - Pos[arm].Y) * 3);
+                float high = M.Clamp01((ball.Y - Pos[arm].Y) * 3) * (1 - snatch);
                 if (grip == 0) n = M.Norm(n - up * high * 0.9f - face * high * 0.5f, up);
                 Vector3 on = ball + n * (Court.BallR + 0.025f * Scale);
                 at = Vector3.Lerp(at, on, hold);
                 Vector3 want = M.Norm(at - Pos[arm], face) * 0.6f + face * 0.4f + up * (high * 1.2f);
                 // A shooter's wrist is cocked back under the ball, and the other hand stands up beside it.
+                want = Vector3.Lerp(want, M.Norm(ball - Pos[arm], face), snatch);
                 if (grip != 0) want = up - face * (shooter ? 0.5f * high : -0.3f);
                 // After the push the wrist drops and the fingers follow the ball down.
-                if (grip == 0) want -= up * (1 - hold) * 0.5f * (1 - high);
+                if (grip == 0) want -= up * (1 - hold) * 0.5f * (1 - high) * (1 - snatch);
                 Vector3 lay = M.Norm(want + n * Vector3.Dot(want, -n) * hold, face);
                 fingers = M.Norm(Vector3.Lerp(fingers, lay, ready), lay);
                 normal = M.Norm(Vector3.Lerp(normal, -n, ready), -n);
@@ -141,6 +146,19 @@ namespace DH.Sim
                 normal = M.Norm(Vector3.Lerp(normal, shooter ? -up * 0.85f - face * 0.5f : -side, snap), -up);
             }
             Vector3 wrist = palm - fingers * palmLen;
+            // Grabbing a ball, the wrist gives only so far. Past that the hand turns back in line with the forearm.
+            if (snatch > 0)
+            {
+                float most = M.Lerp(1.8f, 0.9f, snatch);
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector3 end = wrist, line = M.Norm(wrist - Reach(Pos[arm], ref end, a, b, M.Norm(el - (sh + j[J.HaL + s]) * 0.5f, -up) + side * 0.25f - up * 0.15f), fingers);
+                    float bend = MathF.Acos(M.Clamp(Vector3.Dot(fingers, line), -1, 1));
+                    if (bend <= most) break;
+                    fingers = M.Norm(line * MathF.Sin(bend - most) + fingers * MathF.Sin(most), line);
+                    wrist = palm - fingers * palmLen;
+                }
+            }
 
             Vector3 d = wrist - Pos[arm];
             float l = d.Length(), stretch = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);
@@ -169,13 +187,31 @@ namespace DH.Sim
             Curl[s] = M.Lerp(M.Lerp(0.55f, 0.12f, open), 0.12f, ready);
         }
 
+        /// <summary>How far the hips have to come down for these legs to reach the floor. Women's are shorter for their height.</summary>
+        float Short(Vector3[] j, Quaternion hips)
+        {
+            float most = 0;
+            for (int s = 0; s < 2; s++)
+            {
+                int thigh = B.ThighL + s, shin = B.ShinL + s, foot = B.FootL + s;
+                Vector3 top = Pos[B.Hips] + Vector3.Transform((rest[thigh] - rest[B.Hips]) * Scale, hips), end = Ankle(s, j);
+                float leg = ((rest[shin] - rest[thigh]).Length() + (rest[foot] - rest[shin]).Length()) * Scale * 0.99f, out2 = M.Flat(top - end).LengthSquared();
+                float gap = top.Y - end.Y - MathF.Sqrt(MathF.Max(0, leg * leg - out2));
+                // Only a foot on the floor pulls them down.
+                most = MathF.Max(most, gap * (1 - M.Smooth((j[J.FtL + s].Y - 0.07f) * 12)));
+            }
+            return most;
+        }
+
+        // The ragdoll's foot is a ball 7 cm up. The model's is an ankle, standing on a shoe sole.
+        Vector3 Ankle(int s, Vector3[] j) => j[J.FtL + s] + Vector3.UnitY * (rest[B.FootL + s].Y * Scale + Sole - 0.07f);
+
         void Leg(int s, Vector3[] j, Quaternion hips, float yaw, float H)
         {
             int thigh = B.ThighL + s, shin = B.ShinL + s, foot = B.FootL + s;
             Vector3 up = Vector3.UnitY, face = M.Dir(yaw), right = M.Right(yaw);
             Pos[thigh] = Pos[B.Hips] + Vector3.Transform((rest[thigh] - rest[B.Hips]) * Scale, hips);
-            // The ragdoll's foot is a ball 7 cm up. The model's is an ankle, standing on a shoe sole.
-            Vector3 ankle = j[J.FtL + s] + up * (rest[foot].Y * Scale + Sole - 0.07f);
+            Vector3 ankle = Ankle(s, j);
             float a = (rest[shin] - rest[thigh]).Length() * Scale, b = (rest[foot] - rest[shin]).Length() * Scale;
             Vector3 mid = (j[J.HipL + s] + j[J.FtL + s]) * 0.5f, hint = (j[J.KnL + s] - mid) * 4 + Vector3.Transform(Vector3.UnitZ, hips) * 0.25f;
             Vector3 knee = Reach(Pos[thigh], ref ankle, a, b, hint);
@@ -189,7 +225,11 @@ namespace DH.Sim
             Quaternion flat = Quaternion.CreateFromAxisAngle(up, yaw), loose = Quaternion.Slerp(flat, Turn[shin], 0.6f);
             Vector3 body = Vector3.Transform(up, hips);
             if (body.Y < 0.5f) off = 1;
-            Put(foot, ankle, Quaternion.Slerp(flat, loose, off));
+            // Toes stop at the floor.
+            Quaternion q = Quaternion.Slerp(flat, loose, off);
+            for (int i = 0; i < 6 && off > 0.01f && ankle.Y + Vector3.Transform(new Vector3(0, -rest[foot].Y, 0.19f) * Scale, q).Y < 0; i++)
+                q = Quaternion.Slerp(flat, loose, off *= 0.6f);
+            Put(foot, ankle, q);
         }
 
         /// <summary>How thick the shoes are under the heel.</summary>

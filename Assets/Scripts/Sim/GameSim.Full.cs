@@ -53,11 +53,12 @@ namespace DH.Sim
             Possession = team;
             if (!Config.Full || Turned == (team == 1)) return;
             Turned = !Turned;
-            Ball.Pos = Court.Turn(Ball.Pos); Ball.PassTo = Court.Turn(Ball.PassTo); Ball.Vel = Court.TurnDir(Ball.Vel);
+            Ball.Pos = Court.Turn(Ball.Pos); Ball.PassTo = Court.Turn(Ball.PassTo); Ball.Vel = Court.TurnDir(Ball.Vel); Ball.Spin = Court.TurnDir(Ball.Spin);
             foreach (Player p in Players)
             {
                 p.Pos = Court.Turn(p.Pos); p.From = Court.Turn(p.From); p.To = Court.Turn(p.To);
-                p.Vel = Court.TurnDir(p.Vel); p.Impact = Court.TurnDir(p.Impact);
+                p.Vel = Court.TurnDir(p.Vel); p.Impact = Court.TurnDir(p.Impact); p.Push = Court.TurnDir(p.Push);
+                p.GrabAt = Court.Turn(p.GrabAt); p.PlantFoot = Court.Turn(p.PlantFoot);
                 p.Facing += p.Facing > 0 ? -MathF.PI : MathF.PI;
                 if (p.Act == Act.Hang || p.Act == Act.Dunk || p.Act == Act.Layup) Drop(p);   // that basket is behind them now
             }

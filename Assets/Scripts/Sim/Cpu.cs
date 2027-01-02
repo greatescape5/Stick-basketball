@@ -45,7 +45,8 @@ namespace DH.Sim
             Vector3 d = M.Flat(to - p.Pos);
             float l = d.Length();
             if (l < 0.12f) return;
-            d = d / l * M.Clamp01(l * 2.2f);
+            // Ease off early enough to stop there.
+            d = d / l * MathF.Min(M.Clamp01(l * 2.2f), M.Clamp01(MathF.Sqrt(26 * l) / 6));
             i.Move = new Vector2(d.X, d.Z);
             i.Sprint = l > sprintBeyond;
         }
@@ -338,10 +339,11 @@ namespace DH.Sim
             chase |= mine < (g.Players.Length > 4 ? 2.4f : 3.5f);
             if (chase) Go(p, to, ref i, 1.2f); else Go(p, to + M.Norm(M.Flat(p.Pos - to), Vector3.UnitZ) * 3.5f, ref i);
             // Reads the bounce like a person would, instead of leaving the floor the instant it is catchable.
-            if (ball.State != BallState.Loose) b.GoUpAt = -1;
-            else if (b.GoUpAt < 0) b.GoUpAt = g.Time + react * g.Rng.Range(0.3f, 1.3f);
-            if (ball.State == BallState.Loose && g.Time >= b.GoUpAt && p.CanAct && M.FlatDist(p.Pos, ball.Pos) < 1.0f && ball.Pos.Y > p.StandReach
-                && ball.Pos.Y < p.StandReach + p.Leap + 0.5f && ball.Vel.Y < 1.5f && p.Prev.Stick.Y < 0.5f) i.Stick = new Vector2(0, 1);
+            if (!g.Rebounding) b.GoUpAt = -1;
+            else if (b.GoUpAt < 0) b.GoUpAt = g.Rng.Chance(0.25f + p.Build.R.DefReb / 220f) ? g.Time + react * g.Rng.Range(0.1f, 0.9f) : 9e9f;
+            // Loads up in time to meet it near the top of the jump. Too late for that, they stay down and reach.
+            if (g.Rebounding && g.Time >= b.GoUpAt && p.CanAct && g.Spare(p) is > 0.05f and < 0.27f
+                && M.FlatDist(p.Pos + p.Vel * 0.3f, ball.PredictAt(p.StandReach + p.Leap * 0.65f)) < 1.2f) i.Lob = !p.Prev.Lob;
         }
 
         // ---------------------------------------------------------------- defense
@@ -358,7 +360,7 @@ namespace DH.Sim
             foreach (Player o in g.Opponents(p)) if (o.Slot == p.Guards) man = o;
             if (man == null) return;
             Player h = g.Holder;
-            b.Seen += (man.Pos + man.Vel * 0.12f - b.Seen) * M.Clamp01(GameSim.Dt / react * 1.6f);
+            b.Seen += (man.Pos + man.Vel * 0.18f - b.Seen) * M.Clamp01(GameSim.Dt / react * 1.6f);
             if (M.FlatDist(b.Seen, man.Pos) > 4) b.Seen = man.Pos;
 
             float manD = Court.DistToRim(b.Seen);
@@ -400,7 +402,7 @@ namespace DH.Sim
                 float def = (h.Act == Act.Gather ? p.Build.R.Perimeter : p.Build.R.Interior) / 99f;
                 float up = h.Act == Act.Gather ? h.MeterDur * 0.85f : h.Dur * 0.8f;
                 bool go = g.Rng.Chance((0.35f + 0.45f * def) * nerve);
-                b.JumpAt = go ? g.Time + MathF.Max(0.05f, up - h.T - 0.24f + MathF.Abs(g.Rng.Gauss()) * react * 0.6f) : -1;
+                b.JumpAt = go ? g.Time + MathF.Max(0.05f, up - h.T - 0.3f + MathF.Abs(g.Rng.Gauss()) * react * 0.6f) : -1;
             }
             if (rising && dist < 2.6f)
             {

@@ -150,7 +150,7 @@ namespace DH.Game
             return o;
         }
 
-        /// <summary>yaw is in radians. grip is from Body.Grip.</summary>
+        /// <summary>yaw is in radians. grip is from Body.Hold.</summary>
         public void Draw(Vector3[] at, float yaw, Vector3 ball, float grip = 0)
         {
             for (int i = 0; i < J.Count; i++) joints[i] = Kit.S(at[i]);

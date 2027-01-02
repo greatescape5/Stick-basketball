@@ -92,7 +92,7 @@ namespace DH.Game
             bool first = now[J.Pelvis] == Vector3.zero;
             doll.Step(player, g.Ball, g.Time, GameSim.Dt, g.Turned);
             for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(g.World(doll.Pos[i])); if (first) was[i] = now[i]; }
-            grip = Body.Grip(player);
+            grip = Body.Hold(player);
             yawWas = yaw;
             yaw = g.WorldFacing(player) * Mathf.Rad2Deg;
             if (first) yawWas = yaw;
@@ -122,7 +122,7 @@ namespace DH.Game
         public void Restore(GameSim g)
         {
             for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(g.World(doll.Pos[i]));
-            grip = Body.Grip(player);
+            grip = Body.Hold(player);
             yaw = yawWas = g.WorldFacing(player) * Mathf.Rad2Deg;
         }
 

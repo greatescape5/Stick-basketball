@@ -56,12 +56,35 @@ namespace DH.Sim
         public Vector3 From, To;
         public float JumpH, Spin;
 
+        /// <summary>Loading up for a jump: how long the last step and knee bend take. Act.Jump leaves the floor when T passes it.</summary>
+        public float Load;
+        /// <summary>How far the arms are up in a jump, 0 to 1, and how much the knees are still giving after a landing.</summary>
+        public float ArmsUp, Land;
+        /// <summary>Which foot takes the last step into a jump, and where the two will stand for it.</summary>
+        public int StepSide = 1;
+        /// <summary>0 as a jump starts loading up, 1 at takeoff.</summary>
+        public float Loading => Act == Act.Jump && !Released && Load > 0 ? M.Clamp01(T / Load) : 0;
+
+        // Momentum, read by the pose. Push is how hard the feet are driving the body, in metres per second squared.
+        public Vector3 Push;
+        /// <summary>0 running freely, 1 with the outside foot dug in for a cut or a hard stop. PlantFoot is where it is on the floor.</summary>
+        public float Dig;
+        public Vector3 PlantFoot;
+        public int PlantSide = 1;
+        internal float Plant, Burst;
+
+        /// <summary>Going after a loose ball: 0 not at all, 1 fully stretched out to it. GrabAt is the spot the hands go for.</summary>
+        public float Grab;
+        public Vector3 GrabAt;
+        public int GrabSide = 1;
+        internal Vector3 CatchOff;           // where the ball was caught: forward, up and right of the player
+
         // Contact, read by the ragdoll. Seq goes up once per hit.
         public Vector3 Impact;
         public int ImpactSeq;
 
         internal bool Released;
-        internal float LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
+        internal float NoLobUntil = -9, LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
         internal bool WaitShootUp, WaitPostUp, StickShot;
         internal float StickDownAt = -9;
 
