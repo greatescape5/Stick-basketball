@@ -922,8 +922,9 @@ namespace DH.Sim
             float H = p.Build.Height, size = H / 1.95f, stout = MathF.Sqrt(MathF.Max(1, p.Build.Weight / (H * H) / 24));
             Vector3 b = ball.Pos;
             if (p.Beside) Skirt(p, H);
+            if (p.Act != Act.Dunk) Array.Clear(give, 0, give.Length);
             if ((b - target[J.Pelvis]).Length() > H * 0.75f) return;
-            if (p.Act == Act.Dunk) Reach(p, target, b);
+            if (p.Act == Act.Dunk) Reach(p, target, b, false);
             else Yield(p, target, b, Court.BallR, size, stout);
             for (int n = 0; n < 2; n++)
             {
@@ -936,20 +937,53 @@ namespace DH.Sim
             }
         }
 
-        /// <summary>Going up for a dunk the hands are round the ball and low, so the legs give way to them as well.</summary>
-        void Reach(Player p, Vector3[] at, Vector3 ball)
+        // How far each knee and foot has given way to the arms so far.
+        readonly Vector3[] give = new Vector3[4];
+
+        /// <summary>
+        /// Going up for a dunk the hands are round the ball and low, so the legs give way to them and to the forearms as well.
+        /// They do it over a few frames: a leg never jumps because an arm happened to be next to it. At the end it is only a small correction.
+        /// </summary>
+        void Reach(Player p, Vector3[] at, Vector3 ball, bool last)
         {
             float H = p.Build.Height, size = H / 1.95f, stout = MathF.Sqrt(MathF.Max(1, p.Build.Weight / (H * H) / 24));
+            if (!last) Yield(p, at, ball, Court.BallR, size, stout);
+            Vector3 k0 = at[J.KnL], k1 = at[J.KnR], f0 = at[J.FtL], f1 = at[J.FtR];
             Yield(p, at, ball, Court.BallR + 0.035f * size, size, stout);
+            // A knee on its way up stays under the forearms. Later on the arm goes under the leg on purpose.
+            if (p.Share < 0.38f)
+                for (int s = 0; s < 2; s++)
+                    for (int h = 0; h < 2; h++)
+                    {
+                        Vector3 knee = at[J.KnL + s], d = Gap(new Vector3(knee.X, 0, knee.Z), M.Flat(at[J.HaL + h]), M.Flat(at[J.ElL + h]), out float u);
+                        float over = knee.Y - (M.Lerp(at[J.HaL + h].Y + 0.1f * size, at[J.ElL + h].Y, u) - 0.15f * size), near = 1 - M.Smooth((d.Length() / size - 0.12f) / 0.12f);
+                        if (over * near <= 0) continue;
+                        Vector3 foot = at[J.FtL + s];
+                        knee.Y -= over * near;
+                        foot.Y = MathF.Max(MathF.Min(foot.Y, p.Pos.Y + 0.07f), foot.Y - over * near);
+                        at[J.FtL + s] = foot;
+                        at[J.KnL + s] = Body.Bend(at[J.HipL + s], ref at[J.FtL + s], H * 0.25f, H * 0.25f, (knee - (at[J.HipL + s] + foot) * 0.5f) * 4);
+                    }
             for (int n = 0; n < 2; n++)
                 for (int h = 0; h < 2; h++)
                 {
                     // Once for the wrist, a hand's length back along the arm and above, and once for the palm.
-                    Vector3 hand = at[J.HaL + h], arm = M.Norm(at[J.ElL + h] - hand, Vector3.UnitY);
-                    Yield(p, at, hand + (arm * 0.1f + new Vector3(0, 0.06f, 0)) * size, 0.085f * size, size, stout);
+                    Vector3 hand = at[J.HaL + h], arm = at[J.ElL + h] - hand, wrist = hand + (M.Norm(arm, Vector3.UnitY) * 0.1f + new Vector3(0, 0.06f, 0)) * size;
+                    Yield(p, at, wrist, 0.085f * size, size, stout);
                     Yield(p, at, hand, 0.085f * size, size, stout);
                 }
+            float ease = M.Smooth(p.Share / 0.08f), most = (last ? 0.06f : GameSim.Fancy(p.Dunk) ? 0.055f : 0.13f) * size;
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 knee = s == 0 ? k0 : k1, foot = s == 0 ? f0 : f1, dk = (at[J.KnL + s] - knee) * ease, df = (at[J.FtL + s] - foot) * ease;
+                if (last) { dk = Within(dk, most); df = Within(df, most); }
+                else { dk = give[s] += Within(dk - give[s], most); df = give[s + 2] += Within(df - give[s + 2], most); }
+                at[J.FtL + s] = foot + df;
+                at[J.KnL + s] = Body.Bend(at[J.HipL + s], ref at[J.FtL + s], H * 0.25f, H * 0.25f, (knee + dk - (at[J.HipL + s] + foot + df) * 0.5f) * 4);
+            }
         }
+
+        static Vector3 Within(Vector3 v, float most) { float l = v.Length(); return l > most ? v * (most / l) : v; }
 
         /// <summary>The legs move off something round, at b and this thick.</summary>
         void Yield(Player p, Vector3[] at, Vector3 b, float thick, float size, float stout)
@@ -1175,7 +1209,7 @@ namespace DH.Sim
                 }
             }
             // The body trails its pose a little, so once more where it really is.
-            if (p.Act == Act.Dunk && muscle >= 1) Reach(p, Pos, ball.Pos);
+            if (p.Act == Act.Dunk && muscle >= 1) Reach(p, Pos, ball.Pos, true);
         }
     }
 }

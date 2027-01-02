@@ -244,12 +244,32 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
                             Vector3 wrist = r.Pos[B.HandL + h], tip = wrist + Vector3.Transform((at[B.MiddleL + h] - at[B.HandL + h]) * 1.35f * r.Scale, r.Turn[B.HandL + h]);
                             float Off(int x, int y, float thick) { Ragdoll.Nearest(wrist, tip, r.Pos[x], r.Pos[y], out float u, out float v); return (Vector3.Lerp(wrist, tip, u) - Vector3.Lerp(r.Pos[x], r.Pos[y], v)).Length() - thick * r.Scale; }
                             for (int l = 0; l < 2; l++) gap = MathF.Min(gap, MathF.Min(Off(B.ThighL + l, B.ShinL + l, 0.095f), Off(B.ShinL + l, B.FootL + l, 0.075f)));
+                            // The forearm too, until it goes under the leg on purpose.
+                            wrist = r.Pos[B.ForeL + h]; tip = r.Pos[B.HandL + h];
+                            if (lab.When(i) < 0.36f && GameSim.Fancy((DunkStyle)(m - MoveBook.Dribbles))) for (int l = 0; l < 2; l++) gap = MathF.Min(gap, MathF.Min(Off(B.ThighL + l, B.ShinL + l, 0.115f), Off(B.ShinL + l, B.FootL + l, 0.095f)));
                         }
                         all++; if (gap < -0.02f) through++; if (gap < deep) { deep = gap; where = $"{lab.Clip.Name} at {lab.When(i):0.00}"; }
                     }
                 }
             }
         Check("hands stay out of the legs going up for a dunk", through == 0 && all > 300, $"closest {100 * deep:0.0} cm in {all} frames ({where})");
+    }
+    // Whenever it is asked for, a big dunk grows out of the stride: no leg kicks out as it starts.
+    {
+        float kick = 0; string where = ""; int dunks = 0;
+        foreach (var stick in new[] { new Vector2(0, -1), new Vector2(1, 0), new Vector2(-1, 0), new Vector2(0.7f, -0.7f) })
+            for (float from = 5; from < 6.8f; from += 0.15f)
+            {
+                var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.HiFlyer) }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+                p.Pos = new Vector3(0.3f, 0, 12); p.Vel = default; var doll = new Ragdoll(); var was = new Vector3[2]; bool up = false;
+                for (int i = 0; i < 300 && !(up && p.Act != Act.Dunk); i++)
+                {
+                    var to = M.Norm(-M.Flat(p.Pos), default); bool on = Court.DistToRim(p.Pos) < from; g.Human[0] = new PlayerInput { Move = new Vector2(to.X, to.Z), Sprint = true, Stick = on ? stick : default, StickWorld = on ? new Vector2(stick.X, -stick.Y) : default };
+                    g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt); if (p.Act == Act.Dunk && !up) { up = true; dunks++; }
+                    for (int f = 0; f < 2; f++) { var at = doll.Pos[J.FtL + f] - p.Pos; float d = (at - was[f]).Length(); if (up && p.Act == Act.Dunk && p.Share < 0.34f && d > kick) { kick = d; where = $"{p.Dunk} from {from:0.0} at {p.Share:0.00}"; } was[f] = at; }
+                }
+            }
+        Check("no leg kicks out as a big dunk starts", kick < 0.33f && dunks > 40, $"a foot moves {100 * kick:0} cm a frame at most in {dunks} dunks ({where})");
     }
     // Knocked down from every side, at every size: legs stay apart, nothing goes through the floor, and the way back up is as clean.
     {
