@@ -195,7 +195,9 @@ namespace DH.Sim
         {
             if (k >= 1 || p.PickUp == default) return;
             float w = M.Smooth(k);
-            f = M.Lerp(p.PickUp.X, f, w) + 0.1f * MathF.Sin(w * MathF.PI);
+            // Coming over from the other hand, it goes round in front of the legs.
+            float over = MathF.Abs(r - p.PickUp.Z);
+            f = M.Lerp(p.PickUp.X, f, w) + (0.1f + 0.55f * M.Clamp01(over - 0.3f)) * MathF.Sin(w * MathF.PI);
             y = M.Lerp(p.PickUp.Y, y, w);
             r = M.Lerp(p.PickUp.Z, r, w);
         }

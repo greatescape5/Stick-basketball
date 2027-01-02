@@ -128,9 +128,9 @@ namespace DH.Game
             return k == null ? Vector2.zero : new Vector2(On(k[Key.D]) - On(k[Key.A]), On(k[Key.W]) - On(k[Key.S]));
         }
 
-        public static float Zoom(float dt)
+        public static float Zoom(float dt, bool overPanel = false)
         {
-            float z = Mouse.current != null ? -Mathf.Clamp(Mouse.current.scroll.ReadValue().y, -1, 1) * 0.12f : 0;
+            float z = Mouse.current != null && !overPanel ? -Mathf.Clamp(Mouse.current.scroll.ReadValue().y, -1, 1) * 0.12f : 0;
             Gamepad g = Gamepad.current;
             return g == null ? z : z + (g[GamepadButton.LeftTrigger].ReadValue() - g[GamepadButton.RightTrigger].ReadValue()) * dt * 1.5f;
         }

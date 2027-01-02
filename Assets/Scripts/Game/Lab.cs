@@ -33,7 +33,7 @@ namespace DH.Game
             lab = new MoveLab(moves, me);
             labDoll = new Figure(new Player { Build = me }, transform) { Plain = true };
             labAt = 0; labSpeed = 1; labTab = 0; labRolling = true; labSure = false; labNote = "";
-            camYaw = 2.5f; camPitch = 0.16f; camFar = 4.6f;
+            camYaw = Front; camPitch = 0.16f; camFar = 4.6f;
             players.gameObject.SetActive(false);
             Show(Screen_.Lab);
         }
@@ -68,7 +68,7 @@ namespace DH.Game
             ball.position = Vector3.Lerp(new Vector3(a[0], a[1], a[2]), new Vector3(b[0], b[1], b[2]), t);
             Vector2 turned = Controls.Look(ui.Over);
             camYaw += turned.x; camPitch = Mathf.Clamp(camPitch + turned.y, 0.02f, 1.5f);
-            camFar = Mathf.Clamp(camFar * Mathf.Exp(Controls.Zoom(dt)), 1.2f, 12);
+            camFar = Mathf.Clamp(camFar * Mathf.Exp(Controls.Zoom(dt, ui.Over)), 1.2f, 12);
             Vector3 hips = labDoll.HipsAt;
             starAt = new Vector3(hips.x, Mathf.Max(0.95f, hips.y + 0.1f), hips.z);
         }
@@ -82,6 +82,9 @@ namespace DH.Game
             at = to + back * camFar;
             at.y = Mathf.Max(0.15f, at.y);
         }
+
+        /// <summary>A view with the ball in plain sight: dribble moves from in front, dunks from the side.</summary>
+        float Front => MoveBook.IsDunk(lab.Move) ? 1.9f : 0.55f;
 
         void PickPose(int i)
         {
@@ -102,7 +105,13 @@ namespace DH.Game
             ui.Text(new Rect(30, 20, 600, 60), "ANIMATION BUILDER", 40, Color.white);
             ui.Text(new Rect(30, 74, 900, 36), labNote != "" ? labNote : Controls.UsingPad ? "Right stick turns the view, triggers zoom" : "Drag to turn the view, scroll to zoom", 24, labNote != "" ? Ui.Accent : Ui.Dim);
             int step = ui.Stepper(new Rect(x, 36, 580, 62), "Move", lab.Clip.Name, 0.2f, 30);
-            if (step != 0) { lab.Open(lab.Move + step); labAt = 0; labRolling = true; labNote = ""; }
+            if (step != 0)
+            {
+                bool dunk = MoveBook.IsDunk(lab.Move);
+                lab.Open(lab.Move + step);
+                if (dunk != MoveBook.IsDunk(lab.Move)) camYaw = Front;
+                labAt = 0; labRolling = true; labNote = "";
+            }
             for (int i = 0; i < Ch.Groups.Length; i++)
                 if (ui.Button(new Rect(x + i * 147, 110, 139, 54), Ch.Groups[i], i == labTab, 26)) labTab = i;
             ui.Text(new Rect(x, 172, 580, 40), "Pose " + (lab.Pose + 1) + " of " + lab.Clip.Keys.Count, 26, Color.white);
@@ -139,10 +148,14 @@ namespace DH.Game
             float was = Mathf.Round(labAt), go = ui.Slider(new Rect(left, 846, wide, 50), "Time", lab.When(was) * 100 < 1 ? "0%" : Mathf.RoundToInt(lab.When(was) * 100) + "%", was, 0, last, 1, 0.06f);
             if (go != was) { labAt = go; labRolling = false; }
             float bar = left + wide * 0.06f, span = wide * 0.94f - 124;
+            // Poses close together get narrower buttons, so none cover each other.
+            float half = 21;
+            for (int i = 1; i < lab.Clip.Keys.Count; i++) half = Mathf.Min(half, span * (lab.FrameOf(i) - lab.FrameOf(i - 1)) / last * 0.5f - 1);
+            half = Mathf.Max(half, 8);
             for (int i = 0; i < lab.Clip.Keys.Count; i++)
             {
                 float mid = bar + span * lab.FrameOf(i) / last;
-                if (ui.Button(new Rect(mid - 21, 904, 42, 50), (i + 1).ToString(), i == lab.Pose, 24)) { PickPose(i); break; }
+                if (ui.Button(new Rect(mid - half, 904, half * 2, 50), (i + 1).ToString(), i == lab.Pose, 24)) { PickPose(i); break; }
             }
             float b = left, each = (wide - 7 * 12) / 8;
             Rect Next() { Rect r = new Rect(b, 966, each, 78); b += each + 12; return r; }
@@ -154,8 +167,8 @@ namespace DH.Game
                 labNote = ok ? "" : "Move the time to a spot inside the move with no pose near it.";
                 if (ok) PickPose(lab.Pose);
             }
-            if (ui.Button(Next(), "Remove pose", false, 24, ends ? "First and last stay" : "Pose " + (lab.Pose + 1))) { lab.Remove(); labAt = lab.FrameOf(lab.Pose); }
-            if (ui.Button(Next(), "Undo", false, 24, lab.CanUndo ? "Last change" : "Nothing to undo")) lab.Undo();
+            if (ui.Button(Next(), "Remove pose", false, 24, ends ? "First and last stay" : "Pose " + (lab.Pose + 1))) { lab.Remove(); labNote = ""; labAt = lab.FrameOf(lab.Pose); }
+            if (ui.Button(Next(), "Undo", false, 24, lab.CanUndo ? "Last change" : "Nothing to undo")) { lab.Undo(); labNote = ""; labSure = false; }
             if (ui.Button(Next(), "Start over", false, 24, "This move only")) { lab.Reset(); labNote = "Back to the original. Undo brings yours back."; }
             if (ui.Button(Next(), "SAVE", lab.Changed, 28)) SaveMoves();
             else if (ui.Button(Next(), labSure ? "Leave anyway" : "Done", false, 26)) CloseLab();

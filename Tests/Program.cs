@@ -829,6 +829,25 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             if (p.Act == Act.Jump && jumped < 0) jumped = i; if (i > 35) low = MathF.Min(low, MathF.Max(doll.Pos[J.HaL].Y, doll.Pos[J.HaR].Y) - doll.Pos[J.Head].Y);
         }
         Check("a hand in the shooter's face stays up going into the jump", jumped > 0 && low > 0.05f, $"never lower than {100 * low:0} cm over the middle of the head");
+        int drops = 0, ups = 0;
+        for (int q = 0; q < 10; q++)
+        {
+            var k = new GameSim(Cfg(q)); var bodies = k.Players.Select(_ => new Ragdoll()).ToArray(); var from = new float[4]; var was = new float[4]; var raised = new bool[4]; var did = new Act[4];
+            float Top(int i) => MathF.Max(bodies[i].Pos[J.HaL].Y, bodies[i].Pos[J.HaR].Y) - bodies[i].Pos[J.Neck].Y;
+            while (k.Phase != Phase.Over && k.Time < 400)
+            {
+                for (int i = 0; i < 4; i++) was[i] = Top(i);
+                k.Tick();
+                for (int i = 0; i < 4; i++)
+                {
+                    var o = k.Players[i]; bodies[i].Step(o, k.Ball, k.Time, GameSim.Dt);
+                    if (o.Act == Act.Jump && did[i] != Act.Jump && o.Blocking && raised[i] && was[i] > 0.1f) { ups++; from[i] = was[i]; }
+                    if (o.Act != Act.Jump) from[i] = 0; else if (from[i] > 0 && o.T < 0.3f && Top(i) < from[i] - 0.15f) { drops++; from[i] = 0; }
+                    did[i] = o.Act; raised[i] = o.HandsUp;
+                }
+            }
+        }
+        Check("computer defenders keep the raised hand up too", ups > 60 && drops * 50 <= ups, $"it dropped in {drops} of {ups} jumps");
     }
 
     // Walking straight at somebody on the floor goes round them.
