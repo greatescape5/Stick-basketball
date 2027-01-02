@@ -19,6 +19,14 @@ In [PR 7](https://github.com/greatescape5/stick-basketball/pull/7).
 | 61 | **Drone camera on the main menu** | It opens on your main player's shoes, comes up to their face, then lifts off over the court. After that it cuts to each of your other players in turn, with orbits, cranes, fly-overs and views from the rim. The player's name and archetype show in the corner. | The shots: `Place` in [`Drone.cs`](Assets/Scripts/Sim/Drone.cs). How long each lasts: `Usual` and `Longest` there, and `Intro` in [`Warmup.cs`](Assets/Scripts/Sim/Warmup.cs) | [`2a55901`](https://github.com/greatescape5/stick-basketball/commit/2a55901) |
 | 60 | **Your locker players shoot around behind the menu** | They replace the computer game that played there. Everyone has their own ball, gets their own rebounds and shoots like their archetype: slashers and hi-flyers dunk, sharpshooters and stretch big men shoot threes, glass cleaners put back misses. | How often each archetype takes each shot: `Likes` in [`Warmup.cs`](Assets/Scripts/Sim/Warmup.cs) | [`2a55901`](https://github.com/greatescape5/stick-basketball/commit/2a55901) |
 
+## January 2, 2027: player bodies
+
+In [PR 2](https://github.com/greatescape5/stick-basketball/pull/2).
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 54 | **Natural shoulders and a fuller chest** | With the arms hanging, the shoulders were too wide and the ribs too narrow. Underarms no longer pinch or fold. | [`build_bodies.py`](Tools/BaseBodies/build_bodies.py) and [`body_fit.json`](Tools/BaseBodies/body_fit.json) | [`1b838df`](https://github.com/greatescape5/stick-basketball/commit/1b838df) |
+
 ## January 1, 2027: computer offense
 
 In [PR 6](https://github.com/greatescape5/stick-basketball/pull/6).

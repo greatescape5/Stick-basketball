@@ -188,7 +188,7 @@ def limit(w):
     return w / total
 
 
-def free_lats(w, co, edges, bones, unit, joint_z):
+def free_lats(w, co, tree, edges, bones, unit, joint_z):
     """MakeHuman ties the sides of the back to the upper arm, so raised arms drag them out into wings. Hand most of that to the chest."""
     w = w.copy()
     chest = bones.index(P + "Spine2")
@@ -196,14 +196,15 @@ def free_lats(w, co, edges, bones, unit, joint_z):
         arm = bones.index(P + side + "Arm")
         x, z = co[:, 0] * s, co[:, 2]
         pit = None
-        for h in np.arange(joint_z - 0.04 * unit, joint_z - 0.4 * unit, -0.004):  # the armpit is the highest level with a gap between ribs and arm
-            row = np.sort(x[:13380][(np.abs(z[:13380] - h) < 0.007) & (x[:13380] > 0.08) & (x[:13380] < 0.4)])
-            if len(row) > 2 and np.diff(row).max() > 0.03 * unit:
-                i = np.argmax(np.diff(row))
-                pit = (row[i] + 0.0, h)
+        y = co[:, 1] @ w[:, arm] / w[:, arm].sum()
+        for h in np.arange(joint_z, joint_z - 0.4 * unit, -0.003):  # the armpit is the highest level with a gap between ribs and arm
+            side_hit = tree.ray_cast(Vector((0.02 * s, y, h)), Vector((s, 0, 0)))[0]
+            arm_hit = side_hit and tree.ray_cast(side_hit + Vector((0.002 * s, 0, 0)), Vector((s, 0, 0)))[0]
+            if arm_hit and abs(arm_hit.x - side_hit.x) > 0.008:
+                pit = (abs(side_hit.x + arm_hit.x) / 2, h)
                 break
         assert pit, "no armpit found"
-        region = np.clip((pit[0] + 0.02 * unit - x) / (0.05 * unit), 0, 1) * np.clip((pit[1] + 0.09 * unit - z) / (0.09 * unit), 0, 1) * (x > 0)
+        region = np.clip((pit[0] - 0.01 * unit - x) / (0.05 * unit), 0, 1) * np.clip((pit[1] + 0.09 * unit - z) / (0.09 * unit), 0, 1) * (x > 0)
         region[13380:] = 0
         give = w[:, arm] * region * 0.85
         w[:, arm] -= give
@@ -211,7 +212,7 @@ def free_lats(w, co, edges, bones, unit, joint_z):
         near = np.exp(-(((x - pit[0]) / (0.07 * unit)) ** 2 + ((z - pit[1]) / (0.09 * unit)) ** 2))
         near[13380:] = 0
         near[near < 0.05] = 0
-        w = smooth(w, edges, near, 8)
+        w = smooth(w, edges, near, 14)
     return w
 
 
@@ -368,7 +369,7 @@ def paint(kind, name, mesh, co, arm, sleeve):
     # Training kit from the reference sheet: a tank top over mid-thigh shorts. Painted on, and hidden under any clothes.
     H = cfg.BODIES[kind]["height"]
     h, across = z / H, x / H
-    low = 0.756 if kind == "M" else 0.747  # the armholes end just under the armpits
+    low = 0.744 if kind == "M" else 0.743  # the armholes end just under the armpits
     trunk = ramp(0.5, pos[..., 3], 0.03) * (across < 0.16) * (h < 0.9)
     hem, waist = (0.428, 0.575) if kind == "M" else (0.437, 0.588)
     split = at("LeftArm").y
@@ -506,6 +507,31 @@ def recentre(delta, joints, w, bones, rest):
     return out
 
 
+def narrow_shoulders(co, w, bones, joints, inward):
+    """Bring the shoulder joints in by `inward` metres and lengthen the arms by as much, so the T-pose span stays the same.
+
+    Without this the arms hang well clear of the ribs. joints: bone -> the vertices that mark its head.
+    """
+    at = lambda n: co[joints[P + n]].mean(0)
+    move = np.zeros_like(co)
+    for side, s in (("Left", 1), ("Right", -1)):
+        neck, top, elbow, wrist = (at(side + n) for n in ("Shoulder", "Arm", "ForeArm", "Hand"))
+        up, low = np.linalg.norm(elbow - top), np.linalg.norm(wrist - elbow)
+        shift = [np.zeros(3), np.array([-s * inward, 0, 0])]
+        shift.append(shift[1] + (elbow - top) / up * inward * up / (up + low))
+        shift.append(shift[2] + (wrist - elbow) / low * inward * low / (up + low))
+        for i, (n, a, b) in enumerate((("Shoulder", neck, top), ("Arm", top, elbow), ("ForeArm", elbow, wrist))):
+            t = np.clip(((co - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)[:, None]
+            move += w[:, [bones.index(P + side + n)]] * (shift[i] * (1 - t) + shift[i + 1] * t)
+        hand = [i for i, b in enumerate(bones) if b.startswith(P + side + "Hand")]
+        move += w[:, hand].sum(1, keepdims=True) * shift[3]
+        for b, v in joints.items():
+            n = b[len(P):]
+            if n in (side + "Arm", side + "ForeArm") or n.startswith(side + "Hand"):
+                move[v] = shift[1 if n == side + "Arm" else 2 if n == side + "ForeArm" else 3]
+    return co + move
+
+
 def outline(co, w, bones, rest, height, prof):
     """Scale cross-sections about the bones to match the reference outlines. The bones stay where they are.
 
@@ -626,6 +652,22 @@ def build(kind, targets):
     lip = np.zeros(len(full))
     np.maximum.at(lip, vi, sample(mask_image("mpfb_lips.jpg"), uv))
     full = close_lips(full, mesh, np.nonzero(lip[:13380] > 0.5)[0])
+    data = os.path.join(service("locationservice", "LocationService").get_mpfb_data("rigs"), "standard")
+    with open(os.path.join(data, "rig.mixamo_unity.json")) as f:
+        rig = json.load(f)
+    rig = rig.get("bones", rig)
+    with open(os.path.join(data, "weights.mixamo_unity.json")) as f:
+        given = json.load(f)["weights"]
+    table = np.zeros((len(full), len(given)))
+    for i, pairs in enumerate(given.values()):
+        for v, x in pairs:
+            table[v, i] += x
+    table /= np.maximum(table.sum(1, keepdims=True), 1e-9)
+    marks = {b: joint_verts(rig[b]["head"]) for b in rig}
+    for b in rig:  # finger tips are only marked by tails
+        if "Hand" in b:
+            marks[b + "."] = joint_verts(rig[b]["tail"])
+    full = narrow_shoulders(full, table, list(given), marks, spec["inward"] * spec["height"])
     set_coords(mesh, full)
 
     # Skeleton: MPFB's Mixamo rig fitted to this body, minus the bones Mixamo does not have.
@@ -648,7 +690,8 @@ def build(kind, targets):
     bpy.ops.object.mode_set(mode="OBJECT")
 
     keep = np.concatenate([np.arange(a, b + 1) for a, b in KEEP])
-    w = free_lats(weight_table(human, bones), full, edges, bones, unit, rest[P + "LeftArm"][0][2])
+    skin = BVHTree.FromPolygons(full[:13380].tolist(), [tuple(p.vertices) for p in mesh.polygons if max(p.vertices) < 13380])
+    w = free_lats(weight_table(human, bones), full, skin, edges, bones, unit, rest[P + "LeftArm"][0][2])
     for r, bone in ((EYE_L, "LeftEye"), (EYE_R, "RightEye"), (TEETH_LOW, "Jaw"), (TONGUE, "Jaw"), (TEETH_UP, "Head")):
         w[r[0]:r[1] + 1] = 0
         w[r[0]:r[1] + 1, bones.index(P + bone)] = 1
@@ -664,9 +707,6 @@ def build(kind, targets):
     set_coords(mesh, full)
 
     # Shape keys, as offsets from this body. Joints are read from MakeHuman's joint markers via the rig definition.
-    with open(os.path.join(service("locationservice", "LocationService").get_mpfb_data("rigs"), "standard", "rig.mixamo_unity.json")) as f:
-        rig = json.load(f)
-    rig = rig.get("bones", rig)
     joint = lambda d, end: d[joint_verts(end)].mean(0)
     wide = {"w": w, "co": before}
     deltas = {}
