@@ -9,6 +9,18 @@ Every change to the game, newest first. To change something, give Claude its num
 
 **Adding an entry:** put it at the top with the next number. Never renumber old ones. If a change replaces or undoes an earlier one, say so in both.
 
+## January 2, 2027: habits from the NBA game
+
+From watching stretches of Game 7 of the 2005 Finals. In [PR 8](https://github.com/greatescape5/stick-basketball/pull/8).
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 81 | **Post ups** | Strong players who catch it within about 5.5 m turn their back and work the defender down for a second or two. If a second defender comes, they look for the open teammate. | `PostUp` and `PostRange` in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`683b979`](https://github.com/greatescape5/stick-basketball/commit/683b979) |
+| 80 | **Screens away from the ball** | In 3v3 and 5v5, a strong player sometimes screens for a teammate who does not have the ball, then may cut to the rim. The teammate waits for it, then runs past. | `OffScreen` and `Picking` in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`683b979`](https://github.com/greatescape5/stick-basketball/commit/683b979) |
+| 79 | **Close outs and digs** | Defenders run to the catch while the pass is in the air, and put one hand up against shooters. A defender next to a post player sometimes swipes at the ball and recovers. | `CloseUntil` and `DigUntil` in `Defend`, [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`683b979`](https://github.com/greatescape5/stick-basketball/commit/683b979) |
+| 78 | **Help depends on where the ball is** | Defenders stay close to a player next to the ball and drop toward the paint when the ball is on the far side. They drop less off good shooters. | `Sag` in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`683b979`](https://github.com/greatescape5/stick-basketball/commit/683b979) |
+| 77 | **Computer players box out** | When a shot goes up, defenders put a body on someone close in, or wait around the elbow for long rebounds if their player is far out. On offense, good rebounders go in and the others stay back. Defensive rebounds in 2v2 simulations went from 55% to about 70%. | `Position`, `SealRange` and `Board` in [`Cpu.cs`](Assets/Scripts/Sim/Cpu.cs) | [`683b979`](https://github.com/greatescape5/stick-basketball/commit/683b979) |
+
 ## January 2, 2027: playtest fixes
 
 In [PR 8](https://github.com/greatescape5/stick-basketball/pull/8).
