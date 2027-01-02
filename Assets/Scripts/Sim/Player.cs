@@ -77,14 +77,14 @@ namespace DH.Sim
         internal float AskAt = -9, AskFrom;  // when it was last asked for, and first
         internal Vector3 BallAt;             // where they were last tick with the ball,
         internal float Going;                // and how fast they are really getting anywhere, which is not Vel when somebody is in the way
-        internal enum Throw { Chest, Lob, Bounce, Special, Oop }
+        internal enum Throw { Chest, Lob, Bounce, Special, Oop, Shot }
         internal Throw Pass;                 // the pass they are turning to make,
         internal int PassTo = -1;            // and who to
         internal float PassYaw, PassAim;     // which way the body turns for a pass, and which way the ball goes
         internal int PassWay;                // the side the body turns to for a pass
-        internal Throw NextPass;             // a pass pressed during a dribble move, thrown when the move ends,
-        internal int NextPassTo = -1;        // who to, if they were picked
-        internal float NextPassAt = -9;
+        internal Throw Press;                // the last pass or shot button pressed, for when they are free to do it,
+        internal int PressTo = -1;           // who to, as the stick was then,
+        internal float PressAt = -9;         // and when
         internal Vector2 Next, NextWorld;    // a stick press made before the last move was over
         internal float NextAt = -9;
         internal float Glide;                // forward speed a dribble move at a run carries through it, or 0
@@ -145,7 +145,7 @@ namespace DH.Sim
         public int ImpactSeq;
 
         internal bool Released;
-        internal float NoLobUntil = -9, LastFakeAt = -9, FakeSpeed, LobAt = -9, BounceAt = -9, StealCooldown, NoCatchUntil, MoveCooldown;
+        internal float NoLobUntil = -9, LastFakeAt = -9, FakeSpeed, StealCooldown, NoCatchUntil, MoveCooldown;
         internal bool WaitShootUp, WaitPostUp, StickShot;
         internal float StickDownAt = -9, MovedAt = -9;
         internal int Chain;

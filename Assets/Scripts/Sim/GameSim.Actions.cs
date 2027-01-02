@@ -55,28 +55,31 @@ namespace DH.Sim
             else if (Down(i.Bounce, w.Bounce)) p.Set(Act.Charge, 0.8f);
         }
 
-        /// <summary>A pass pressed during a dribble move is thrown when the move ends. The last press counts.</summary>
-        void KeepPass(Player p, PlayerInput i, PlayerInput w)
+        /// <summary>Remembers a pass or shot press and who it was for. It happens as soon as the player is free to do it, and the last press counts.</summary>
+        void KeepPress(Player p, PlayerInput i, PlayerInput w)
         {
-            void Keep(Player.Throw kind, Player to = null) { p.NextPass = kind; p.NextPassTo = to?.Id ?? -1; p.NextPassAt = Time; p.LobAt = p.BounceAt = p.NextAt = -9; }
+            void Keep(Player.Throw kind, Player to) { p.Press = kind; p.PressTo = to?.Id ?? -1; p.PressAt = Time; p.NextAt = -9; }
+            // The second of two quick taps.
+            bool Twice(Player.Throw kind) => p.PressAt > 0 && p.Press == kind && Time - p.PressAt < DoubleTap;
             if (i.Icon)
             {
                 int pick = Down(i.Pass, w.Pass) ? 0 : Down(i.Bounce, w.Bounce) ? 1 : Down(i.Shoot, w.Shoot) ? 2 : Down(i.Lob, w.Lob) ? 3 : -1;
                 if (pick >= 0 && MateAt(p, pick) is Player t) Keep(Player.Throw.Chest, t);
                 return;
             }
-            // A single tap goes on waiting for the second one, as it does outside a move.
             if (Down(i.Lob, w.Lob) && Time > p.NoLobUntil)
             {
-                if (Time - p.LobAt < DoubleTap) Keep(Player.Throw.Oop);
-                else { p.LobAt = Time; p.BounceAt = p.NextPassAt = p.NextAt = -9; }
+                if (!Twice(Player.Throw.Lob)) Keep(Player.Throw.Lob, PassTarget(p));
+                else if (OopTarget(p) is Player t) Keep(Player.Throw.Oop, t);
+                else p.PressAt = Time - DoubleTap;   // nobody to go and get it, so it is a lob after all
             }
             if (Down(i.Bounce, w.Bounce))
             {
-                if (Time - p.BounceAt < DoubleTap) Keep(Player.Throw.Special);
-                else { p.BounceAt = Time; p.LobAt = p.NextPassAt = p.NextAt = -9; }
+                if (Twice(Player.Throw.Bounce)) Keep(Player.Throw.Special, Players[p.PressTo]);
+                else Keep(Player.Throw.Bounce, PassTarget(p));
             }
-            if (Down(i.Pass, w.Pass)) Keep(Player.Throw.Chest);
+            if (Down(i.Pass, w.Pass)) Keep(Player.Throw.Chest, PassTarget(p));
+            if (Down(i.Shoot, w.Shoot) && !p.WaitShootUp) Keep(Player.Throw.Shot, null);
         }
 
         void OnBall(Player p, PlayerInput i, PlayerInput w, bool stickHit)
@@ -85,19 +88,18 @@ namespace DH.Sim
             p.Going += (MathF.Min(M.FlatDist(p.Pos, p.BallAt) / Dt, 8) - p.Going) * 0.15f;
             p.BallAt = p.Pos;
             // A press that comes while a move is finishing is kept for the end of it.
-            if (stickHit && (p.Act == Act.Dribble || p.CanAct && p.MoveCooldown > 0)) { p.Next = i.Stick; p.NextWorld = i.StickWorld; p.NextAt = Time; p.NextPassAt = -9; stickHit = false; }
-            if (p.Act == Act.Dribble) KeepPass(p, i, w);
+            if (stickHit && (p.Act == Act.Dribble || p.CanAct && p.MoveCooldown > 0)) { p.Next = i.Stick; p.NextWorld = i.StickWorld; p.NextAt = Time; p.PressAt = -9; stickHit = false; }
+            else if (stickHit) p.PressAt = -9;
+            if (p.Act == Act.Dribble || p.CanAct) KeepPress(p, i, w);
             if (!p.CanAct) return;
-            if (p.NextPassAt > 0)
+            // Lob and bounce wait a moment for a second tap, which turns them into an alley-oop or a special pass.
+            bool shoot = false;
+            if (p.PressAt > 0 && (p.Press != Player.Throw.Lob && p.Press != Player.Throw.Bounce || Time - p.PressAt >= DoubleTap))
             {
-                bool fresh = Time - p.NextPassAt < 0.8f;
-                p.NextPassAt = -9;
-                if (fresh && (p.NextPass != Player.Throw.Oop || !AlleyOop(p)))
-                {
-                    Player t = p.NextPassTo >= 0 ? Players[p.NextPassTo] : PassTarget(p);
-                    if (t != null) WindUp(p, t, p.NextPass == Player.Throw.Oop ? Player.Throw.Lob : p.NextPass);
-                }
-                if (!p.CanAct) return;
+                bool fresh = Time - p.PressAt < 0.8f;
+                p.PressAt = -9;
+                shoot = fresh && p.Press == Player.Throw.Shot;
+                if (fresh && p.PressTo >= 0) { WindUp(p, Players[p.PressTo], p.Press); return; }
             }
             if (p.NextAt > 0 && p.MoveCooldown <= 0)
             {
@@ -106,30 +108,8 @@ namespace DH.Sim
             }
             p.Post = i.Stance && !p.WaitPostUp;
 
-            if (i.Icon)
-            {
-                int pick = Down(i.Pass, w.Pass) ? 0 : Down(i.Bounce, w.Bounce) ? 1 : Down(i.Shoot, w.Shoot) ? 2 : Down(i.Lob, w.Lob) ? 3 : -1;
-                Player t = pick < 0 ? null : MateAt(p, pick);
-                if (t != null) Pass(p, false, false, false, t);
-                return;
-            }
-
-            // Lob and bounce wait a moment for a second tap, which turns them into an alley-oop or a special pass.
-            if (Down(i.Lob, w.Lob) && Time > p.NoLobUntil)
-            {
-                if (Time - p.LobAt < DoubleTap) { p.LobAt = -9; if (!AlleyOop(p)) Pass(p, true, false, false); return; }
-                p.LobAt = Time;
-            }
-            else if (p.LobAt > 0 && Time - p.LobAt >= DoubleTap) { p.LobAt = -9; Pass(p, true, false, false); return; }
-            if (Down(i.Bounce, w.Bounce))
-            {
-                if (Time - p.BounceAt < DoubleTap) { p.BounceAt = -9; Pass(p, false, false, true); return; }
-                p.BounceAt = Time;
-            }
-            else if (p.BounceAt > 0 && Time - p.BounceAt >= DoubleTap) { p.BounceAt = -9; Pass(p, false, true, false); return; }
-            if (Down(i.Pass, w.Pass)) { Pass(p, false, false, false); return; }
-
-            if (Down(i.Shoot, w.Shoot) && !p.WaitShootUp)
+            if (i.Icon && !shoot) return;
+            if (shoot)
             {
                 if (Uncleared(p)) return;
                 if (Time - p.LastFakeAt < 0.4f && p.FakeSpeed > 2.5f && Court.DistToRim(p.Pos) < 5f) { Layup(p, true); return; }
@@ -399,12 +379,6 @@ namespace DH.Sim
             }
         }
 
-        void Pass(Player p, bool lob, bool bounce, bool special, Player to = null)
-        {
-            Player t = to ?? PassTarget(p);
-            if (t != null) WindUp(p, t, special ? Player.Throw.Special : lob ? Player.Throw.Lob : bounce ? Player.Throw.Bounce : Player.Throw.Chest);
-        }
-
         /// <summary>How far off line the body can be when a pass leaves the hands, in radians. A no-look pass leaves from further round.</summary>
         const float PassAngle = 0.7f, NoLook = 1.2f;
 
@@ -495,19 +469,14 @@ namespace DH.Sim
             return Ball.Timed(from, mid, t1);
         }
 
-        bool AlleyOop(Player p)
-        {
-            Player t = OopTarget(p);
-            if (t != null) WindUp(p, t, Player.Throw.Oop);
-            return t != null;
-        }
-
         static Vector3 OopPoint(Player t) => Approach(t) * 0.32f + new Vector3(0, Court.RimY + 0.3f, 0);
 
         /// <summary>Whoever is best placed to go and get a lob at the rim.</summary>
-        Player OopTarget(Player p)
+        Player OopTarget(Player p, Player picked = null)
         {
             if (NeedsClear) return null;
+            // Once it is on, they can run right under the rim before the ball goes up.
+            if (picked != null && picked.CanAct && picked.Pos.Z > -0.5f && Court.DistToRim(picked.Pos) < 8) return picked;
             Player t = null;
             float d = Has(p.Team, Chemistry.LobCity) ? 7.5f : 6.5f;
             foreach (Player o in Players)
@@ -521,7 +490,7 @@ namespace DH.Sim
 
         bool ThrowOop(Player p)
         {
-            Player t = OopTarget(p);
+            Player t = OopTarget(p, Players[p.PassTo]);
             if (t == null) return false;
             float time = M.Clamp(Court.DistToRim(t.Pos) / 5.6f + 0.35f, 0.75f, 1.35f);
             Vector3 from = FromHands(p.Pos + new Vector3(0, p.Build.Height * 0.95f, 0) + p.Forward * 0.3f);

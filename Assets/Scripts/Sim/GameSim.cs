@@ -313,7 +313,7 @@ namespace DH.Sim
             p.DribblesSinceCatch = 0;
             p.HandsUp = false;
             p.FollowThrough = 0;
-            p.LobAt = p.BounceAt = p.NextPassAt = -9;
+            p.PressAt = -9;
             p.WaitShootUp = p.In.Shoot;
             p.WaitPostUp = p.In.Stance;   // still held from boxing out
         }

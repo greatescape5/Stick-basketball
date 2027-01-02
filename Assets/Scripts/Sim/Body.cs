@@ -572,6 +572,9 @@ namespace DH.Sim
 
         static void Arms(Player p, Ball ball, Vector3[] o, bool has, float speed, Vector3 fwd, Vector3 right, float H, float time, float swing, float run, float roll, float alive)
         {
+            // While a pass is brought round, the hand on the far side waits in front until the ball gets there. It does not reach through the chest for it.
+            Vector3 Free(int s) => (fwd * 0.5f - Vector3.UnitY * 0.45f) * p.Arm + right * s * 0.1f;
+            float Joins(int s) => M.Smooth((Round(p, ball.Pos) * s + 0.75f) / 0.45f);
             float arm = p.Arm;
             Clip clip = p.Moves.Now(p);
             float girth = M.Clamp01((p.Build.Weight / (H * H) - 27) / 6) * 0.1f;   // heavy players hold their arms clear of their hips
@@ -610,6 +613,7 @@ namespace DH.Sim
                 else if (has)
                 {
                     Vector3 grasp = ball.Pos + right * s * 0.1f;
+                    if (p.Act == Act.Pass) grasp = Vector3.Lerp(o[sh] + Free(s) + fwd * 0.03f, grasp, Joins(s));
                     if (clip != null)
                     {
                         float when = p.Share;
@@ -663,9 +667,10 @@ namespace DH.Sim
                 // The arms follow the ball out.
                 else if (p.Act == Act.Pass)
                 {
-                    Vector3 way = M.Dir(p.Facing + M.Clamp(ToPass(p), -1.2f, 1.2f)), on = ball.Pos + right * s * 0.1f - o[sh];
+                    // The far arm of a pass out to the side goes ahead, not across the chest.
+                    Vector3 way = M.Dir(p.Facing + s * M.Clamp(s * ToPass(p), -0.35f, 1.2f)), on = ball.Pos + right * s * 0.1f - o[sh];
                     if (on.Length() > arm * 0.9f) on *= arm * 0.9f / on.Length();
-                    t = o[sh] + Vector3.Lerp(on, way * arm * 0.9f - up * 0.06f, M.Smooth(p.T / 0.1f));
+                    t = o[sh] + Vector3.Lerp(Vector3.Lerp(Free(s), on, Joins(s)), way * arm * 0.9f - up * 0.06f, M.Smooth(p.T / 0.1f));
                 }
                 // Arms out for balance on the way down.
                 else if (p.Act == Act.Jump && p.Released) t = o[sh] + (right * (s * M.Lerp(0.26f, 0.62f, M.Smooth(p.Pos.Y / 0.5f))) + fwd * 0.3f - up * M.Lerp(0.72f, 0.1f, M.Smooth(p.Pos.Y / 0.5f))) * arm;
