@@ -730,7 +730,7 @@ namespace DH.Sim
             bool finish = p.Act == Act.Layup || p.Act == Act.Dunk;
             float most = p.Act == Act.Dunk ? 0.2f : finish ? 0.14f : 0.095f;
             loose = p.Grab > 0 || p.HandsUp || p.Act == Act.Jump && !p.Released ? 1 : MathF.Max(0, loose - dt * 4);
-            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || finish || p.Act == Act.Dribble || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
+            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || finish || p.Act == Act.Dribble || p.Act == Act.Hang || p.Act == Act.Jump || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
             Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
             for (int s = 0; s < 2; s++)
             {

@@ -795,6 +795,13 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
         string what = dunks ? "dunks" : "dribble moves";
         Check($"{what}: the ball never goes into the body", room > -0.03f, $"closest {100 * room:0.0} cm ({tight})");
         Check($"{what}: the ball moves smoothly and stays in the hand", jump < 0.3f && reach < 0.33f, $"at most {100 * jump:0} cm a frame ({quick}), hand within {100 * reach:0} cm of its middle ({far})");
+        if (dunks)
+        {
+            float snap = 0; var lab = new MoveLab(MoveBook.Default, Build.Create(Archetype.Slasher)); lab.Open(MoveBook.Dribbles);
+            Vector3 Arm(int i, int h) { float[] f = lab.Film[i]; Vector3 At(int j) => new Vector3(f[6 + j * 3], f[7 + j * 3], f[8 + j * 3]); return At(J.HaL + h) - At(J.ShL + h); }
+            for (int i = lab.To + 1; i < lab.Film.Length; i++) for (int h = 0; h < 2; h++) snap = MathF.Max(snap, (Arm(i, h) - Arm(i - 1, h)).Length());
+            Check("arms come down from the rim smoothly", snap < 0.16f, $"at most {100 * snap:0} cm a frame");
+        }
         if (dunks) Check("every dunk ends at the rim, whatever the build and hand", rim < 0.35f, $"{100 * rim:0} cm from the middle");
     }
 

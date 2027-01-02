@@ -148,14 +148,14 @@ namespace DH.Game
             float was = Mathf.Round(labAt), go = ui.Slider(new Rect(left, 846, wide, 50), "Time", lab.When(was) * 100 < 1 ? "0%" : Mathf.RoundToInt(lab.When(was) * 100) + "%", was, 0, last, 1, 0.06f);
             if (go != was) { labAt = go; labRolling = false; }
             float bar = left + wide * 0.06f, span = wide * 0.94f - 124;
-            // Poses close together get narrower buttons, so none cover each other.
+            // Two rows, one pose up and the next one down, so close ones stay wide enough to read.
             float half = 21;
-            for (int i = 1; i < lab.Clip.Keys.Count; i++) half = Mathf.Min(half, span * (lab.FrameOf(i) - lab.FrameOf(i - 1)) / last * 0.5f - 1);
-            half = Mathf.Max(half, 8);
+            for (int i = 2; i < lab.Clip.Keys.Count; i++) half = Mathf.Min(half, span * (lab.FrameOf(i) - lab.FrameOf(i - 2)) / last * 0.5f - 1);
+            half = Mathf.Max(half, 12);
             for (int i = 0; i < lab.Clip.Keys.Count; i++)
             {
                 float mid = bar + span * lab.FrameOf(i) / last;
-                if (ui.Button(new Rect(mid - half, 904, half * 2, 50), (i + 1).ToString(), i == lab.Pose, 24)) { PickPose(i); break; }
+                if (ui.Button(new Rect(mid - half, i % 2 == 0 ? 899 : 931, half * 2, 30), (i + 1).ToString(), i == lab.Pose, 22)) { PickPose(i); break; }
             }
             float b = left, each = (wide - 7 * 12) / 8;
             Rect Next() { Rect r = new Rect(b, 966, each, 78); b += each + 12; return r; }
