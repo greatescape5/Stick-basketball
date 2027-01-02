@@ -222,6 +222,35 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         Check("hanging hands stay outside the shorts", room > 0.075f, $"wrist {room:0.000} of height out from the hip joint");
         Check("nobody snaps into a jump, or in or out of a stance", snap < 0.06f && ease < 0.05f, $"hips move {100 * snap:0.0} cm a frame at most loading a jump, {100 * ease:0.0} cm for a stance");
     }
+    // Gathering for a dunk, the hands come down past the knees and never through them.
+    {
+        int through = 0, all = 0; float deep = 9; string where = "";
+        foreach (bool female in new[] { false, true })
+            foreach (float tall in new[] { 1.78f, 2f })
+            {
+                var b = Build.Create(Archetype.Slasher); b.Height = tall; b.Wingspan = tall * 1.04f; b.Weight = tall * tall * 24; b.Female = female;
+                var at = female ? restF : rest; var r = new Rig(at, female ? 1.85f : 1.98f, b); var lab = new MoveLab(MoveBook.Default, b); var j = new Vector3[J.Count];
+                for (int m = 0; m < MoveBook.Size; m++)
+                {
+                    if (!MoveBook.IsDunk(m)) continue;
+                    lab.Open(m);
+                    for (int i = lab.From + 1; i < lab.To; i++)
+                    {
+                        if (lab.When(i) < 0.1f || lab.When(i) > 0.6f) continue;
+                        float[] f = lab.Film[i]; for (int k = 0; k < J.Count; k++) j[k] = new Vector3(f[6 + k * 3], f[7 + k * 3], f[8 + k * 3]);
+                        r.Solve(j, f[3], new Vector3(f[0], f[1], f[2])); float gap = 9;
+                        for (int h = 0; h < 2; h++)
+                        {
+                            Vector3 wrist = r.Pos[B.HandL + h], tip = wrist + Vector3.Transform((at[B.MiddleL + h] - at[B.HandL + h]) * 1.35f * r.Scale, r.Turn[B.HandL + h]);
+                            float Off(int x, int y, float thick) { Ragdoll.Nearest(wrist, tip, r.Pos[x], r.Pos[y], out float u, out float v); return (Vector3.Lerp(wrist, tip, u) - Vector3.Lerp(r.Pos[x], r.Pos[y], v)).Length() - thick * r.Scale; }
+                            for (int l = 0; l < 2; l++) gap = MathF.Min(gap, MathF.Min(Off(B.ThighL + l, B.ShinL + l, 0.095f), Off(B.ShinL + l, B.FootL + l, 0.075f)));
+                        }
+                        all++; if (gap < -0.02f) through++; if (gap < deep) { deep = gap; where = $"{lab.Clip.Name} at {lab.When(i):0.00}"; }
+                    }
+                }
+            }
+        Check("hands stay out of the legs going up for a dunk", through == 0 && all > 300, $"closest {100 * deep:0.0} cm in {all} frames ({where})");
+    }
     // Knocked down from every side, at every size: legs stay apart, nothing goes through the floor, and the way back up is as clean.
     {
         float legs = 9, under = 9, arms = 9, jump = 0; string where = "";
