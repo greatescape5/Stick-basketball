@@ -268,7 +268,7 @@ def sleeve(me,sp,s):
     r=nd.map_coordinates(np.tile(RR[:,:-1],(1,3)),[np.clip(ix,0,len(ss)-1),(a/(2*np.pi)%1+1)*K],order=1,mode='nearest')[...,None]
     P=A+dv*np.minimum(S_,L)[...,None]+dw*np.maximum(S_-L,0)[...,None]+(Up*np.cos(a)[...,None]+Fw*np.sin(a)[...,None])*r;f=np.clip(1-(S_-s0)/.07,0,1)[...,None];P=P+(H-P[0])*f*f*(3-2*f);P[0]=H;P=P.reshape(-1,3)
     l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];u=np.tile(l/l[-1],20)*.49+.004+(0 if s>0 else .5);tt=np.clip(S_/sl['len'],0,1).ravel();Sv=S_-np.maximum(s0+.012-min([x[0] for x in sp.get('stripes',[])]+[9])*(ss[-1]-ss[0])-ss[0],0)*(1-g)**1.5;vv=np.clip(1-(Sv.ravel()-ss[0])/(ss[-1]-ss[0]),0,1)*.34+.004   # under the arm, where the sleeve is short, stripes bend toward the cuff just enough to fit
-    zn=np.zeros((len(P),4));zn[:,1 if s>0 else 2]=tt**1.3
+    zn=np.zeros((len(P),4));zn[:,1 if s>0 else 2]=(tt*np.clip((S_-s0)/.07,0,1).ravel())**1.3   # nothing at the seam, so that the shirt and the sleeve swing as one there
     me.add(P*[s,1,1],np.stack([u,vv],1),np.array(grid(20,n,False)),zn,1 if s>0 else 2)
 # ---------------------------------------------------------------- bottoms
 def girth(K,z,b='Basis'):
@@ -740,6 +740,10 @@ def cover2(me,fit,sp,left):
                         a,d=Vector(a),Vector(d)
                         if tr.ray_cast(a+d*.0005,d,.16)[0] is None:h=tr.ray_cast(a+d*.0005,-d,.08);past[q[g]]=h[0] is not None and h[1].dot(d)>0
         t=M.t[past[M.t].any(1)];ring=np.zeros(len(c),bool);ring[t.ravel()]=True;out=np.where(past|(ring&(far>.03)),1,out)
+        # along the arm the hidden part ends in one even line, with no scraps left behind it
+        r_=c*[0,1,1]+np.abs(c*[1,0,0])-sa;ang=np.arctan2(r_[:,1],r_[:,2]);arm_=M.skin&(M.arm>.1)&(M.arm<2)&(along>0);n_=32;tip=sp['sleeve']['len']-(.02 if sp['sleeve']['len']<.2 else .08);edge=np.where(np.cos((np.arange(n_)+.5)/n_*2*np.pi-np.pi)<0,.11,min(sp['sleeve']['len']-.042,.128))
+        for q_ in np.nonzero(arm_&(past|ring)&(along<tip))[0]:b_=int((ang[q_]+np.pi)/(2*np.pi)*n_)%n_;edge[b_]=max(edge[b_],along[q_]+.004)
+        edge=nd.gaussian_filter1d(nd.maximum_filter1d(edge,3,mode='wrap'),1.2,mode='wrap');e_=np.interp(ang,(np.arange(-1,n_+1)+.5)/n_*2*np.pi-np.pi,np.r_[edge[-1],edge,edge[0]]);out=np.where(arm_,np.clip(.5+(e_-along)/.05,0,1),out)
     return out
 def tuck(me,fit,K):
     "where bottoms go when a top hangs over them: against the skin"
@@ -808,7 +812,7 @@ def make(key):
         i,inv=weld(me.v,me.t);T=inv[me.t];end=np.clip((me.zone[:,1:3].max(1)-.35)/.4,0,1)[:,None]
         for K in(M,F):
             fit[K.k+'_w']=four(evenseam(me,fit[K.k+'_w'],12,.07))
-            for b in K.co:v=me.v+evenseam(me,fit[K.k+b]-me.v,4,.06);fit[K.k+b]=v+vnorm(v[i],T)[inv]*.006*end   # and the cuffs stand a little clear of the arm
+            for b in K.co:v=me.v+evenseam(me,fit[K.k+b]-me.v,4,.06);fit[K.k+b]=v+vnorm(v[i],T)[inv]*.010*end   # and the cuffs stand a little clear of the arm
         left=movefit(me,fit,SP[key],0)
     if kind=='Bottoms':smooth_fork(me,fit,SP[key])
     return n,me,fit,np.maximum(cover2(me,fit,SP[key],left),shod)
