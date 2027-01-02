@@ -594,6 +594,12 @@ def outline(co, w, bones, rest, height, prof):
         move[:, 0] += k * co[:, 0]
         move[:, 1] += k * np.maximum(co[:, 1] - hub, 0)
         move[:, 1] += height * body * back * np.clip((y - spine) / 0.02, 0, 1) * np.exp(-((x - 0.035) / 0.035) ** 2 - ((z - 0.845) / 0.035) ** 2)
+    if "shoulders" in prof:  # wider at the top of the arm only, because every build shares one skeleton
+        for side, out in (("Left", 1), ("Right", -1)):
+            a, b = rest[P + side + "Arm"][0], rest[P + side + "ForeArm"][0]
+            t = ((co - a) @ (b - a)) / ((b - a) @ (b - a))
+            fade = np.clip((0.75 - t) / 0.55, 0, 1)
+            move[:, 0] += out * prof["shoulders"] * height * (col(side + "Arm") + 0.4 * col(side + "Shoulder")) * fade * fade * (3 - 2 * fade)
     if "belly" in prof:
         at, tall, wide, out = prof["belly"]
         front = np.clip((mid - co[:, 1]) / (0.05 * height), 0, 1)
