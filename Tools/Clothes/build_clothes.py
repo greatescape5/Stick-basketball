@@ -267,7 +267,7 @@ def sleeve(me,sp,s):
     k=np.clip((S_-L+.05)/.1,0,1)[...,None];d=dv*(1-k)+dw*k;d/=np.linalg.norm(d,axis=-1,keepdims=True);Up=np.cross(d,[0,1,0]);Up/=np.linalg.norm(Up,axis=-1,keepdims=True);Up=np.where(Up[...,2:]<0,-Up,Up);Fw=np.cross(Up,d);Fw=np.where(Fw[...,1:2]<0,Fw,-Fw)
     r=nd.map_coordinates(np.tile(RR[:,:-1],(1,3)),[np.clip(ix,0,len(ss)-1),(a/(2*np.pi)%1+1)*K],order=1,mode='nearest')[...,None]
     P=A+dv*np.minimum(S_,L)[...,None]+dw*np.maximum(S_-L,0)[...,None]+(Up*np.cos(a)[...,None]+Fw*np.sin(a)[...,None])*r;f=np.clip(1-(S_-s0)/.07,0,1)[...,None];P=P+(H-P[0])*f*f*(3-2*f);P[0]=H;P=P.reshape(-1,3)
-    l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];u=np.tile(l/l[-1],20)*.49+.004+(0 if s>0 else .5);tt=np.clip(S_/sl['len'],0,1).ravel();Sv=S_-(s0-s0.min())*(1-g)**2;vv=np.clip(1-(Sv.ravel()-ss[0])/(ss[-1]-ss[0]),0,1)*.34+.004   # stripes bend toward the cuff under the arm, where the sleeve is short
+    l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];u=np.tile(l/l[-1],20)*.49+.004+(0 if s>0 else .5);tt=np.clip(S_/sl['len'],0,1).ravel();Sv=S_-np.maximum(s0+.012-min([x[0] for x in sp.get('stripes',[])]+[9])*(ss[-1]-ss[0])-ss[0],0)*(1-g)**1.5;vv=np.clip(1-(Sv.ravel()-ss[0])/(ss[-1]-ss[0]),0,1)*.34+.004   # under the arm, where the sleeve is short, stripes bend toward the cuff just enough to fit
     zn=np.zeros((len(P),4));zn[:,1 if s>0 else 2]=tt**1.3
     me.add(P*[s,1,1],np.stack([u,vv],1),np.array(grid(20,n,False)),zn,1 if s>0 else 2)
 # ---------------------------------------------------------------- bottoms
