@@ -416,7 +416,15 @@ namespace DH.Sim
             }
             Player mate = null;
             for (int k = 0; g.MateAt(p, k) is Player m; k++) if (m.OnFeet && LaneClear(p, m) && (mate == null || Open(m) > Open(mate))) mate = m;
-            if (d < g.DunkRange(p) * 0.92f && g.CanDunk(p) && (help < 0.55f || p.Build.R.Dunk > 78 && g.Rng.Chance(0.4f)))
+            // A clear run at it: take off from further out.
+            if (d > 3.4f && g.CanFly(p) && g.Rng.Chance(0.06f))
+            {
+                float show = g.Rng.Next();
+                Stick(p, ref i, show < 0.4f ? 0.7f : show < 0.6f ? 1 : show < 0.75f ? -1 : 0, show < 0.4f ? -0.7f : show < 0.75f ? 0 : -1, -p.Forward);
+                i.Sprint = true;
+                b.DriveUntil = 0;
+            }
+            else if (d < g.DunkRange(p) * 0.92f && g.CanDunk(p) && (help < 0.55f || p.Build.R.Dunk > 78 && g.Rng.Chance(0.4f)))
             {
                 // Alone at the rim, the good ones put on a show.
                 bool open = g.OpenLane(p);

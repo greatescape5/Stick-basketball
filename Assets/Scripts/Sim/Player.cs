@@ -67,6 +67,12 @@ namespace DH.Sim
         /// <summary>How high a dunk floats above the rim before it comes down on it, and the speed it is carrying through.</summary>
         internal float Loft, Carry;
         internal int Met;                    // who has already had a hand on this dunk
+        internal float Lift, Fly;            // a dunk: seconds of gather before the feet leave the floor, and speed across the floor in the air
+        internal Vector3 Off;                // where they leave it
+        internal float Step;                 // hurries or holds the stride in the gather
+        internal float Whirl;                // turning speed a spinning dunk still has after the rim, radians a second
+        /// <summary>How far through the move in hand, 0 to 1. A dunk leaves the floor at 0.34 however long the gather takes.</summary>
+        internal float Share => Act != Act.Dunk ? M.Clamp01(T / Dur) : T < Lift ? 0.34f * T / Lift : 0.34f + 0.66f * M.Clamp01((T - Lift) / (Dur - Lift));
         internal float Coast;                // seconds left of running out a dunk after landing
         internal bool Grip;                  // asked to hang on the rim once the dunk was down
         /// <summary>Where the hands hold the rim.</summary>

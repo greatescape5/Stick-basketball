@@ -194,6 +194,7 @@ namespace DH.Game
                 {
                     // Harder for a faster run, a big dunk, and harder still over somebody.
                     Sim.Player d = g.Players[e.Player];
+                    court.Yank(110 + 22 * d.Speed, g.Turned);
                     shake = Mathf.Max(shake, Mathf.Clamp(0.45f + d.Speed * 0.09f + (d.Dunk >= DunkStyle.Windmill && d.Dunk != DunkStyle.OneHand ? 0.2f : 0), 0.6f, 1.1f));
                     Buzz(0.5f + 0.4f * Mathf.Min(shake, 1), 0.5f, 0.3f);
                 }

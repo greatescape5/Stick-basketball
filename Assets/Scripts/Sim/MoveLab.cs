@@ -36,9 +36,18 @@ namespace DH.Sim
         public KeyPose Key => Clip.Keys[Pose];
         public bool CanUndo => undo.Count > 0;
         /// <summary>The frame on which the picked pose is reached.</summary>
-        public int FrameOf(int pose) => From + (int)MathF.Round(Clip.Keys[pose].At * (To - From));
+        public int FrameOf(int pose)
+        {
+            float at = Clip.Keys[pose].At;
+            return From + (int)MathF.Round(!MoveBook.IsDunk(Move) ? at * (To - From) : at < 0.34f ? at / 0.34f * Up : Up + (at - 0.34f) / 0.66f * (To - From - Up));
+        }
         /// <summary>How far through the move a frame is, 0 to 1.</summary>
-        public float When(float frame) => M.Clamp01((frame - From) / MathF.Max(1, To - From));
+        public float When(float frame)
+        {
+            float at = frame - From, all = MathF.Max(1, To - From);
+            return M.Clamp01(!MoveBook.IsDunk(Move) ? at / all : at < Up ? 0.34f * at / Up : 0.34f + 0.66f * (at - Up) / MathF.Max(1, all - Up));
+        }
+        float Up = 1;   // frames of gather before the feet leave the floor
 
         public void Open(int move)
         {
@@ -158,7 +167,7 @@ namespace DH.Sim
             int ticks = 0;
             Reel reel = new Reel();
             bool dunk = MoveBook.IsDunk(Move);
-            p.Pos = new Vector3(0, 0, dunk ? 7.2f : 6);
+            p.Pos = new Vector3(0, 0, dunk ? 9.5f : 6);
             g.Ball.Pos = p.Pos + new Vector3(-0.3f * p.Hand, 0.9f, -0.3f);
             void Tick()
             {
@@ -172,12 +181,14 @@ namespace DH.Sim
             if (dunk)
             {
                 g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true };
-                for (int i = 0; i < 120 && Court.DistToRim(p.Pos) > 3.1f; i++) Tick();
+                float start = GameSim.Fancy((DunkStyle)(Move - MoveBook.Dribbles)) ? 5.2f : 3.1f;
+                for (int i = 0; i < 160 && Court.DistToRim(p.Pos) > start; i++) Tick();
             }
             From = ticks;
             g.Perform(p, Move);
             g.Human[0] = default(PlayerInput);
             Act act = p.Act;
+            Up = MathF.Max(1, MathF.Round(p.Lift / GameSim.Dt));
             int to = -1, rest = 0;
             for (int i = 0; i < 260 && rest < 45; i++)
             {
