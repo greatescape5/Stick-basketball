@@ -286,6 +286,27 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
         Check("upper arms never spin round in a dunk", roll < 60, $"{roll:0} degrees a frame at most ({spun})");
         Check("forearms stay out of the chest in a dunk", chest > -0.03f, $"closest {100 * chest:0.0} cm ({deep})");
     }
+    // In a 5v5, nobody spins round in one frame to pass, and no arm spins round in a pass or a steal.
+    {
+        var c = new GameConfig { Seed = 1, Full = true, QuarterSeconds = 120 }; Lineup.Fill(c, Build.Create(Archetype.HiFlyer), new Archetype[0], 5); var g = new GameSim(c);
+        var dolls = g.Players.Select(_ => new Ragdoll()).ToArray(); var rigs = g.Players.Select(p => new Rig(rest, 1.98f, p.Build)).ToArray(); var was = new Quaternion[10, 2]; var face = new float[10]; bool turned = false; float roll = 0, spin = 0; int passes = 0;
+        for (int t = 0; t < 60 * 90; t++)
+        {
+            g.Tick(); bool cut = t < 30 || turned != g.Turned; turned = g.Turned;
+            for (int i = 0; i < 10; i++)
+            {
+                var p = g.Players[i]; var r = rigs[i]; dolls[i].Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned); r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos, Body.Hold(p));
+                bool watch = !cut && (p.Act == Act.Pass || p.Act == Act.Steal); if (p.Act == Act.Pass && p.T < GameSim.Dt * 1.5f) passes++;
+                if (watch) spin = MathF.Max(spin, MathF.Abs(MathF.IEEERemainder(p.Facing - face[i], 2 * MathF.PI)) * 180 / MathF.PI); face[i] = p.Facing;
+                for (int h = 0; h < 2; h++)
+                {
+                    var q = Quaternion.Normalize(r.Turn[B.ArmL + h] * Quaternion.Conjugate(was[i, h])); was[i, h] = r.Turn[B.ArmL + h]; if (!watch) continue;
+                    roll = MathF.Max(roll, MathF.Abs(MathF.IEEERemainder(2 * MathF.Atan2(Vector3.Dot(new Vector3(q.X, q.Y, q.Z), Vector3.Normalize(r.Pos[B.ForeL + h] - r.Pos[B.ArmL + h])), q.W), 2 * MathF.PI)) * 180 / MathF.PI);
+                }
+            }
+        }
+        Check("nobody spins round in one frame to pass or steal", spin < 25 && roll < 90 && passes > 10, $"the body turns {spin:0} degrees a frame at most and an upper arm {roll:0}, in {passes} passes");
+    }
     // Whenever it is asked for, a big dunk grows out of the stride: no leg kicks out as it starts.
     {
         float kick = 0; string where = ""; int dunks = 0;

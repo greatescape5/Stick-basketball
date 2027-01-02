@@ -77,6 +77,7 @@ namespace DH.Sim
         internal float AskAt = -9, AskFrom;  // when it was last asked for, and first
         internal Vector3 BallAt;             // where they were last tick with the ball,
         internal float Going;                // and how fast they are really getting anywhere, which is not Vel when somebody is in the way
+        internal float PassYaw;              // which way a pass goes
         internal Vector2 Next, NextWorld;    // a stick press made before the last move was over
         internal float NextAt = -9;
         internal float Glide;                // forward speed a dribble move at a run carries through it, or 0

@@ -375,7 +375,7 @@ namespace DH.Sim
             float miss = M.Lerp(0.32f, 0.04f, p.Build.R.Passing / 99f) * (special ? 1.7f : 1) * (dist / 7f);
             lead += new Vector3(Rng.Gauss() * miss, t.Build.Height * (bounce ? 0.45f : 0.68f), Rng.Gauss() * miss);
             Vector3 from = FromHands(p.Pos + new Vector3(0, p.Build.Height * (lob ? 0.95f : 0.68f), 0) + M.Norm(M.Flat(lead - p.Pos), p.Forward) * 0.45f);
-            p.Facing = special ? p.Facing : M.Yaw(lead - p.Pos);
+            p.PassYaw = special ? p.Facing : M.Yaw(lead - p.Pos);
             p.Set(Act.Pass, 0.28f);
             p.NoCatchUntil = Time + 0.35f;
             // A bounce pass hits the floor on the way, low enough to slip under most hands.
@@ -650,6 +650,8 @@ namespace DH.Sim
                     if (p.T > p.Dur) { p.Spin = 0; p.MoveCooldown = 0.05f; p.Set(Act.Free, 0); }
                     break;
                 case Act.Pass:
+                    // Quick, but never the whole way round in one frame.
+                    p.Facing = M.TurnTo(p.Facing, p.PassYaw, 22 * Dt);
                     Slow(p, 6);
                     if (p.T > p.Dur) p.Set(Act.Free, 0);
                     break;

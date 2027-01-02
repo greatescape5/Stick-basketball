@@ -36,8 +36,8 @@ namespace DH.Sim
         public readonly float Scale;
 
         readonly Vector3[] rest;
-        // Which way each elbow pointed last time, and how far round it can go in one call, in radians.
-        readonly Vector3[] elbows = new Vector3[2];
+        // Which way each elbow pointed last time and the line from shoulder to wrist, both as the chest sees them, and how far round an elbow can go in one call, in radians.
+        readonly Vector3[] elbows = new Vector3[2], lines = new Vector3[2];
         const float Roll = 0.4f;
         readonly float arms, wide, tall;
 
@@ -178,15 +178,19 @@ namespace DH.Sim
             Vector3 hint = el - (sh + j[J.HaL + s]) * 0.5f, line2 = M.Norm(wrist - Pos[arm], -up);
             hint = hint / MathF.Max(hint.Length(), 0.12f) + side * 0.25f - up * 0.15f;
             hint = M.Norm(hint - line2 * Vector3.Dot(hint, line2), side);
-            // And the elbow swings round to a new side over a few frames. Shoulders cannot spin.
-            Vector3 old = elbows[s] - line2 * Vector3.Dot(elbows[s], line2);
-            if (old.LengthSquared() > 0.01f)
+            // And the elbow swings round to a new side over a few frames, because shoulders cannot spin. When the whole arm swings, it goes along.
+            Quaternion still = Quaternion.Conjugate(chest);
+            if (elbows[s] != default)
             {
-                old = Vector3.Normalize(old);
+                Vector3 before = Vector3.Transform(lines[s], chest), old = Vector3.Transform(elbows[s], chest), axis2 = Vector3.Cross(before, line2);
+                float bent = MathF.Atan2(axis2.Length(), Vector3.Dot(before, line2));
+                if (axis2.LengthSquared() > 1e-8f) old = Vector3.Transform(old, Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis2), bent));
+                old = M.Norm(old - line2 * Vector3.Dot(old, line2), hint);
                 float turn = MathF.Atan2(Vector3.Dot(Vector3.Cross(old, hint), line2), Vector3.Dot(old, hint));
                 if (MathF.Abs(turn) > Roll) hint = Vector3.Transform(old, Quaternion.CreateFromAxisAngle(line2, MathF.Sign(turn) * Roll));
             }
-            elbows[s] = hint;
+            elbows[s] = Vector3.Transform(hint, still);
+            lines[s] = Vector3.Transform(line2, still);
             Vector3 elbow = Reach(Pos[arm], ref wrist, a, b, hint);
 
             Vector3 rb = rest[fore] - (rest[arm] + rest[hand]) * 0.5f, tb = elbow - (Pos[arm] + wrist) * 0.5f;
