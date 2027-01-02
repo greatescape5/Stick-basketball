@@ -993,6 +993,17 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             if (!went) dead += $" {type} {y} {stand}"; else if (!stand) holds = MathF.Min(holds, air / run);
         }
         Check("a late press keeps most of the run, and an early one from standing still dunks", dead == "" && holds > 0.5f, $"{dead} {100 * holds:0}% of the speed kept in the air");
+        // Held with somebody planted in the way, something still comes out.
+        int idle2 = 0;
+        for (int q = 0; q < 8; q++)
+        {
+            var g = new GameSim(new GameConfig { Seed = 3 + q, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new[] { Build.Create(Archetype.Lockdown) } }); g.Human[0] = g.Human[1] = default(PlayerInput); var p = g.Players[0]; bool any = false;
+            for (int i = 0; i < 20000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0); i++) { if (g.Phase == Phase.Live) g.CheckTo(0); g.Tick(); }
+            p.Pos = new Vector3(0.2f, 0, 8.5f); p.Vel = default;
+            for (int i = 0; i < 180 && !any; i++) { g.Players[1].Pos = new Vector3(0, 0, 4.5f); g.Players[1].Vel = default; bool ask = Court.DistToRim(p.Pos) < 7; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = ask ? Vector2.UnitY : default, StickWorld = ask ? -Vector2.UnitY : default }; g.Tick(); any = p.Act != Act.Free; }
+            if (!any) idle2++;
+        }
+        Check("asking for a dunk with the way blocked still gets a move", idle2 == 0, $"nothing came out {idle2} times in 8");
         Check("a dunk asked for early goes up once it is in range, with the whole gather", early == "" && dip > 0.33f, $"{early} big dunks gather for {dip:0.00} s at least");
         Check("arms land on the rim and never go through it", iron > Court.RimTube + 0.01f, $"the middle of an arm no closer than {100 * iron:0.0} cm to the middle of the iron");
     }

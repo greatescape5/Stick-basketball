@@ -74,7 +74,7 @@ namespace DH.Sim
         /// <summary>How far through the move in hand, 0 to 1. A dunk leaves the floor at 0.34 however long the gather takes.</summary>
         internal float Share => Act != Act.Dunk ? M.Clamp01(T / Dur) : T < Lift ? 0.34f * T / Lift : 0.34f + 0.66f * M.Clamp01((T - Lift) / (Dur - Lift));
         internal Vector2 Ask;                // a dunk asked for too early, started as soon as it is in range
-        internal float AskAt = -9;
+        internal float AskAt = -9, AskFrom;  // when it was last asked for, and first
         internal float Coast;                // seconds left of running out a dunk after landing
         internal bool Grip;                  // asked to hang on the rim once the dunk was down
         /// <summary>Where the hands hold the rim.</summary>

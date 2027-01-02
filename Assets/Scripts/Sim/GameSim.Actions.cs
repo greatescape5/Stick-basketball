@@ -111,13 +111,20 @@ namespace DH.Sim
             if (i.Sprint && i.Stick.Length() > 0.6f && (stickHit || p.AskAt > 0) && AtRim(p) && !NeedsClear && Dunker(p))
             {
                 bool big = i.Stick.Y < -0.4f || MathF.Abs(i.Stick.X) > 0.6f && i.Stick.Y < 0.4f;
-                if (!stickHit || Court.DistToRim(p.Pos) < 11 && (i.Stick.Y > 0.6f || big && Big(p) && OpenLane(p))) { p.Ask = i.Stick; p.AskAt = Time; }
+                if (!stickHit || Court.DistToRim(p.Pos) < 11 && (i.Stick.Y > 0.6f || big && Big(p) && OpenLane(p))) { if (stickHit) p.AskFrom = Time; p.Ask = i.Stick; p.AskAt = Time; }
             }
             if (p.AskAt > 0)
             {
                 bool big = p.Ask.Y < -0.4f || MathF.Abs(p.Ask.X) > 0.6f && p.Ask.Y < 0.4f;
                 if (!i.Sprint || !AtRim(p) || Time - p.AskAt > 1 || stickHit && p.AskAt < Time) p.AskAt = -9;
                 else if (big && CanFly(p) || CanDunk(p)) { p.AskAt = -9; StartDunk(p, p.Ask); return; }
+                else if (p.Speed < 2.2f && Time - p.AskFrom > 0.35f && p.MoveCooldown <= 0)
+                {
+                    // Somebody is standing in the way: size them up instead of leaning on them.
+                    p.AskAt = -9;
+                    Dribble(p, p.Ask.Y, p.Ask.X, false);
+                    return;
+                }
                 else return;
             }
             if (!stickHit) return;
