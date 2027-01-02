@@ -33,7 +33,7 @@ namespace DH.Game
         string typing;
 
         static string RosterFile => Path.Combine(Application.persistentDataPath, "roster.txt");
-        bool Running => screen == Screen_.Playing || demo && screen != Screen_.Locker;
+        bool Running => screen == Screen_.Playing || demo && screen != Screen_.Locker && screen != Screen_.Lab;
 
         void LoadSaved()
         {
@@ -94,6 +94,7 @@ namespace DH.Game
                 else if (screen == Screen_.Locker) CloseLocker();
                 else if (screen == Screen_.Paused) Show(Screen_.Playing);
                 else if (screen == Screen_.Replay) CloseReplay();
+                else if (screen == Screen_.Lab) CloseLab();
                 else if (screen == Screen_.Over) NewGame(false);
                 else if (screen == Screen_.Welcome) EndTutorial(false);
                 return;
@@ -110,6 +111,7 @@ namespace DH.Game
             else if (screen == Screen_.Over) DrawOver(w);
             else if (screen == Screen_.Welcome) DrawWelcome(w);
             else if (screen == Screen_.Replay) DrawReplay(w);
+            else if (screen == Screen_.Lab) DrawLab(w);
             else if (screen == Screen_.Settings) DrawSettings(w);
             else if (screen == Screen_.Locker) DrawLocker(w);
             else
@@ -148,8 +150,9 @@ namespace DH.Game
             ui.Text(new Rect(136, top + 497 + 60, 530, 24), "Chemistry: " + (chem == "" ? "none" : chem), 21, Ui.Dim);
             if (ui.Button(new Rect(120, y + 527, 560, 74), "PLAY", true, 40)) { NewGame(true); return; }
             if (ui.Button(new Rect(120, y + 612, 560, 56), "Shootaround")) { NewGame(true, true); return; }
-            if (ui.Button(new Rect(120, y + 678, 274, 56), "Locker")) { OpenLocker(); return; }
-            if (ui.Button(new Rect(406, y + 678, 274, 56), "Settings")) { OpenSettings(); return; }
+            if (ui.Button(new Rect(120, y + 678, 172, 56), "Locker", false, 27)) { OpenLocker(); return; }
+            if (ui.Button(new Rect(304, y + 678, 192, 56), "Animations", false, 27)) { OpenLab(); return; }
+            if (ui.Button(new Rect(508, y + 678, 172, 56), "Settings", false, 27)) { OpenSettings(); return; }
             if (ui.Button(new Rect(120, y + 744, 274, 44), help ? "Hide controls" : "Controls", help, 24)) help = !help;
             if (ui.Button(new Rect(406, y + 744, 274, 44), "Quit", false, 24)) Application.Quit();
             if (help) DrawControls(750, 230); else DrawStar();
@@ -197,12 +200,12 @@ namespace DH.Game
                 { "Dribble moves", K(Do.StickLeft) + ", " + K(Do.StickDown) + ", " + K(Do.StickRight), "RS" },
                 { "Layup near the rim", K(Do.StickUp), "RS up" },
                 { "Dunk near the rim", K(Do.Sprint) + " + " + K(Do.StickUp), P(Do.Sprint) + " + RS up" },
-                { "Special dunk, open lane", K(Do.Sprint) + " + " + K(Do.StickDown), P(Do.Sprint) + " + RS down" },
+                { "Big dunks: down, side or both", K(Do.Sprint) + " + " + K(Do.StickLeft) + "/" + K(Do.StickDown) + "/" + K(Do.StickRight), P(Do.Sprint) + " + RS" },
                 { "Euro step on a drive", "Double " + K(Do.Shoot), "Double " + P(Do.Shoot) },
                 { "Pass, bounce, lob", K(Do.Pass) + ", " + K(Do.Bounce) + ", " + K(Do.Lob), P(Do.Pass) + ", " + P(Do.Bounce) + ", " + P(Do.Lob) },
                 { "Alley-oop", "Double " + K(Do.Lob), "Double " + P(Do.Lob) },
                 { "Icon pass, screen", K(Do.Icon) + ", " + K(Do.Screen), P(Do.Icon) + ", " + P(Do.Screen) },
-                { "Stay low, hands up", K(Do.StickDown) + ", " + K(Do.StickUp), P(Do.Stance) + ", RS up" },
+                { "Stay low, hands up", K(Do.StickDown) + ", " + K(Do.StickUp), P(Do.Stance) + ", RS up (tilt for one hand)" },
                 { "Rebound, box out (shot in the air)", K(Do.Lob) + ", hold " + K(Do.StickDown), P(Do.Lob) + ", hold " + P(Do.Stance) },
                 { "Steal, block", K(Do.Shoot) + ", " + K(Do.Lob), P(Do.Shoot) + ", " + P(Do.Lob) },
                 { "Charge, switch (hold: matchup)", K(Do.Bounce) + ", " + K(Do.Pass), P(Do.Bounce) + ", " + P(Do.Pass) },
@@ -388,7 +391,7 @@ namespace DH.Game
         {
             Vector2 m = ui.Pointer;
             float w = ui.Width;
-            bool panel = m.y < 90 || new Rect(30, 110, 420, 500).Contains(m) || new Rect(w - 610, 110, 580, tab == 1 ? 950 : 760).Contains(m) || new Rect(w / 2 - 330, 980, 620, 60).Contains(m);
+            bool panel = m.y < 90 || new Rect(30, 110, 420, 500).Contains(m) || new Rect(w - 610, 110, 580, tab == 1 || tab == 2 ? 950 : 760).Contains(m) || new Rect(w / 2 - 330, 980, 620, 60).Contains(m);
             float spin = Controls.Look(panel).x;
             if (spin != 0) { turn += spin * 1.7f; turning = false; }
             float zoomBy = Controls.Zoom(Time.deltaTime);
@@ -425,7 +428,7 @@ namespace DH.Game
                 ui.Text(new Rect(500, 110, w - 1160, 60), "Now make your player, then press Done", 30, Ui.Accent, TextAnchor.MiddleCenter);
             }
             float x = w - 610;
-            ui.Fill(new Rect(x, 110, 580, tab == 1 ? 950 : 760), Ui.Panel);
+            ui.Fill(new Rect(x, 110, 580, tab == 1 || tab == 2 ? 950 : 760), Ui.Panel);
             PlayerSpec p = roster.Slots[slot];
             if (tab == 0) DrawRoster(p, x + 20); else if (tab == 1) DrawBuild(p, x + 20); else if (tab == 2) DrawLook(p, x + 20); else DrawProgress(p.Progress, x + 20);
 
@@ -513,17 +516,30 @@ namespace DH.Game
         {
             int Row(string name, float y, uint[] colors, int chosen)
             {
-                ui.Text(new Rect(x, y, 540, 40), name, 26, Ui.Dim);
+                ui.Text(new Rect(x, y, 540, 34), name, 25, Ui.Dim);
                 for (int i = 0; i < colors.Length; i++)
-                    if (ui.Swatch(new Rect(x + i % 8 * 67, y + 42 + i / 8 * 62, 56, 52), Kit.Hex(colors[i]), i == chosen)) { chosen = i; unsaved = true; }
+                    if (ui.Swatch(new Rect(x + i % 8 * 67, y + 36 + i / 8 * 55, 56, 47), Kit.Hex(colors[i]), i == chosen)) { chosen = i; unsaved = true; }
                 return chosen;
             }
-            p.Skin = Row("Skin tone", 120, PlayerSpec.Skins, p.Skin);
-            p.Top = Row("Top", 288, PlayerSpec.Cloth, p.Top);
-            p.Shorts = Row("Shorts", 456, PlayerSpec.Cloth, p.Shorts);
-            p.Shoes = Row("Shoes", 624, PlayerSpec.Cloth, p.Shoes);
-            if (ui.Button(new Rect(x, 796, 265, 60), p.Lefty ? "Shoots left" : "Shoots right", false, 26)) { p.Lefty = !p.Lefty; unsaved = true; }
-            if (ui.Button(new Rect(x + 275, 796, 265, 60), p.Headband ? "Headband on" : "Headband off", false, 26)) { p.Headband = !p.Headband; unsaved = true; }
+            bool female = p.Body == BodyType.Female;
+            int turn = ui.Stepper(new Rect(x, 118, 540, 56), "Face", (p.Face + 1) + " of " + Faces.Count, 0.3f, 26);
+            // A new face brings its own skin tone, which can still be changed after.
+            if (turn != 0) { p.Face = Wrap(p.Face, turn, Faces.Count); p.Skin = Faces.Skin(p.Face, female); unsaved = true; }
+            p.Skin = Row("Skin tone", 182, PlayerSpec.Skins, p.Skin);
+            p.Top = Row("Top colour", 332, PlayerSpec.Cloth, p.Top);
+            p.Shorts = Row("Bottoms colour", 482, PlayerSpec.Cloth, p.Shorts);
+            p.Shoes = Row("Shoes", 632, PlayerSpec.Cloth, p.Shoes);
+            int Style(string name, float y, string[] names, int chosen)
+            {
+                int step = ui.Stepper(new Rect(x, y, 540, 56), name, names[chosen], 0.3f, 26);
+                if (step != 0) unsaved = true;
+                return Wrap(chosen, step, names.Length);
+            }
+            p.TopStyle = Style("Top", 786, Wardrobe.Tops, p.TopStyle);
+            p.BottomStyle = Style("Bottoms", 848, Wardrobe.Bottoms, p.BottomStyle);
+            p.SockStyle = Style("Socks", 910, Wardrobe.Socks, p.SockStyle);
+            if (ui.Button(new Rect(x, 980, 265, 60), p.Lefty ? "Shoots left" : "Shoots right", false, 26)) { p.Lefty = !p.Lefty; unsaved = true; }
+            if (ui.Button(new Rect(x + 275, 980, 265, 60), p.Headband ? "Headband on" : "Headband off", false, 26)) { p.Headband = !p.Headband; unsaved = true; }
         }
     }
 }

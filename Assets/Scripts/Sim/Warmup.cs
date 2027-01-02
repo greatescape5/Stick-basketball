@@ -33,7 +33,7 @@ namespace DH.Sim
 
         sealed class Mind
         {
-            public bool Ready, Driving, Moved, Queued;
+            public bool Ready, Driving, Moved, Queued, Show;
             public Shot Shot;
             public Vector3 Spot;
             public float ReleaseAt = 1, Wait, Since;
@@ -101,7 +101,7 @@ namespace DH.Sim
             PlayerInput o = default;
             b.Since += GameSim.Dt;
             if (p.Act == Act.Gather) { o.Shoot = !p.Released && p.Meter + 1.5f * GameSim.Dt / p.MeterDur < b.ReleaseAt; return o; }
-            if (p.Act == Act.Hang) { o.Stick = p.T < 0.5f ? Vector2.UnitY : Vector2.Zero; return o; }
+            if (p.Act == Act.Hang) return o;
             if (!p.CanAct) return o;
             if (g.Holder != p)
             {
@@ -144,7 +144,7 @@ namespace DH.Sim
             while (likes[s] <= 0) s = (s + 4) % 5;
             b.Shot = (Shot)s;
             // Close enough to go straight back up with a rebound, or not.
-            if (b.Shot == Shot.PutBack && Court.DistToRim(p.Pos) > 3.5f) b.Shot = Shot.Dunk;
+            if (b.Shot == Shot.PutBack && (Court.DistToRim(p.Pos) > 3.5f || p.Pos.Z < 0.2f)) b.Shot = Shot.Dunk;
             if (b.Shot == Shot.Dunk && !CanDunk(i)) b.Shot = Shot.Layup;
             b.Ready = true;
             b.Driving = false;
@@ -152,6 +152,7 @@ namespace DH.Sim
             b.Moved = !rng.Chance(likes[5]);
             b.Wait = rng.Range(0.15f, 0.6f);
             // Mostly in the green, with enough misses to be worth rebounding.
+            b.Show = p.Build.Archetype != Archetype.GlassCleaner && rng.Chance(p.Build.Archetype == Archetype.HiFlyer ? 0.85f : 0.45f);
             b.ReleaseAt = 1 + rng.Gauss() * M.Lerp(0.12f, 0.045f, (p.Build.R.Mid + p.Build.R.Three) / 198f);
             b.Spot = b.Shot == Shot.PutBack ? M.Flat(p.Pos) : Spot(i, b.Shot);
         }
@@ -211,13 +212,15 @@ namespace DH.Sim
             Mind b = minds[i];
             float d = Court.DistToRim(p.Pos);
             Go(i, new Vector3(0, 0, 0.6f), ref o, b.Shot == Shot.Layup ? 3.5f : 0);
-            bool dunk = b.Shot != Shot.Layup && g.CanDunk(p) && d < MathF.Max(1.6f, g.DunkRange(p) - 0.5f);
+            // The showmen take off from further out.
+            bool fly = b.Shot == Shot.Dunk && b.Show && g.CanFly(p) && d < GameSim.FlyRange(p) - 0.3f;
+            bool dunk = fly || b.Shot != Shot.Layup && g.CanDunk(p) && d < MathF.Max(1.6f, g.DunkRange(p) - 0.5f);
             // Too tired, or the run went wrong: lay it in instead.
             if (!dunk && !(d < (b.Shot == Shot.Layup ? 3.1f : 1.5f)) || p.Prev.Stick.Length() > 0.5f) return;
             o.Sprint = dunk;
             // Stick down is a show-off dunk when the player has one.
-            bool show = dunk && b.Shot == Shot.Dunk && p.Build.Archetype != Archetype.GlassCleaner && rng.Chance(p.Build.Archetype == Archetype.HiFlyer ? 0.85f : 0.45f);
-            o.Stick = new Vector2(0, show ? -1 : 1);
+            bool show = dunk && b.Shot == Shot.Dunk && b.Show;
+            o.Stick = !show ? Vector2.UnitY : rng.Chance(0.4f) ? new Vector2(0, -1) : rng.Chance(0.5f) ? new Vector2(0.7f, -0.7f) : new Vector2(rng.Chance(0.5f) ? 1 : -1, 0);
             Taken[i, (int)(dunk ? b.Shot : Shot.Layup)]++;
             b.Driving = false;
         }

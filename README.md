@@ -22,7 +22,7 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Folder | What it is |
 | --- | --- |
 | `Assets/Scripts/Sim` | The whole game with no Unity code: rules, ball physics, contact, CPU players, poses and ragdoll. Fixed 60 Hz tick, and the same seed and inputs always give the same game, so a server can own it in phase 3 |
-| `Assets/Scripts/Game` | The Unity side: input and remapping (`Controls.cs`), menus and Locker (`Screens.cs`, `Ui.cs`), camera, court, player figures (`Figure.cs`, `Skin.cs`), sound, HUD |
+| `Assets/Scripts/Game` | The Unity side: input and remapping (`Controls.cs`), menus and Locker (`Screens.cs`, `Ui.cs`), the animation builder (`Lab.cs`), camera, court, player figures (`Figure.cs`, `Skin.cs`), sound, HUD |
 | `Assets/Scripts/Editor` | The Windows build menu |
 | `Assets/Resources/Court` | The court's models and textures, made by `Tools/Court` |
 | `Assets/Art/Characters/Base` | The player bodies, made by `Tools/BaseBodies`. What the game loads is in its `Resources` folder |
@@ -48,7 +48,14 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | How long arms stay up in a jump | `ArmsUp` in `StepJump`, `GameSim.Actions.cs` |
 | How quickly hands move to a loose ball | `Pull` and `Quickest` in `Body.cs` |
 | Default camera | `BaselineAim` in `Match.cs` |
+| How dribble moves and dunks look | Animations on the main menu. The ones that ship are `Defaults` in `Moves.cs` |
 | Dribble moves and ankle-breakers | `Dribble`, `Ankles` in `GameSim.Actions.cs` |
+| How much energy each dribble move costs | `MoveCost` in `GameSim.Actions.cs`. How fast it comes back: `rest` in `Step` |
+| What pulling up off a run costs a shooter | `Rush` in `GameSim.cs` |
+| How each archetype defends | `Styles` in `Cpu.cs`, one line each |
+| Box outs, and how far help drops off | `SealRange`, `Position` and `Sag` in `Cpu.cs` |
+| Falling and getting up | `Fall` in `Body.cs` |
+| How one action blends into the next | `Carry` in `Body.cs` |
 | Knockdowns and staggers | `Contact` in `GameSim.Actions.cs` |
 | CPU builds and ratings | `Builds.cs` |
 | Body tradeoffs, attribute points and caps for made players | `Roster.cs` |

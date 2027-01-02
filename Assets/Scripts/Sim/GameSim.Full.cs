@@ -59,7 +59,7 @@ namespace DH.Sim
                 p.Pos = Court.Turn(p.Pos); p.From = Court.Turn(p.From); p.To = Court.Turn(p.To);
                 p.Vel = Court.TurnDir(p.Vel); p.Impact = Court.TurnDir(p.Impact); p.Push = Court.TurnDir(p.Push);
                 p.GrabAt = Court.Turn(p.GrabAt); p.PlantFoot = Court.Turn(p.PlantFoot);
-                p.Facing += p.Facing > 0 ? -MathF.PI : MathF.PI;
+                p.Facing += p.Facing > 0 ? -MathF.PI : MathF.PI; p.PassYaw += MathF.PI; p.PassAim += MathF.PI;
                 if (p.Act == Act.Hang || p.Act == Act.Dunk || p.Act == Act.Layup) Drop(p);   // that basket is behind them now
             }
             cpu.Turn();
@@ -204,7 +204,7 @@ namespace DH.Sim
             ftWait += Dt;
             if (ftWait < 1 || !s.CanAct) return;
             Give(s);
-            s.Pos = LineSpot(s); s.Vel = Vector3.Zero; s.Facing = MathF.PI;
+            s.Pos = LineSpot(s); s.Vel = Vector3.Zero;
             s.Stamina = MathF.Max(s.Stamina, 0.6f);
             ftWait = 0; ftGiven = Time;
         }

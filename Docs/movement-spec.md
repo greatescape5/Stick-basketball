@@ -44,8 +44,26 @@ The brief for how players move until recorded clips replace it. `Sim/Body.cs` de
 4. The hands set off before the ball arrives. It only counts as caught when it is within reach of them, and then they bring it in.
 5. Someone boxing out keeps their arms wide until the ball is almost on them.
 
+## Standing and dribbling on the spot
+1. In a game nobody stands flat. Knees give, the weight rolls from foot to foot, the chest turns with it, and now and then a foot is picked up and reset. In the Locker they stand tall and only breathe and sway.
+2. The free arm hangs in front of the hip, nearly straight, and sways with the dribble. It comes up as a bar across the body only when a defender is close.
+
+## Finishing at the rim
+1. A dunk or layup starts from the stride and the dribble the player was in. The ball is swept from the dribbling hand to the chest, then up.
+2. The run carries on into the jump at the same speed, and the last step sinks before it drives up.
+
+## Contesting
+1. One hand on the move, both with the feet set. The hand goes at the ball, and the other arm drops out to the side for balance.
+2. The hand that is drawn is the one that blocks the shot.
+
+## Falling and getting up
+1. Hit from the front or side: feet slip forward, arms go out, down onto the seat with both hands behind. Hit hard: flat on the back, then up onto the hands. Hit from behind: onto hands and knees.
+2. Legs stay apart and every part rests on the floor at its own thickness.
+3. Getting up: one foot under, a hand still on the floor, chest over the knees, then stand.
+4. Everyone else steps round a player on the floor.
+
 ## Sliding and backpedalling
 Short, quick, low steps. Feet never cross and heels never kick up.
 
 ## How it is checked
-Automated checks in `Tests` cover the palm facing the ball, planted feet not sliding, and the free hand moving during a run with the ball, and for the jump shot the pocket side, set point, elbow and release for both hands. The rest is judged from frame strips. The same checks cover a cut planting a foot, and the hand being on the ball for one on the floor, one to the side and one overhead.
+Automated checks in `Tests` cover the palm facing the ball, planted feet not sliding, and the free hand moving during a run with the ball, and for the jump shot the pocket side, set point, elbow and release for both hands. The rest is judged from frame strips. They also cover knockdowns from every side (legs never crossing through, nothing under the floor), the free arm on the spot, and the start of a dunk or layup. The same checks cover a cut planting a foot, and the hand being on the ball for one on the floor, one to the side and one overhead.

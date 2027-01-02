@@ -36,6 +36,9 @@ namespace DH.Sim
         public readonly float Scale;
 
         readonly Vector3[] rest;
+        // Which way each elbow pointed last time and the line from shoulder to wrist, both as the chest sees them, and how far round an elbow can go in one call, in radians.
+        readonly Vector3[] elbows = new Vector3[2], lines = new Vector3[2];
+        const float Roll = 0.4f;
         readonly float arms, wide, tall;
 
         public Rig(Vector3[] rest, float restHeight, Build b)
@@ -137,7 +140,15 @@ namespace DH.Sim
                 normal = M.Norm(Vector3.Lerp(normal, -n, ready), -n);
                 palm = Vector3.Lerp(empty, at, ready);
             }
-            else palm = empty;
+            else
+            {
+                // A hand on the floor lies flat on it, where the pose put it.
+                float down = 1 - M.Smooth((palm.Y - 0.05f) / 0.13f);
+                palm = Vector3.Lerp(empty, palm, down);
+                fingers = M.Norm(Vector3.Lerp(fingers, M.Norm(M.Flat(fingers), face), down), face);
+                normal = M.Norm(Vector3.Lerp(normal, -up, down), -up);
+                palm.Y = MathF.Max(palm.Y, 0.03f);
+            }
             // The follow-through: the shooting wrist has snapped down, and the other hand stays up with the palm in.
             float snap = M.Clamp01(MathF.Abs(grip) - 1);
             if (snap > 0)
@@ -163,8 +174,23 @@ namespace DH.Sim
             Vector3 d = wrist - Pos[arm];
             float l = d.Length(), stretch = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);
             a *= stretch; b *= stretch;
-            Vector3 hint = el - (sh + j[J.HaL + s]) * 0.5f;
-            hint = M.Norm(hint, -up) + side * 0.25f - up * 0.15f;
+            // A nearly straight arm says little about which way its elbow points, so the less it bends, the less it counts.
+            Vector3 hint = el - (sh + j[J.HaL + s]) * 0.5f, line2 = M.Norm(wrist - Pos[arm], -up);
+            hint = hint / MathF.Max(hint.Length(), 0.12f) + side * 0.25f - up * 0.15f;
+            hint = M.Norm(hint - line2 * Vector3.Dot(hint, line2), side);
+            // And the elbow swings round to a new side over a few frames, because shoulders cannot spin. When the whole arm swings, it goes along.
+            Quaternion still = Quaternion.Conjugate(chest);
+            if (elbows[s] != default)
+            {
+                Vector3 before = Vector3.Transform(lines[s], chest), old = Vector3.Transform(elbows[s], chest), axis2 = Vector3.Cross(before, line2);
+                float bent = MathF.Atan2(axis2.Length(), Vector3.Dot(before, line2));
+                if (axis2.LengthSquared() > 1e-8f) old = Vector3.Transform(old, Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis2), bent));
+                old = M.Norm(old - line2 * Vector3.Dot(old, line2), hint);
+                float turn = MathF.Atan2(Vector3.Dot(Vector3.Cross(old, hint), line2), Vector3.Dot(old, hint));
+                if (MathF.Abs(turn) > Roll) hint = Vector3.Transform(old, Quaternion.CreateFromAxisAngle(line2, MathF.Sign(turn) * Roll));
+            }
+            elbows[s] = Vector3.Transform(hint, still);
+            lines[s] = Vector3.Transform(line2, still);
             Vector3 elbow = Reach(Pos[arm], ref wrist, a, b, hint);
 
             Vector3 rb = rest[fore] - (rest[arm] + rest[hand]) * 0.5f, tb = elbow - (Pos[arm] + wrist) * 0.5f;
