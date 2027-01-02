@@ -218,7 +218,9 @@ def top(name,sp):
     me.clip()
     if sl:
         for s in(1,-1):sleeve(me,sp,s)
-        d=seam(me);me.v=lap(me.v,me.t,20,mask=np.clip(1.3-d/.035,0,1))[0]
+        k=np.clip(1.3-seam(me)/.035,0,1)
+        for c in me.cap:k=np.maximum(k,np.clip(1.7-np.linalg.norm(me.v-c,axis=1)/.035,0,1))
+        me.v=lap(me.v,me.t,40,mask=k)[0]
     return me
 def seam(me):
     "how far every point is from where the sleeves are sewn on, along the cloth"
@@ -236,7 +238,9 @@ def hole(me,s):
         while o[-1]!=o[0]:a,b=nb[o[-1]];o.append(b if a==o[-2] else a)
         loops.append(o);todo-=set(o)
     loops.sort(key=len)
+    me.cap=getattr(me,'cap',[])
     for o in loops[:-1]:   # small ones next to it are closed
+        me.cap.append(V[o].mean(0))
         q=i[np.array(o[:-1])];t=np.array([(q[0],q[k+1],q[k]) for k in range(1,len(q)-1)]);d=np.array(o[:2]);f=(T==d[0])&(np.roll(T,-1,1)==d[1]);me.t=np.concatenate([me.t,t if f.any() else t[:,::-1]])
     # its points are spread evenly, so the sleeve that starts from them has no slivers
     o=np.array(loops[-1]);H=V[o];l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];t=np.linspace(0,l[-1],len(l));G=np.stack([np.interp(t,l,H[:,k]) for k in range(3)],1)
@@ -263,7 +267,7 @@ def sleeve(me,sp,s):
     k=np.clip((S_-L+.05)/.1,0,1)[...,None];d=dv*(1-k)+dw*k;d/=np.linalg.norm(d,axis=-1,keepdims=True);Up=np.cross(d,[0,1,0]);Up/=np.linalg.norm(Up,axis=-1,keepdims=True);Up=np.where(Up[...,2:]<0,-Up,Up);Fw=np.cross(Up,d);Fw=np.where(Fw[...,1:2]<0,Fw,-Fw)
     r=nd.map_coordinates(np.tile(RR[:,:-1],(1,3)),[np.clip(ix,0,len(ss)-1),(a/(2*np.pi)%1+1)*K],order=1,mode='nearest')[...,None]
     P=A+dv*np.minimum(S_,L)[...,None]+dw*np.maximum(S_-L,0)[...,None]+(Up*np.cos(a)[...,None]+Fw*np.sin(a)[...,None])*r;f=np.clip(1-(S_-s0)/.07,0,1)[...,None];P=P+(H-P[0])*f*f*(3-2*f);P[0]=H;P=P.reshape(-1,3)
-    l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];u=np.tile(l/l[-1],20)*.49+.004+(0 if s>0 else .5);tt=np.clip(S_/sl['len'],0,1).ravel();vv=np.clip(1-(S_.ravel()-ss[0])/(ss[-1]-ss[0]),0,1)*.34+.004
+    l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(H,axis=0),axis=1))];u=np.tile(l/l[-1],20)*.49+.004+(0 if s>0 else .5);tt=np.clip(S_/sl['len'],0,1).ravel();Sv=S_-(s0-s0.min())*(1-g)**2;vv=np.clip(1-(Sv.ravel()-ss[0])/(ss[-1]-ss[0]),0,1)*.34+.004   # stripes bend toward the cuff under the arm, where the sleeve is short
     zn=np.zeros((len(P),4));zn[:,1 if s>0 else 2]=tt**1.3
     me.add(P*[s,1,1],np.stack([u,vv],1),np.array(grid(20,n,False)),zn,1 if s>0 else 2)
 # ---------------------------------------------------------------- bottoms
@@ -723,7 +727,19 @@ def cover2(me,fit,sp,left):
                 if s>=(5 if bad[q] else 2 if X is None else 3):drop[q]=True
     out=np.where(drop,0,out)
     if (me.part==1).any():   # skin around the seam of a sleeve only ever shows through a crease, so it stays hidden
-        c=M.co['Basis'];sa=M.bone['LeftArm'];d_=M.bone['LeftForeArm']-sa;L_=np.linalg.norm(d_);along=(c*[0,1,1]+np.abs(c*[1,0,0])-sa)@d_/L_;up=(c[:,2]>sa[2]-.40)&(np.abs(c[:,0])>.10);out=np.where((far>.045)&up&np.where(M.arm>.1,along<np.where(c[:,2]<sa[2]-.01,.10,.06),True)&(M.arm<2),1,out);out=np.where((poke>.001)&(far>.03)&up&np.where(M.arm>.1,along<sp['sleeve']['len']-.05,True),1,out)
+        c=M.co['Basis'];sa=M.bone['LeftArm'];d_=M.bone['LeftForeArm']-sa;L_=np.linalg.norm(d_);along=(c*[0,1,1]+np.abs(c*[1,0,0])-sa)@d_/L_;up=(c[:,2]>sa[2]-.40)&(np.abs(c[:,0])>.10);out=np.where((far>.045)&up&np.where(M.arm>.1,along<np.where(c[:,2]<sa[2]-.01,.10,.06),True)&(M.arm<2),1,out)
+        # and so does any that comes out past the cloth in a pose, even where the sleeve is only just long enough
+        q=np.nonzero(M.skin&(far>.018)&up&np.where(M.arm>.1,along<sp['sleeve']['len']-.02,True))[0];past=np.zeros(len(c),bool)
+        for K in(M,F):
+            Wc=collapse(K,fit[K.k+'_w'][i]);Wb=collapse(K,K.w)[q]
+            for n_,X in enumerate(POSE[K.k]):
+                for b in list(K.co)[n_%2::2]:
+                    bv,bn=posed(K,K.co[b][q],Wb,X,normals(K.co[b],K.t)[q]);tr=BVHTree.FromPolygons(posed(K,fit[K.k+b][i],Wc,X).tolist(),T.tolist())
+                    for g,(a,d) in enumerate(zip(bv,bn)):
+                        if past[q[g]]:continue
+                        a,d=Vector(a),Vector(d)
+                        if tr.ray_cast(a+d*.0005,d,.16)[0] is None:h=tr.ray_cast(a+d*.0005,-d,.08);past[q[g]]=h[0] is not None and h[1].dot(d)>0
+        t=M.t[past[M.t].any(1)];ring=np.zeros(len(c),bool);ring[t.ravel()]=True;out=np.where(past|(ring&(far>.03)),1,out)
     return out
 def tuck(me,fit,K):
     "where bottoms go when a top hangs over them: against the skin"
@@ -789,7 +805,10 @@ def make(key):
     part_legs(me,fit,SP[key])
     left=movefit(me,fit,SP[key],0 if kind=='Socks' else 14)
     if (me.part==1).any():
-        for K in(M,F):fit[K.k+'_w']=four(evenseam(me,fit[K.k+'_w'],8))
+        i,inv=weld(me.v,me.t);T=inv[me.t];end=np.clip((me.zone[:,1:3].max(1)-.35)/.4,0,1)[:,None]
+        for K in(M,F):
+            fit[K.k+'_w']=four(evenseam(me,fit[K.k+'_w'],12,.07))
+            for b in K.co:v=me.v+evenseam(me,fit[K.k+b]-me.v,4,.06);fit[K.k+b]=v+vnorm(v[i],T)[inv]*.006*end   # and the cuffs stand a little clear of the arm
         left=movefit(me,fit,SP[key],0)
     if kind=='Bottoms':smooth_fork(me,fit,SP[key])
     return n,me,fit,np.maximum(cover2(me,fit,SP[key],left),shod)
