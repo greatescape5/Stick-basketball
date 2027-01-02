@@ -40,7 +40,9 @@ namespace DH.Sim
         /// <summary>One bit for each texel of the body's texture that is safely out of sight under this.</summary>
         public readonly byte[][] Cover = new byte[2][];
         readonly short[][][] shape = new short[2][][];
-        readonly ushort[] weld, ease, tris;
+        readonly ushort[] weld, tris;
+        /// <summary>For bottoms, how far each point moves to lie against the skin when a top hangs over it.</summary>
+        readonly short[][] tuck = new short[2][];
         readonly bool bottom;
         readonly float[] hem = new float[2];
 
@@ -48,14 +50,14 @@ namespace DH.Sim
 
         public Garment(byte[] file)
         {
-            if (file == null || file.Length < 8 || file[0] != 'D' || file[1] != 'H' || file[2] != 'C' || file[3] != '1') throw new InvalidDataException("not a clothing file");
+            if (file == null || file.Length < 8 || file[0] != 'D' || file[1] != 'H' || file[2] != 'C' || file[3] != '2') throw new InvalidDataException("not a clothing file");
             using BinaryReader r = new BinaryReader(new DeflateStream(new MemoryStream(file, 4, file.Length - 4), CompressionMode.Decompress));
             bottom = r.ReadByte() == 1;
             Count = r.ReadInt32();
             int corners = r.ReadInt32();
             Bones = new string[r.ReadByte()];
             for (int i = 0; i < Bones.Length; i++) Bones[i] = r.ReadString();
-            weld = Shorts(r, Count); ease = Shorts(r, Count); tris = Shorts(r, corners);
+            weld = Shorts(r, Count); tris = Shorts(r, corners);
             ushort[] uv = Shorts(r, Count * 2);
             Uv = new Vector2[Count];
             for (int i = 0; i < Count; i++) Uv[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]) / 65535f;
@@ -65,6 +67,7 @@ namespace DH.Sim
                 hem[k] = r.ReadSingle();
                 shape[k] = new short[4][];
                 for (int s = 0; s < 4; s++) { shape[k][s] = new short[Count * 3]; Buffer.BlockCopy(Bytes(r, Count * 6), 0, shape[k][s], 0, Count * 6); }
+                if (bottom) { tuck[k] = new short[Count * 3]; Buffer.BlockCopy(Bytes(r, Count * 6), 0, tuck[k], 0, Count * 6); }
                 BoneOf[k] = Bytes(r, Count * 4); WeightOf[k] = Bytes(r, Count * 4);
                 Cover[k] = Bytes(r, CoverSize * CoverSize / 8);
             }
@@ -97,13 +100,13 @@ namespace DH.Sim
 
             for (int i = 0; i < Count; i++)
             {
-                float y = At(k, 0, i).Y, under = M.Clamp01((y - topHem + 0.03f) / 0.05f);
-                pos[i] -= normal[i] * ((ease[i] * Unit * 0.85f + 0.003f) * under);
+                float y = At(k, 0, i).Y, under = M.Clamp01((y - topHem + 0.045f) / 0.05f);
+                pos[i] += new Vector3(tuck[k][i * 3], tuck[k][i * 3 + 1], tuck[k][i * 3 + 2]) * (Unit * under);
             }
             int kept = 0;
             for (int i = 0; i < n; i += 3)
             {
-                if (At(k, 0, tri[i]).Y > topHem + 0.2f && At(k, 0, tri[i + 1]).Y > topHem + 0.2f && At(k, 0, tri[i + 2]).Y > topHem + 0.2f) continue;
+                if (At(k, 0, tri[i]).Y > topHem + 0.1f && At(k, 0, tri[i + 1]).Y > topHem + 0.1f && At(k, 0, tri[i + 2]).Y > topHem + 0.1f) continue;
                 for (int c = 0; c < 3; c++) tri[kept++] = tri[i + c];
             }
             Array.Resize(ref tri, kept);

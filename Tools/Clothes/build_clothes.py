@@ -9,8 +9,9 @@ from the front, the side and the back, drawn over our own model, so a pixel is a
   1. models it on the regular man, from the outline in the pictures and the cuts listed in SP (metres),
   2. refits it to all four builds of both bodies by moving it the way the skin under it moves, and pushes it clear of the skin,
   3. paints its texture: folds and stitching from the pictures (red), and where the trim colour goes (green),
-  4. works out which parts of the body are safely hidden, and how loosely each part hangs,
-  5. writes Assets/Resources/Clothes/<name>.bytes and <name>_Map.png.
+  4. moves it through poses.npz, 38 poses from real games, and lets its bones follow the skin more closely wherever skin came through,
+  5. works out which parts of the body are safely hidden, and how loosely each part hangs,
+  6. writes Assets/Resources/Clothes/<name>.bytes and <name>_Map.png.
 
 Assets/Scripts/Sim/Garment.cs reads the .bytes file, so change export() and that class together.
 Blender axes here: x is the wearer's left, -y is forward, z is up.
@@ -30,7 +31,10 @@ def readbody(k):
         for q in v.groups:w[v.index,q.group]=q.weight
     m.calc_loop_triangles();t=np.array([x.vertices for x in m.loop_triangles]);tl=np.array([x.loops for x in m.loop_triangles]);mat=np.array([x.material_index for x in m.loop_triangles])
     uv=np.array([l.uv for l in m.uv_layers[0].data]);bones={b.name:np.array(b.head_local) for b in bpy.data.objects['DH_Rig'].data.bones}
-    return dict(names=names,w=w,t=t,tl=tl,mat=mat,uv=uv,bn=list(bones),bp=np.array(list(bones.values())),**co)
+    bpy.ops.import_scene.fbx(filepath=os.path.join(BODIES,'Resources',f'DH_Extras_{k}.fbx'));sv,st,n=[],[],0
+    for x in('ShoeL','ShoeR'):
+        q=next(a for a in bpy.data.objects if a.name.startswith(x));q.data.calc_loop_triangles();sv.append(np.array([q.matrix_world@v.co for v in q.data.vertices]));st.append(np.array([a.vertices for a in q.data.loop_triangles])+n);n+=len(sv[-1])
+    return dict(shoe=np.concatenate(sv),shoet=np.concatenate(st),names=names,w=w,t=t,tl=tl,mat=mat,uv=uv,bn=list(bones),bp=np.array(list(bones.values())),**co)
 # ---------------------------------------------------------------- the pictures
 def load(n):return np.asarray(Image.open(f'{D}/{n}.png').convert('L'),float)/255
 N=load('Socks/No-show socks')
@@ -52,13 +56,13 @@ def measure(n):
     return dict(g=g,m=m,fig=fig,bg=bg),o
 from scipy.spatial import cKDTree
 from scipy.ndimage import gaussian_filter,gaussian_filter1d as g1,map_coordinates
-from mathutils import Vector
+from mathutils import Vector,Quaternion
 from mathutils.bvhtree import BVHTree
 Hm=1.98
 class Body:
     def __init__(s,k):
         d={a:np.asarray(q) for a,q in readbody(k).items()};s.k=k;s.co={n:d[n] for n in('Basis','Build_Slim','Build_Buff','Build_Stocky')};s.w=d['w'];s.names=[str(x).split(':')[-1] for x in d['names']]
-        s.t=d['t'][d['mat']==0];s.tl=d['tl'][d['mat']==0];s.uv=d['uv'];s.bone={str(n).split(':')[-1]:p for n,p in zip(d['bn'],d['bp'])}
+        s.t=d['t'][d['mat']==0];s.tl=d['tl'][d['mat']==0];s.uv=d['uv'];s.shoe=(d['shoe'],d['shoet']);s.bone={str(n).split(':')[-1]:p for n,p in zip(d['bn'],d['bp'])}
         c=lambda f:s.w[:,[i for i,n in enumerate(s.names) if f(n)]].sum(1)
         s.arm=c(lambda n:n.endswith(('Arm','ForeArm')) or 'Hand' in n);s.fore=c(lambda n:n.endswith('ForeArm') or 'Hand' in n);s.head=c(lambda n:n in('Neck','Head','Jaw') or 'Eye' in n);s.leg=c(lambda n:n.endswith(('UpLeg','Leg')) or 'Foot' in n or 'Toe' in n)
         s.skin=np.zeros(len(s.w),bool);s.skin[s.t.ravel()]=True
@@ -508,8 +512,132 @@ def cover(me,fit,sp):
     return out
 def rims_at(me,v):
     i,inv=weld(me.v,me.t);T=inv[me.t];c=np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]);e,n=np.unique(np.sort(c,1),axis=0,return_counts=True);e=e[n==1];V=v[i];return V[e[:,0]],V[e[:,1]],i[e[:,0]]
-def ease(me):
-    tr=M.tree();return np.array([tr.find_nearest(Vector(p))[3] for p in me.v])
+# ---------------------------------------------------------------- moving with the body
+DRV="Hips Spine Spine1 Spine2 Neck Head LeftShoulder RightShoulder LeftArm RightArm LeftForeArm RightForeArm LeftHand RightHand LeftUpLeg RightUpLeg LeftLeg RightLeg LeftFoot RightFoot".split()
+def driver(n):
+    if n in DRV:return DRV.index(n)
+    for s in('Left','Right'):
+        if n.startswith(s+'Hand'):return DRV.index(s+'Hand')
+        if n.startswith(s+'Toe'):return DRV.index(s+'Foot')
+    return 5
+PO=np.load(os.path.join(HERE,'poses.npz'))
+def rot(q):
+    return np.array(Quaternion((q[3],q[0],q[2],-q[1])).to_matrix())
+POSE={K.k:[[(rot(x[3:]),np.array([-x[0],-x[2],x[1]])) for x in X] for X in PO[K.k].astype(float)] for K in(M,F)}
+def collapse(K,w):
+    W=np.zeros((len(w),20))
+    for i,n in enumerate(K.names):W[:,driver(n)]+=w[:,i]
+    return W
+def posed(K,v,W,X,n=None):
+    o=np.zeros_like(v);m=None if n is None else np.zeros_like(v)
+    for j,(R,t) in enumerate(X):
+        q=W[:,j:j+1]
+        if not q.any():continue
+        o+=q*((v-K.bone[DRV[j]])@R.T+t)
+        if n is not None:m+=q*(n@R.T)
+    return o if n is None else (o,m/np.maximum(np.linalg.norm(m,axis=1),1e-9)[:,None])
+def under_points(K,me,v,T,sp,bld='Basis'):
+    """what the cloth has to stay outside of: the body under it, and for long bottoms the shoes"""
+    c=K.co[bld];n=normals(c,K.t);W=collapse(K,K.w);tr=BVHTree.FromPolygons(v.tolist(),T.tolist());leg=(me.part>=3).all();top_=(me.part<3).all();own=me.t[:,0]
+    ok=K.skin&(K.head<.3)&((K.arm<.3)|(not leg));q=np.nonzero(ok)[0];hit=[tr.ray_cast(Vector(c[i]),Vector(n[i]),.16) for i in q]
+    # cloth seen from its outer side is another part's, such as the shirt's side next to an arm
+    hit=np.array([h[0] is not None and h[1].dot(Vector(n[i]))>.1 and not(top_ and K.arm[i]>.3 and me.part[own[h[2]]]==0) for i,h in zip(q,hit)]);q=q[hit]
+    C,N_,Wp,ids=c[q],n[q],W[q],q
+    if leg and (me.part<5).all() and v[:,2].min()<.2:
+        sv,st=K.shoe;sn=normals(sv,st);h=np.array([tr.ray_cast(Vector(a),Vector(b),.1)[0] is not None and z>v[:,2].min()+.012 for a,b,z in zip(sv,sn,sv[:,2])]);h[::2]=False
+        w=np.zeros((h.sum(),20));w[:,18]=sv[h,0]>0;w[:,19]=sv[h,0]<=0;C,N_,Wp,ids=np.r_[C,sv[h]],np.r_[N_,sn[h]],np.r_[Wp,w],np.r_[ids,np.full(h.sum(),-1)]
+    return C,N_,Wp,ids
+def out_in(K,C,N_,Wp,v,Wc,T,X,margin,body=None):
+    "which points are outside the cloth in one pose: index, triangle, how deep the cloth is under them"
+    b,bn=posed(K,C,Wp,X,N_);tr=BVHTree.FromPolygons(posed(K,v,Wc,X).tolist(),T.tolist());r=[]
+    for i in range(len(C)):
+        d=Vector(bn[i]);p=Vector(b[i])+d*margin[i]
+        if tr.ray_cast(p,d,.16)[0] is not None:continue
+        h=tr.ray_cast(p,-d,.045)
+        if h[0] is not None and h[1].dot(d)>.1 and not(body is not None and body[h[2]] and Wp[i,8:14].sum()>.3):r.append((i,h[2],h[3]))
+    return r
+def four(w):
+    th=np.sort(w,1)[:,-4][:,None];w=np.where(w>=th,w,0);return w/w.sum(1,keepdims=True)
+def movefit(me,fit,sp,rounds=14):
+    """lets the cloth's bones follow the skin under it more closely wherever skin came through in the poses in poses.npz, which are from real games"""
+    i,inv=weld(me.v,me.t);T=inv[me.t];top_=(me.part<3).all();e=np.unique(np.sort(np.concatenate([T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]]),1),axis=0);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
+    def near(x):s=np.zeros_like(x);np.add.at(s,e[:,0],x[e[:,1]]);np.add.at(s,e[:,1],x[e[:,0]]);return s/deg
+    # the sleeves are their own tubes, so the edge of the armhole is sewn to them
+    pt=me.part[i];V0=me.v[i];sew=np.zeros((0,2),int)
+    if (pt==1).any():
+        A0,B0,at=rims_at(me,me.v);rim=np.unique(inv[at]);rim=rim[(pt[rim]==0)&(np.abs(V0[rim,0])>.165)&(V0[rim,2]>1.38)]
+        for sd in(1,2):
+            sv_=np.nonzero(pt==sd)[0];q=rim[(V0[rim,0]>0)==(sd==1)];dd,ii=cKDTree(V0[sv_]).query(V0[q],k=3);g_=dd<.05;sew=np.concatenate([sew,np.stack([np.repeat(q,3)[g_.ravel()],sv_[ii][g_]],1)])
+        e=np.concatenate([e,np.repeat(sew,2,0)]);deg=np.maximum(np.bincount(e.ravel(),minlength=len(i)),1)[:,None]
+    left={};side_=(pt[T]==0).all(1)&(V0[T][:,:,2].max(1)<1.44)   # the shirt's side never follows the arm beside it
+    for K in(M,F):
+        idx=[next((j for j,n in enumerate(K.names) if n==d)) for d in DRV];w=fit[K.k+'_w'][i].copy();push=np.zeros(len(i));sets=[]
+        for b in('Basis','Build_Stocky','Build_Slim'):
+            v=fit[K.k+b][i];C,N_,Wp,ids=under_points(K,me,v,T,sp,b);m=np.where(top_&(C[:,2]<1.2),.008,.003);sets.append((b,v,C,N_,Wp,ids,m))
+        for r in range(rounds):
+            add=np.zeros((len(i),20));tot=np.zeros(len(i));deep=np.zeros(len(i))
+            Wc=collapse(K,w);pull=np.zeros(len(i))
+            for k,X in enumerate(POSE[K.k]):
+                if r<rounds-2 and (k+r)%2:continue
+                b,v,C,N_,Wp,ids,m=sets[(0 if k%4<2 else k%4-1)];vn=vnorm(v,T);vv=v+vn*push[:,None]
+                # where the cloth is torn long between two bones, its weights are blended more
+                pv=posed(K,vv,Wc,X);l0=np.linalg.norm(vv[e[:,0]]-vv[e[:,1]],axis=1);l1=np.linalg.norm(pv[e[:,0]]-pv[e[:,1]],axis=1);far=np.clip((l1/np.maximum(l0,.004)-1.6)/1.2,0,1)*(l1>.012);np.maximum.at(pull,e[:,0],far);np.maximum.at(pull,e[:,1],far)
+                for j,t,d in out_in(K,C,N_,Wp,vv,Wc,T,X,m,side_):
+                    for q in T[t]:add[q]+=Wp[j]*d;tot[q]+=d;deep[q]=max(deep[q],d)
+            on=tot>0;k_=np.zeros(len(i));k_[on]=np.clip(deep[on]/.01,.15,.5);k_=np.maximum(k_,.5*near(k_[:,None])[:,0]);A=add/np.maximum(tot,1e-9)[:,None];spread=near(add)/np.maximum(near(tot[:,None]),1e-9);A=np.where(on[:,None],A,spread);k_=np.where((near(tot[:,None])[:,0]>0)|on,k_,0)
+            A20=A;W20=collapse(K,w);new=np.zeros_like(w);new[:,idx]=W20*(1-k_[:,None])+A20*k_[:,None];w=np.where(k_[:,None]>0,new,w);s=near(w);g=np.clip(k_*2,0,1)[:,None]*.5;w=w*(1-g)+s*g;pull=np.maximum(pull,near(pull[:,None])[:,0])[:,None]*.8
+            for _ in range(3):w=w*(1-pull)+near(w)*pull
+            if len(sew):
+                for _ in range(5):
+                    x=np.zeros_like(w);n_=np.zeros(len(w));np.add.at(x,sew[:,0],w[sew[:,1]]);np.add.at(x,sew[:,1],w[sew[:,0]]);np.add.at(n_,sew.ravel(),1);y=n_>0;w[y]=.5*w[y]+.5*x[y]/n_[y][:,None]
+                    hold=np.zeros(len(w));hold[y]=1;ring=np.clip(near(near(hold[:,None]))[:,0]*2,0,1)*(1-hold);w=w*(1-ring[:,None]*.6)+near(w)*ring[:,None]*.6
+            w=four(w)
+            if r>=3:p=np.minimum(push+np.minimum(deep,.012)*.5,.012);p=np.maximum(p,near(p[:,None])[:,0]*.9);push=np.where(push.max()+deep.max()>0,np.minimum(p,.012),push)
+        fit[K.k+'_w']=w[inv]
+        for b in K.co:v=fit[K.k+b][i];fit[K.k+b]=(v+vnorm(v,T)*push[:,None])[inv]
+        bad=np.zeros(len(K.w))
+        Wc=collapse(K,w)
+        for b,v,C,N_,Wp,ids,m in sets:
+            for X in POSE[K.k]:
+                for j,t,d in out_in(K,C,N_,Wp,fit[K.k+b][i],Wc,T,X,np.full(len(C),.001),side_):
+                    if ids[j]>=0:bad[ids[j]]=max(bad[ids[j]],d)
+        left[K.k]=bad
+    return left
+_k=(np.arange(40)+.5)/40;_g=np.pi*(1+5**.5)*np.arange(40);SPH=np.stack([np.sqrt(1-_k*_k)*np.cos(_g),np.sqrt(1-_k*_k)*np.sin(_g),_k],1);SPH=SPH[SPH[:,2]>.15]
+def seen(p,n,cloth,body):
+    "how many ways a point can be looked at from outside, past the cloth and the rest of the body"
+    a=np.cross(n,[1,0,0] if abs(n[0])<.7 else [0,1,0]);a/=np.linalg.norm(a);R=np.stack([a,np.cross(n,a),n]);c=0
+    for d in SPH@R:
+        if cloth.ray_cast(Vector(p+n*.0005),Vector(d),1.2)[0] is None and body.ray_cast(Vector(p+n*.004),Vector(d),1.2)[0] is None:c+=1
+    return c
+def cover2(me,fit,sp,left):
+    i,inv=weld(me.v,me.t);T=inv[me.t];top_=(me.part<3).all();socks=(me.part==5).all();out=cover(me,fit,dict(sp,edge=dict(neck=.03,low=.03) if socks else dict(neck=.03,low=.05)))
+    if not top_ and not socks:out=out*(np.minimum(M.co['Basis'][:,2],F.co['Basis'][:,2]+.07)<1.10)
+    far=np.full(len(M.w),9.);und=np.ones(len(M.w),bool);poke=np.zeros(len(M.w))
+    for K in(M,F):
+        v=fit[K.k+'Basis'];A,B,pp=rims_at(me,v)
+        if (me.part==1).any():A0=rims_at(me,me.v)[0];k=np.where(me.part[pp]==0,(A0[:,2]<1.34)|(np.abs(A0[:,0])<.165),me.zone[pp].max(1)>.5);A,B=A[k],B[k]   # not where sleeves are sewn on
+        far=np.minimum(far,cKDTree(np.concatenate([A,B,(A+B)/2])).query(K.co['Basis'])[0]);C,_,_,ids=under_points(K,me,v[i],T,sp);u=np.zeros(len(M.w),bool);u[ids[ids>=0]]=True;und&=u;poke=np.maximum(poke,left[K.k])
+    bad=(poke>.0015)&und&(far>.012);ring=np.zeros(len(M.w),bool);t=M.t[bad[M.t].any(1)];ring[t.ravel()]=True;bad=bad|(ring&und&(far>.02));out=np.where(bad,1,out)
+    drop=np.zeros(len(M.w),bool);cand=np.nonzero((out>.5)&(far<.35)&((M.co['Basis'][:,2]>1.08) if top_ else True))[0]
+    if socks:return out
+    for K in(M,F):
+        v=fit[K.k+'Basis'][i];Wc=collapse(K,fit[K.k+'_w'][i]);c=K.co['Basis'];n=normals(c,K.t);Wb=collapse(K,K.w);acts=list(PO['act'])
+        for P in [None]+[acts.index(a) for a in('Free','Gather','Jump','Down','Layup')]:
+            X=None if P is None else POSE[K.k][P];cv,(bv,bn)=(v,(c,n)) if X is None else (posed(K,v,Wc,X),posed(K,c,Wb,X,n));ct=BVHTree.FromPolygons(cv.tolist(),T.tolist());bt=BVHTree.FromPolygons(bv.tolist(),K.t.tolist())
+            for q in cand:
+                if drop[q]:continue
+                if X is not None and (bad[q] or ct.ray_cast(Vector(bv[q]),Vector(bn[q]),.16)[0] is None):continue
+                s=seen(bv[q],bn[q],ct,bt)
+                if s>=(5 if bad[q] else 2 if X is None else 3):drop[q]=True
+    return np.where(drop,0,out)
+def tuck(me,fit,K):
+    "where bottoms go when a top hangs over them: against the skin"
+    v=fit[K.k+'Basis'];tr=K.tree(f=K.arm[K.t].mean(1)<.3);d=np.zeros_like(v)
+    for i,p in enumerate(v):
+        a,n,_,_=tr.find_nearest(Vector(p))
+        if a is not None:d[i]=np.array(a+n*.004)-p
+    l=np.linalg.norm(d,axis=1)[:,None];return lap_scalar(d*np.minimum(1,.09/np.maximum(l,1e-6)),me.v,me.t,3)
 SP={
 'Basketball jersey':dict(bands=dict(neck=(.019,1),arm=(.018,1)),panels=[(-.098,.027,0,1.5)],hem=.968,loose_from=1.38,folds=.004,ease=.012,
   neckf=[(0,1.600),(.015,1.604),(.03,1.617),(.045,1.63),(.06,1.645),(.075,1.662),(.09,1.684),(.105,1.710),(.12,1.745),(.13,1.80)],
@@ -555,7 +683,7 @@ def save(p,tex):
     a=np.zeros(tex.shape[:2]+(3,),'u1');a[...,:2]=(np.clip(tex[::-1],0,1)*255).round();Image.fromarray(a).save(p)
 def make(key):
     kind='Tops' if 'neckf' in SP[key] else 'Socks' if 'top' in SP[key] else 'Bottoms';n=kind+'/'+key
-    me={'Tops':top,'Bottoms':bottom,'Socks':sock}[kind](n,SP[key]);fit=refit(me);return n,me,fit
+    me={'Tops':top,'Bottoms':bottom,'Socks':sock}[kind](n,SP[key]);fit=refit(me);return n,me,fit,cover2(me,fit,SP[key],movefit(me,fit,SP[key]))
 # ---------------------------------------------------------------- the game's file, read by Assets/Scripts/Sim/Garment.cs
 COVER=512
 def export(path,me,fit,cov,sp):
@@ -565,15 +693,16 @@ def export(path,me,fit,cov,sp):
     ids=np.nonzero(used)[0];remap=np.zeros(len(names),int);remap[ids]=np.arange(len(ids));kind=0 if 'neckf' in sp else 2 if 'top' in sp else 1
     assert n<65536;o=[struct.pack('<BiiB',kind,n,me.t.size,len(ids))]
     for i in ids:q=names[i].encode();o.append(bytes([len(q)])+q)
-    o+=[inv.astype('<u2').tobytes(),(np.clip(ease(me),0,6)*1e4).astype('<u2').tobytes(),me.t[:,::-1].astype('<u2').tobytes(),(np.clip(me.uv,0,1)*65535).round().astype('<u2').tobytes()]
+    o+=[inv.astype('<u2').tobytes(),me.t[:,::-1].astype('<u2').tobytes(),(np.clip(me.uv,0,1)*65535).round().astype('<u2').tobytes()]
     z=me.zone if kind==0 else me.zone;o.append((np.clip(z,0,1)*255).round().astype('u1').tobytes())
     for K in(M,F):
         v=fit[K.k+'Basis'];hem=float(np.percentile(v[:,2],.5)) if kind==0 else 0;o.append(struct.pack('<f',hem))
         for b in('Basis','Build_Slim','Build_Buff','Build_Stocky'):
             d=U(fit[K.k+b]-(0 if b=='Basis' else v));o.append((d*1e4).round().astype('<i2').tobytes())
+        if kind==1:o.append((U(tuck(me,fit,K))*1e4).round().astype('<i2').tobytes())
         w=fit[K.k+'_w'];ix=np.argsort(-w,1)[:,:4];q=np.take_along_axis(w,ix,1);q=q/q.sum(1,keepdims=True);b=np.floor(q*255).astype(int);b[:,0]+=255-b.sum(1)
         o+=[remap[ix].astype('u1').tobytes(),b.astype('u1').tobytes(),np.packbits(covermap(K,cov),axis=None,bitorder='little').tobytes()]
-    c=zlib.compressobj(9,zlib.DEFLATED,-15);d=c.compress(b''.join(o))+c.flush();open(path,'wb').write(b'DHC1'+d)
+    c=zlib.compressobj(9,zlib.DEFLATED,-15);d=c.compress(b''.join(o))+c.flush();open(path,'wb').write(b'DHC2'+d)
 _cm={}
 def covermap(K,cov,size=COVER):
     "the hidden part of the body, drawn in the body's own texture layout, bottom row first"
@@ -590,5 +719,5 @@ if __name__=='__main__':
     import time
     os.makedirs(OUT,exist_ok=True)
     for key in sys.argv[1:] or SP:
-        t=time.time();n,me,fit=make(key);tex,_=bake(n,me,SP[key]);name=key.replace(' ','_')
-        export(os.path.join(OUT,name+'.bytes'),me,fit,cover(me,fit,SP[key]),SP[key]);save(os.path.join(OUT,name+'_Map.png'),tex);print(key,len(me.v),'points',len(me.t),'triangles',round(time.time()-t,1),'s')
+        t=time.time();n,me,fit,cov=make(key);tex,_=bake(n,me,SP[key]);name=key.replace(' ','_')
+        export(os.path.join(OUT,name+'.bytes'),me,fit,cov,SP[key]);save(os.path.join(OUT,name+'_Map.png'),tex);print(key,len(me.v),'points',len(me.t),'triangles',round(time.time()-t,1),'s')

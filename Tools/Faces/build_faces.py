@@ -164,11 +164,18 @@ def paint(f,V):
     # even out what is left of the shading across the whole map
     ftw=gf(FT*1.,3);ft=nd.map_coordinates(ftw,[r,f.cx+P[:,0]*S_],order=1,mode='nearest')*(wf>.5);W=np.zeros((TH,TW));W[cov]=1-ft;I=np.zeros((TH,TW,3));I[cov]=c;q_=8;ds=lambda a:a.reshape(TH//q_,q_,TW//q_,q_).mean((1,3));w_=gf(ds(W),5)+1e-3;lo=np.stack([nd.zoom(gf(ds(I[...,j]*W),5)/w_,q_,order=1) for j in range(3)],-1)[cov];c=c*(tone/np.maximum(lo,.004))**.95
     zt,zb=f.ev;ea=smooth((np.abs(b[:,0])-(np.abs(B.P[:,0]).max()-.003))/.004)*((b[:,2]<zt+.004)&(b[:,2]>zb-.004));c=c*(1-ea[:,None])+tone*ea[:,None]
-    im=np.zeros((TH,TW,3));im[cov]=srgb(c/tone*.5);ix=nd.distance_transform_edt(~cov,return_distances=False,return_indices=True);return im[tuple(ix)]
+    # close to the neck it takes the body's own plain shade, or a line shows under the chin
+    near=smooth(seam(B,b)/.032)[:,None];c=c/tone;c=.86*(1-near)+c*near
+    # hair is brown or black whatever the skin: as a share of a dark skin's colour it would come out blue
+    dark=smooth((.62-c@[.3,.59,.11])/.25)[:,None]*smooth((.5-n[:,1:2])/.3);warm=np.minimum(c,c[:,:1]*[1,.97,.94]);c=c*(1-dark)+warm*dark
+    im=np.zeros((TH,TW,3));im[cov]=srgb(c*.5);ix=nd.distance_transform_edt(~cov,return_distances=False,return_indices=True);return im[tuple(ix)]
+def seam(B,P):
+    """how far each place on the plain head is from where the face's part of the texture meets the neck's"""
+    t=isle(B)[0];ky={tuple(x) for x in t.tolist()};oth=np.unique(np.array([x for x in B.skin.tolist() if tuple(x) not in ky]))
+    low=B.v[np.intersect1d(np.unique(t),oth)];return cKDTree(low[low[:,2]<B.P[168,2]-.03]).query(P)[0]
 def fade(B):
     """how much of the face's own skin shows at each place: none near the seam with the neck, or inside the mouth"""
-    cov,P,n=spread(B,B.v)[:3];t,tl,edge=isle(B);ky={tuple(x) for x in t.tolist()};oth=np.unique(np.array([x for x in B.skin.tolist() if tuple(x) not in ky]))
-    low=B.v[np.intersect1d(np.unique(t),oth)];low=low[low[:,2]<B.P[168,2]-.03];k=smooth((cKDTree(low).query(P)[0]-.002)/.02)
+    cov,P,n=spread(B,B.v)[:3];k=smooth((seam(B,P)-.002)/.02)
     yy,xx=np.nonzero(cov);m=(yy+.5)/TH*VH+V0<.137;hit=lambda p:B.tr.ray_cast(Vector((p[0],-1,p[2])),Vector((0,1,0)))[0]
     dep=np.array([0 if h is None else p[1]-h[1] for p,h in((p,hit(p)) for p in P[m])]);k[m]*=1-smooth((dep-.0015)/.002)
     im=np.zeros((TH,TW));im[cov]=k;d,ix=nd.distance_transform_edt(~cov,return_indices=True);return np.where(d<6,im[tuple(ix)],0)
