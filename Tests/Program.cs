@@ -997,13 +997,83 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
         int idle2 = 0;
         for (int q = 0; q < 8; q++)
         {
+            float way = q % 2 * 0.2f, start = 6.5f + q / 2;
             var g = new GameSim(new GameConfig { Seed = 3 + q, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new[] { Build.Create(Archetype.Lockdown) } }); g.Human[0] = g.Human[1] = default(PlayerInput); var p = g.Players[0]; bool any = false;
             for (int i = 0; i < 20000 && !(g.Phase == Phase.Live && g.Holder?.Id == 0); i++) { if (g.Phase == Phase.Live) g.CheckTo(0); g.Tick(); }
-            p.Pos = new Vector3(0.2f, 0, 8.5f); p.Vel = default;
+            p.Pos = new Vector3(way, 0, start); p.Vel = default;
             for (int i = 0; i < 180 && !any; i++) { g.Players[1].Pos = new Vector3(0, 0, 4.5f); g.Players[1].Vel = default; bool ask = Court.DistToRim(p.Pos) < 7; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = ask ? Vector2.UnitY : default, StickWorld = ask ? -Vector2.UnitY : default }; g.Tick(); any = p.Act is Act.Dunk or Act.Dribble or Act.Stagger; }
             if (!any) idle2++;
         }
         Check("asking for a dunk with the way blocked still gets a move", idle2 == 0, $"nothing came out {idle2} times in 8");
+        // Sideways at a sprint is a crossover out on the floor and a dunk near the rim. Down keeps the long range.
+        string sides = "";
+        foreach (var (x, y, from, dunk) in new[] { (1f, 0f, 7.5f, false), (-1f, 0f, 7.5f, false), (1f, 0f, 6.3f, false), (1f, 0f, 5.6f, true), (-1f, 0f, 5.6f, true), (0f, -1f, 7.5f, true) })
+        {
+            var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+            p.Pos = new Vector3(0.3f, 0, 11.5f); p.Vel = default; bool on = false;
+            for (int i = 0; i < 300 && p.Act == Act.Free; i++) { on |= Court.DistToRim(p.Pos) < from; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = on ? new Vector2(x, y) : default, StickWorld = on ? new Vector2(x, -y) : default }; g.Tick(); }
+            if (p.Act != (dunk ? Act.Dunk : Act.Dribble)) sides += $" {x},{y} at {from} m: {p.Act}";
+        }
+        Check("sideways at a sprint crosses over outside 6 m and dunks inside it", sides == "", sides);
+        // A sprinting crossover is a real one from any angle, keeps the run, and turns into a dunk when held or pressed again.
+        // Sent after something on the other side of the pole, they get round it.
+        int wedged = 0;
+        foreach (float side in new[] { -1f, 1f })
+            foreach (float z in new[] { -2.3f, -1.95f, -1.6f })
+            foreach (bool sprint in new[] { false, true })
+            {
+                var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Lockdown) }, Away = new Build[0] }); var p = g.Players[0]; for (int i = 0; i < 30; i++) g.Tick();
+                p.Pos = new Vector3(side * 1.2f, 0, z); var goal = new Vector3(-side * 1.8f, 0, -2.3f);
+                for (int i = 0; i < 240 && M.FlatDist(p.Pos, goal) > 0.4f; i++) { var to = M.Norm(goal - p.Pos, default); g.Human[0] = new PlayerInput { Move = sprint ? new Vector2(-side, 0) : new Vector2(to.X, to.Z), Sprint = sprint }; g.Tick(); if (sprint && p.Pos.X * side < -1.5f) goal = p.Pos; }
+                if (M.FlatDist(p.Pos, goal) > 0.4f) wedged++;
+            }
+        Check("nobody gets stuck behind the pole", wedged == 0, $"{wedged} of 12");
+        // Out of a move at a sprint: feet step instead of skidding, the ball stays off the legs, and a second press still dunks.
+        float skid = 0, off = 9; int lost = 0;
+        foreach (bool lefty in new[] { false, true })
+            foreach (float s in new[] { -1f, 1f })
+                foreach (float from in new[] { 6.5f, 7f, 7.5f, 8f })
+                {
+                    var b = Build.Create(Archetype.Slasher); b.Lefty = lefty; b.R.Handles = 99; b.R.Dunk = b.R.Vertical = 92; b.R.Speed = 70;
+                    var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { b }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+                    p.Pos = new Vector3(5 * s, 0, 12); p.Vel = default; int one = 0, two = 0; var doll = new Ragdoll(); var was = new Vector3[2]; var slid = new float[2];
+                    for (int i = 0; i < 300 && p.Act != Act.Dunk; i++)
+                    {
+                        float d = Court.DistToRim(p.Pos); bool on = d < 5.9f && one > 5 ? two++ < 5 : d < from && one++ < 5; var to = M.Norm(-M.Flat(p.Pos), default); var stick = on ? new Vector2(s, 0) : default;
+                        g.Human[0] = new PlayerInput { Move = new Vector2(to.X, to.Z), Sprint = true, Stick = stick, StickWorld = stick }; g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt);
+                        for (int f = 0; f < 2; f++)
+                        {
+                            var at = doll.Pos[J.FtL + f]; slid[f] = at.Y < 0.085f && was[f].Y < 0.085f ? slid[f] + M.FlatDist(at, was[f]) : 0; was[f] = at;
+                            if (p.Act == Act.Dribble) { skid = MathF.Max(skid, slid[f]); off = MathF.Min(off, MathF.Min(M.SegDist3(g.Ball.Pos, doll.Pos[J.KnL + f], at) - 0.06f, M.SegDist3(g.Ball.Pos, at, at + p.Forward * 0.18f) - 0.05f) - Court.BallR); }
+                        }
+                    }
+                    if (p.Act != Act.Dunk) lost++;
+                }
+        Check("feet step through a move at a sprint, clear of the ball, and a second press dunks", skid < 0.25f && off > 0 && lost == 0, $"a planted foot slides {100 * skid:0} cm at most, the ball is {100 * off:0.0} cm clear, {lost} presses lost of 16");
+        string wrong = "";
+        for (int m = 0; m < MoveBook.Dribbles; m++)
+        {
+            var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new Build[0] }); for (int i = 0; i < 30; i++) g.Tick();
+            g.Perform(g.Players[0], m); if (g.Players[0].Move != (DribbleMove)m) wrong += $" {(DribbleMove)m} gave {g.Players[0].Move}";
+        }
+        Check("the animation builder plays the dribble move that was picked", wrong == "", wrong);
+        string cross = ""; float left = 9, jolt = 0;
+        foreach (float x0 in new[] { 0f, 5f, -5f })
+            foreach (bool again in new[] { false, true })
+            {
+                var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+                p.Pos = new Vector3(x0, 0, 11); p.Vel = default; int on = 0; bool right = false; float run = 0; var was = p.Vel;
+                for (int i = 0; i < 300 && p.Act != Act.Dunk; i++)
+                {
+                    if (Court.DistToRim(p.Pos) < 7.2f) on++;
+                    var to = M.Norm(-M.Flat(p.Pos), default); var stick = on > 0 && (!again || on < 6 || on > 15 && on < 21) ? new Vector2(1, 0) : default;
+                    was = p.Vel; if (on == 0) run = p.Speed;
+                    g.Human[0] = new PlayerInput { Move = new Vector2(to.X, to.Z), Sprint = true, Stick = stick, StickWorld = stick }; g.Tick();
+                    if (p.Act == Act.Dribble && p.MovedAt > 0) { right |= p.Move == DribbleMove.Crossover; left = MathF.Min(left, p.Speed / run); jolt = MathF.Max(jolt, (p.Vel - was).Length()); }
+                }
+                if (!right || p.Act != Act.Dunk) cross += $" from {x0} {(again ? "pressed twice" : "held")}: {(right ? p.Act.ToString() : p.Move.ToString())}";
+            }
+        Check("a sprinting crossover keeps the run and goes into a dunk", cross == "" && left > 0.8f && jolt < 1, $"{cross} {100 * left:0}% of the speed left, {jolt:0.0} m/s at most in a frame");
         Check("a dunk asked for early goes up once it is in range, with the whole gather", early == "" && dip > 0.33f, $"{early} big dunks gather for {dip:0.00} s at least");
         Check("arms land on the rim and never go through it", iron > Court.RimTube + 0.01f, $"the middle of an arm no closer than {100 * iron:0.0} cm to the middle of the iron");
     }
@@ -1141,7 +1211,8 @@ if (args.Length > 0 && args[0] == "balance")
     {
         var g = Five(s); float last = 0; var was = g.World(g.Ball.Pos); var at = g.Players.Select(p => g.World(p.Pos)).ToArray(); int inb = 0; float got = -9;
         names &= g.Players.Select(p => p.Build.Name).Distinct().Count() == 10;
-        while (g.Phase != Phase.Over && g.Time - last < 120 && g.Time < 3600)
+        // Two minutes without a basket happens, four would be a game that is stuck.
+        while (g.Phase != Phase.Over && g.Time - last < 250 && g.Time < 3600)
         {
             g.Tick();
             foreach (var e in g.Events) { if (e.Type == Ev.Score) { last = g.Time; if (g.Time - got < 6 && e.Power > 1) breaks++; } if (e.Text == "SHOT CLOCK") clocks++; if (e.Type == Ev.Foul) fouls++; if (e.Type == Ev.Steal || e.Type == Ev.Rebound) got = g.Time; }
