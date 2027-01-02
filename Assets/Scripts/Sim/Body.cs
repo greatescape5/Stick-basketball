@@ -165,8 +165,12 @@ namespace DH.Sim
             return p.Pos + p.Forward * f + p.RightDir * r + new Vector3(0, y, 0);
         }
 
-        /// <summary>Fill joints with the target pose for this tick.</summary>
-        public static void Solve(Player p, Ball ball, float time, Vector3[] o)
+        /// <summary>1 when standing around, 0 when moving or doing anything else.</summary>
+        public static float Still(Player p) =>
+            p.Act == Act.Free && !p.Airborne && !p.HandsUp && !p.Stance && !p.Post ? 1 - M.Smooth((p.Speed - 0.2f) / 2) : 0;
+
+        /// <summary>Fill joints with the target pose for this tick. still is how upright they stand, for a caller that eases Still over time.</summary>
+        public static void Solve(Player p, Ball ball, float time, Vector3[] o, float still = -1)
         {
             float H = p.Build.Height, yaw = p.Facing + p.Spin;
             Vector3 fwd = M.Dir(yaw), right = M.Right(yaw), up = Vector3.UnitY;
@@ -178,7 +182,7 @@ namespace DH.Sim
 
             // Crouch: 0 standing tall, 1 deep.
             // Standing around, they stand up straight. The knees give as they start to move.
-            float still = p.Act == Act.Free && !air && !p.HandsUp ? 1 - M.Smooth((speed - 0.2f) / 2) : 0;
+            if (still < 0) still = Still(p);
             float crouch = 0.12f * (1 - still);
             if (p.Stance) crouch = 0.62f;
             else if (p.Post) crouch = 0.5f;
@@ -193,7 +197,9 @@ namespace DH.Sim
             }
             else if (p.Act == Act.Steal) crouch = 0.45f;
             else if (p.Act == Act.GetUp) crouch = M.Lerp(1.1f, 0.2f, p.T / p.Dur);
-            else if (p.Act == Act.Free && has) crouch = M.Lerp(0.3f, 0.06f, still);
+            else if (p.Act == Act.Free && has) crouch = M.Lerp(0.3f, 0.03f, still);
+            // From standing, sinking into anything but a shot or a jump takes a moment.
+            if (p.Stance || p.Post || p.Act != Act.Free && p.Act != Act.Jump && p.Act != Act.Gather) crouch *= 1 - still;
             crouch += p.Dig * 0.3f + 0.5f * MathF.Sin(p.Land * MathF.PI) * (p.Act == Act.Free ? 1 : 0);
             After(p, out float knees, out float tip, out Vector3 after, out _, out _);
             crouch = MathF.Max(crouch * (1 - M.Smooth(p.Grab) * 0.5f), knees);
@@ -318,7 +324,7 @@ namespace DH.Sim
         static void Arms(Player p, Ball ball, Vector3[] o, bool has, float speed, Vector3 fwd, Vector3 right, float H, float time, float swing, float run)
         {
             float arm = p.Arm;
-            float girth = M.Clamp01((p.Build.Weight / (H * H) - 27) / 6) * 0.2f;   // heavy players hold their arms clear of their hips
+            float girth = M.Clamp01((p.Build.Weight / (H * H) - 27) / 6) * 0.1f;   // heavy players hold their arms clear of their hips
             Vector3 up = Vector3.UnitY;
             for (int s = -1; s <= 1; s += 2)
             {
@@ -326,8 +332,8 @@ namespace DH.Sim
                 // Swings from the shoulder, opposite the legs: hip pocket to chest height, with the elbow bending more in front.
                 float w = swing * s, lift = -0.12f * run + w * M.Lerp(0.3f, 0.85f, run), bend = M.Lerp(0.2f, 1.5f, run) + w * 0.35f * run;
                 Vector3 inward = right * -s * run * (0.1f + 0.14f * MathF.Max(0, w));
-                Vector3 uArm = Vector3.Normalize(-up * MathF.Cos(lift) + fwd * MathF.Sin(lift) + right * s * (0.1f + girth + 0.14f * run));
-                Vector3 lArm = Vector3.Normalize(-up * MathF.Cos(lift + bend) + fwd * MathF.Sin(lift + bend) + right * s * girth * 0.6f + inward);
+                Vector3 uArm = Vector3.Normalize(-up * MathF.Cos(lift) + fwd * MathF.Sin(lift) + right * s * (0.19f + girth + 0.05f * run));
+                Vector3 lArm = Vector3.Normalize(-up * MathF.Cos(lift + bend) + fwd * MathF.Sin(lift + bend) + right * s * (girth * 0.6f + 0.16f * (1 - run)) + inward);
                 Vector3 loose = o[sh] + (uArm * 0.48f + lArm * 0.52f) * arm, t = loose;
                 bool strong = s == p.Hand, shot = false;
                 float grip = MathF.Abs(Grip(p));
@@ -453,7 +459,7 @@ namespace DH.Sim
         readonly float[] len = new float[25];
         bool started;
         int seen;
-        float muscle = 1;
+        float muscle = 1, still;
 
         bool turned;
         readonly Vector3[] hands = new Vector3[2];
@@ -511,7 +517,10 @@ namespace DH.Sim
                 turned = turn;
                 for (int i = 0; i < J.Count; i++) { Pos[i] = Court.Turn(Pos[i]); prev[i] = Court.Turn(prev[i]); }
             }
-            Body.Solve(p, ball, time, target);
+            // Nobody drops out of standing tall, or back into it, in one frame.
+            float calm = Body.Still(p);
+            still = started ? still + M.Clamp(calm - still, -7 * dt, 5 * dt) : calm;
+            Body.Solve(p, ball, time, target, still);
             Ease(p, dt);
             if (!started)
             {

@@ -68,6 +68,7 @@ namespace DH.Sim
             Quaternion hips = Frame(low, j[J.HipR] - j[J.HipL]), chest = Frame(high, j[J.ShR] - j[J.ShL]);
             // The ragdoll's hips sit lower than the model's.
             Put(B.Hips, j[J.Pelvis] + low * (0.045f * H), hips);
+            Pos[B.Hips] -= up * Short(j, hips);
             Child(B.Spine, B.Hips, Quaternion.Slerp(hips, chest, 0.35f));
             Child(B.Spine1, B.Spine, Quaternion.Slerp(hips, chest, 0.7f));
             Child(B.Spine2, B.Spine1, chest);
@@ -186,13 +187,31 @@ namespace DH.Sim
             Curl[s] = M.Lerp(M.Lerp(0.55f, 0.12f, open), 0.12f, ready);
         }
 
+        /// <summary>How far the hips have to come down for these legs to reach the floor. Women's are shorter for their height.</summary>
+        float Short(Vector3[] j, Quaternion hips)
+        {
+            float most = 0;
+            for (int s = 0; s < 2; s++)
+            {
+                int thigh = B.ThighL + s, shin = B.ShinL + s, foot = B.FootL + s;
+                Vector3 top = Pos[B.Hips] + Vector3.Transform((rest[thigh] - rest[B.Hips]) * Scale, hips), end = Ankle(s, j);
+                float leg = ((rest[shin] - rest[thigh]).Length() + (rest[foot] - rest[shin]).Length()) * Scale * 0.99f, out2 = M.Flat(top - end).LengthSquared();
+                float gap = top.Y - end.Y - MathF.Sqrt(MathF.Max(0, leg * leg - out2));
+                // Only a foot on the floor pulls them down.
+                most = MathF.Max(most, gap * (1 - M.Smooth((j[J.FtL + s].Y - 0.07f) * 12)));
+            }
+            return most;
+        }
+
+        // The ragdoll's foot is a ball 7 cm up. The model's is an ankle, standing on a shoe sole.
+        Vector3 Ankle(int s, Vector3[] j) => j[J.FtL + s] + Vector3.UnitY * (rest[B.FootL + s].Y * Scale + Sole - 0.07f);
+
         void Leg(int s, Vector3[] j, Quaternion hips, float yaw, float H)
         {
             int thigh = B.ThighL + s, shin = B.ShinL + s, foot = B.FootL + s;
             Vector3 up = Vector3.UnitY, face = M.Dir(yaw), right = M.Right(yaw);
             Pos[thigh] = Pos[B.Hips] + Vector3.Transform((rest[thigh] - rest[B.Hips]) * Scale, hips);
-            // The ragdoll's foot is a ball 7 cm up. The model's is an ankle, standing on a shoe sole.
-            Vector3 ankle = j[J.FtL + s] + up * (rest[foot].Y * Scale + Sole - 0.07f);
+            Vector3 ankle = Ankle(s, j);
             float a = (rest[shin] - rest[thigh]).Length() * Scale, b = (rest[foot] - rest[shin]).Length() * Scale;
             Vector3 mid = (j[J.HipL + s] + j[J.FtL + s]) * 0.5f, hint = (j[J.KnL + s] - mid) * 4 + Vector3.Transform(Vector3.UnitZ, hips) * 0.25f;
             Vector3 knee = Reach(Pos[thigh], ref ankle, a, b, hint);
