@@ -159,6 +159,12 @@ namespace DH.Sim
                 f = M.Lerp(0.32f + run * 0.25f, 0.12f, guard * 0.8f);
                 r = p.Hand * M.Lerp(M.Lerp(0.42f, 0.36f, run), 0.5f, guard);
             }
+            else if (p.Act == Act.Pass)
+            {
+                // Up into both hands where the pass leaves from, leading the body round.
+                y = H * (p.Pass == Player.Throw.Lob || p.Pass == Player.Throw.Oop ? 0.92f : 0.67f);
+                return p.Pos + M.Dir(p.Facing + M.Clamp(MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI), -1.2f, 1.2f)) * 0.42f + new Vector3(0, y, 0);
+            }
             else if (p.Act == Act.Gather)
             {
                 ShotPath(p, p.T / p.MeterDur, out f, out r, out y);
@@ -634,7 +640,13 @@ namespace DH.Sim
                     ? new Vector3(p.Hold.X, Court.RimY, p.Hold.Z) + right * s * 0.12f
                     : o[sh] - up * arm * 0.7f + right * s * 0.25f;
                 else if (p.FollowThrough > 0) t = strong || p.Act != Act.Layup ? o[sh] + up * arm * 0.86f + fwd * (strong ? 0.36f : 0.22f) : t;
-                else if (p.Act == Act.Pass) t = o[sh] + fwd * arm * 0.9f - up * 0.06f;
+                // The arms follow the ball out.
+                else if (p.Act == Act.Pass)
+                {
+                    Vector3 way = M.Dir(p.Facing + M.Clamp(MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI), -1.2f, 1.2f)), on = ball.Pos + right * s * 0.1f - o[sh];
+                    if (on.Length() > arm * 0.9f) on *= arm * 0.9f / on.Length();
+                    t = o[sh] + Vector3.Lerp(on, way * arm * 0.9f - up * 0.06f, M.Smooth(p.T / 0.1f));
+                }
                 // Arms out for balance on the way down.
                 else if (p.Act == Act.Jump && p.Released) t = o[sh] + (right * (s * M.Lerp(0.26f, 0.62f, M.Smooth(p.Pos.Y / 0.5f))) + fwd * 0.3f - up * M.Lerp(0.72f, 0.1f, M.Smooth(p.Pos.Y / 0.5f))) * arm;
                 else if (p.Act == Act.Jump && !p.Released)

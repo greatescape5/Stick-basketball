@@ -366,7 +366,41 @@ namespace DH.Sim
         void Pass(Player p, bool lob, bool bounce, bool special, Player to = null)
         {
             Player t = to ?? PassTarget(p);
-            if (t == null) return;
+            if (t != null) WindUp(p, t, special ? Player.Throw.Special : lob ? Player.Throw.Lob : bounce ? Player.Throw.Bounce : Player.Throw.Chest);
+        }
+
+        /// <summary>How far off line the body can be when a pass leaves the hands, in radians. A no-look pass leaves from further round.</summary>
+        const float PassAngle = 0.7f, NoLook = 1.2f;
+
+        /// <summary>The ball stays in the hands until the body has come round. Already facing the right way, it leaves as soon as both hands have it.</summary>
+        void WindUp(Player p, Player t, Player.Throw kind)
+        {
+            p.Pass = kind;
+            p.PassTo = t.Id;
+            p.Set(Act.Pass, 0.28f);
+            p.Released = false;
+            CallFor = -1;
+            LetGo(p);
+        }
+
+        /// <summary>Turn to where the pass goes, and throw it once round and with the ball up in the hands.</summary>
+        void LetGo(Player p)
+        {
+            Player t = Players[p.PassTo];
+            bool oop = p.Pass == Player.Throw.Oop, special = p.Pass == Player.Throw.Special;
+            p.PassAim = M.Yaw(oop ? OopPoint(t) - p.Pos : t.Pos + M.Flat(t.Vel) * 0.3f - p.Pos);
+            float off = MathF.IEEERemainder(p.PassAim - p.Facing, 2 * MathF.PI), most = special ? NoLook : PassAngle;
+            // A no-look pass only turns as far as it has to.
+            p.PassYaw = special ? p.Facing + off - M.Clamp(off, -NoLook, NoLook) : p.PassAim;
+            if ((MathF.Abs(off) > most + 0.01f || (Ball.Pos - Body.BallPoint(p, false)).Length() > 0.3f) && p.T < 0.4f) return;
+            p.Released = true;
+            p.T = 0;
+            if (oop && ThrowOop(p)) return;
+            Throw(p, t, oop || p.Pass == Player.Throw.Lob, p.Pass == Player.Throw.Bounce, special);
+        }
+
+        void Throw(Player p, Player t, bool lob, bool bounce, bool special)
+        {
             float dist = M.FlatDist(p.Pos, t.Pos);
             float speed = lob ? 8.5f : bounce ? 10.5f : special ? 13.5f : M.Lerp(12, 15.5f, p.Build.R.Passing / 99f);
             float time = MathF.Max(0.16f, dist / speed) + (lob ? 0.3f : 0);
@@ -375,15 +409,14 @@ namespace DH.Sim
             float miss = M.Lerp(0.32f, 0.04f, p.Build.R.Passing / 99f) * (special ? 1.7f : 1) * (dist / 7f);
             lead += new Vector3(Rng.Gauss() * miss, t.Build.Height * (bounce ? 0.45f : 0.68f), Rng.Gauss() * miss);
             Vector3 from = FromHands(p.Pos + new Vector3(0, p.Build.Height * (lob ? 0.95f : 0.68f), 0) + M.Norm(M.Flat(lead - p.Pos), p.Forward) * 0.45f);
-            p.PassYaw = special ? p.Facing : M.Yaw(lead - p.Pos);
-            p.Set(Act.Pass, 0.28f);
+            p.PassAim = M.Yaw(lead - p.Pos);
+            if (!special) p.PassYaw = p.PassAim;
             p.NoCatchUntil = Time + 0.35f;
             // A bounce pass hits the floor on the way, low enough to slip under most hands.
             Vector3 vel = bounce ? BouncePass(from, lead, ref time) : Ball.Timed(from, lead, time);
             Ball.Passer = p.Id; Ball.LastTouch = p.Id; Ball.Shooter = -1;
             Ball.Launch(BallState.Pass, from, vel, Ball.Back(vel, 9));
             Ball.Target = t.Id; Ball.PassTo = lead; Ball.PassTime = time; Ball.Lob = lob;
-            CallFor = -1;
         }
 
         /// <summary>A pass leaves from near where the ball already is, so it never skips across the body.</summary>
@@ -421,7 +454,17 @@ namespace DH.Sim
 
         bool AlleyOop(Player p)
         {
-            if (NeedsClear) return false;
+            Player t = OopTarget(p);
+            if (t != null) WindUp(p, t, Player.Throw.Oop);
+            return t != null;
+        }
+
+        static Vector3 OopPoint(Player t) => Approach(t) * 0.32f + new Vector3(0, Court.RimY + 0.3f, 0);
+
+        /// <summary>Whoever is best placed to go and get a lob at the rim.</summary>
+        Player OopTarget(Player p)
+        {
+            if (NeedsClear) return null;
             Player t = null;
             float d = Has(p.Team, Chemistry.LobCity) ? 7.5f : 6.5f;
             foreach (Player o in Players)
@@ -430,11 +473,17 @@ namespace DH.Sim
                 if (o.Team != p.Team || o == p || !o.CanAct || od >= d || od < 0.8f || o.Pos.Z < -0.5f || o.Build.R.Dunk < 55) continue;
                 t = o; d = od;
             }
+            return t;
+        }
+
+        bool ThrowOop(Player p)
+        {
+            Player t = OopTarget(p);
             if (t == null) return false;
-            float time = M.Clamp(d / 5.6f + 0.35f, 0.75f, 1.35f);
+            float time = M.Clamp(Court.DistToRim(t.Pos) / 5.6f + 0.35f, 0.75f, 1.35f);
             Vector3 from = FromHands(p.Pos + new Vector3(0, p.Build.Height * 0.95f, 0) + p.Forward * 0.3f);
-            Vector3 to = Approach(t) * 0.32f + new Vector3(0, Court.RimY + 0.3f, 0);
-            p.Set(Act.Pass, 0.3f);
+            Vector3 to = OopPoint(t);
+            p.PassYaw = p.PassAim = M.Yaw(to - p.Pos);
             p.NoCatchUntil = Time + 0.5f;
             Ball.Passer = p.Id; Ball.LastTouch = p.Id; Ball.Shooter = -1;
             Ball.Launch(BallState.Pass, from, Ball.Timed(from, to, time), Ball.Back(to - from, 9));
@@ -653,7 +702,13 @@ namespace DH.Sim
                     // Quick, but never the whole way round in one frame.
                     p.Facing = M.TurnTo(p.Facing, p.PassYaw, 22 * Dt);
                     Slow(p, 6);
-                    if (p.T > p.Dur) p.Set(Act.Free, 0);
+                    if (!p.Released)
+                    {
+                        // Lost it, or play stopped, before it was thrown.
+                        if (!mine || Phase != Phase.Live) p.Set(Act.Free, 0);
+                        else LetGo(p);
+                    }
+                    else if (p.T > p.Dur) p.Set(Act.Free, 0);
                     break;
                 case Act.Steal: StepSteal(p); break;
                 case Act.Jump: StepJump(p); break;

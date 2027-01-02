@@ -232,7 +232,6 @@ namespace DH.Sim
             {
                 checkBall = true;
                 Give(c);
-                c.Facing = M.Yaw(-c.Pos);
             }
             if (checkBall && PhaseTime > 1.4f && (ready || PhaseTime > 6f))
             {

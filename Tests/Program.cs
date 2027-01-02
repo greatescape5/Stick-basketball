@@ -289,7 +289,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     // In a 5v5, nobody spins round in one frame to pass, and no arm spins round in a pass or a steal.
     {
         var c = new GameConfig { Seed = 1, Full = true, QuarterSeconds = 120 }; Lineup.Fill(c, Build.Create(Archetype.HiFlyer), new Archetype[0], 5); var g = new GameSim(c);
-        var dolls = g.Players.Select(_ => new Ragdoll()).ToArray(); var rigs = g.Players.Select(p => new Rig(rest, 1.98f, p.Build)).ToArray(); var was = new Quaternion[10, 2]; var face = new float[10]; bool turned = false; float roll = 0, spin = 0; int passes = 0;
+        var dolls = g.Players.Select(_ => new Ragdoll()).ToArray(); var rigs = g.Players.Select(p => new Rig(rest, 1.98f, p.Build)).ToArray(); var was = new Quaternion[10, 2]; var face = new float[10]; bool turned = false; float roll = 0, spin = 0, most = 0; int passes = 0;
         for (int t = 0; t < 60 * 90; t++)
         {
             g.Tick(); bool cut = t < 30 || turned != g.Turned; turned = g.Turned;
@@ -297,6 +297,7 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
             {
                 var p = g.Players[i]; var r = rigs[i]; dolls[i].Step(p, g.Ball, g.Time, GameSim.Dt, g.Turned); r.Solve(dolls[i].Pos, g.WorldFacing(p), g.Ball.Pos, Body.Hold(p));
                 bool watch = !cut && (p.Act == Act.Pass || p.Act == Act.Steal); if (p.Act == Act.Pass && p.T < GameSim.Dt * 1.5f) passes++;
+                if (!cut) most = MathF.Max(most, MathF.Abs(MathF.IEEERemainder(p.Facing - face[i], 2 * MathF.PI)) * 180 / MathF.PI);
                 if (watch) spin = MathF.Max(spin, MathF.Abs(MathF.IEEERemainder(p.Facing - face[i], 2 * MathF.PI)) * 180 / MathF.PI); face[i] = p.Facing;
                 for (int h = 0; h < 2; h++)
                 {
@@ -305,7 +306,36 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
                 }
             }
         }
+        Check("nobody spins round in one frame all game", most < 25, $"{most:0} degrees at most, check-ups and stolen passes included");
         Check("nobody spins round in one frame to pass or steal", spin < 25 && roll < 90 && passes > 10, $"the body turns {spin:0} degrees a frame at most and an upper arm {roll:0}, in {passes} passes");
+    }
+    // Whichever way the passer faces, the body comes round first and the ball leaves from the hands, not from behind or through them.
+    foreach (string kind in new[] { "chest", "lob", "bounce", "no-look", "alley-oop" })
+    {
+        float off = 0, gap = 0, turn = 0, path = 9; int late = 0, thrown = 0;
+        for (int a = 0; a < 16; a++)
+        {
+            var g = new GameSim(new GameConfig { Seed = 3 + a, Practice = true, Home = new[] { Build.Create(Archetype.Playmaker), Build.Create(Archetype.HiFlyer) }, Away = new Build[0] });
+            var p = g.Players[0]; var m = g.Players[1]; g.Human[0] = default(PlayerInput); g.Human[1] = default(PlayerInput);
+            for (int i = 0; i < 400 && !(g.Phase == Phase.Live && g.Holder == p && p.CanAct && g.PhaseTime > 0.5f); i++) g.Tick();
+            p.Pos = new Vector3(1, 0, 8); m.Pos = kind == "alley-oop" ? new Vector3(-1, 0, 4) : new Vector3(-4, 0, 6); m.Vel = p.Vel = default;
+            float yaw = M.Yaw(m.Pos - p.Pos) + a * MathF.PI / 8, last = yaw; var doll = new Ragdoll(); Vector3 l = default, r = default; int press = -1;
+            for (int i = 0; i < 90 && g.Ball.State == BallState.Held; i++)
+            {
+                if (p.CanAct) p.Facing = last = yaw; else if (press < 0) press = i;
+                bool tap = i == 30 || i == 36 && kind is "no-look" or "alley-oop"; l = doll.Pos[J.HaL]; r = doll.Pos[J.HaL + 1];
+                g.Human[0] = new PlayerInput { Pass = tap && kind == "chest", Lob = tap && kind is "lob" or "alley-oop", Bounce = tap && kind is "bounce" or "no-look" };
+                g.Tick(); doll.Step(p, g.Ball, g.Time, GameSim.Dt);
+                if (p.Act == Act.Pass) turn = MathF.Max(turn, MathF.Abs(MathF.IEEERemainder(p.Facing - last, 2 * MathF.PI)) * 180 / MathF.PI);
+                last = p.Facing; if (press >= 0 && i - press > 12) late++;
+            }
+            if (g.Ball.State != BallState.Pass) continue;
+            thrown++;
+            off = MathF.Max(off, MathF.Abs(MathF.IEEERemainder(M.Yaw(g.Ball.Vel) - p.Facing, 2 * MathF.PI)) * 180 / MathF.PI);
+            var at = g.Ball.Pos - g.Ball.Vel * GameSim.Dt; gap = MathF.Max(gap, MathF.Min((at - l).Length(), (at - r).Length()) - Court.BallR);
+            for (int i = 0; i < 12 && g.Ball.State == BallState.Pass; i++) { if (g.Ball.Pos.Y < p.Build.Height * 0.85f) path = MathF.Min(path, M.FlatDist(g.Ball.Pos, p.Pos)); g.Tick(); }
+        }
+        Check($"a {kind} pass leaves from the hands", thrown == 16 && late == 0 && turn < 25 && gap < 0.4f && path > 0.2f && off < (kind == "no-look" ? 75 : 50), $"{thrown} of 16 thrown, {off:0} degrees off line at most, {100 * gap:0} cm from a hand, no nearer than {100 * path:0} cm to the middle of the body, turning {turn:0} degrees a frame");
     }
     // Whenever it is asked for, a big dunk grows out of the stride: no leg kicks out as it starts.
     {
@@ -521,7 +551,7 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     var b = Mine(); var pb = b.Players[0]; bool back = false;
     for (int i = 0; i < 20; i++) { b.Human[0] = i < 4 ? pull : default; b.Tick(); back |= pb.Act == Act.Dribble && pb.Move == DribbleMove.StepBack; }
     Check("flicking the stick down is a step-back", back);
-    var c = Mine(); c.Human[0] = new PlayerInput { Icon = true }; c.Tick(); c.Human[0] = new PlayerInput { Icon = true, Pass = true }; c.Tick();
+    var c = Mine(); c.Human[0] = new PlayerInput { Icon = true }; c.Tick(); c.Human[0] = new PlayerInput { Icon = true, Pass = true }; for (int i = 0; i < 15 && c.Ball.State == BallState.Held; i++) c.Tick();
     Check("icon pass goes to the chosen teammate", c.Ball.State == BallState.Pass && c.Ball.Target == 1);
     var s = new Seat(0); var d = new GameSim(new GameConfig { Seed = 3 });
     for (int i = 0; i < 20000 && !(d.Phase == Phase.Live && d.Possession == 1 && d.Holder != null && d.PhaseTime > 0.1f); i++) d.Tick();
