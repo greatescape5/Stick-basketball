@@ -809,7 +809,8 @@ namespace DH.Sim
         /// <summary>Right stick up. 2 is both hands, and 0 the one on the side the ball is.</summary>
         void Raise(Player p, int hands, ref PlayerInput i)
         {
-            float side = hands == 2 ? 0 : Vector3.Dot(g.Ball.Pos - p.Pos, p.RightDir) >= 0 ? 0.7f : -0.7f;
+            // The hand nearer the ball, and it only changes when the ball is well past the middle.
+            float off = Vector3.Dot(g.Ball.Pos - p.Pos, p.RightDir), side = hands == 2 ? 0 : off >= (p.HandsUp && p.Hands == 1 ? -0.25f : p.HandsUp && p.Hands == -1 ? 0.25f : 0) ? 0.7f : -0.7f;
             Stick(p, ref i, side, 0.75f, p.RightDir * side + p.Forward * 0.75f);
         }
 

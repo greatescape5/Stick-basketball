@@ -195,7 +195,9 @@ namespace DH.Sim
         {
             if (k >= 1 || p.PickUp == default) return;
             float w = M.Smooth(k);
-            f = M.Lerp(p.PickUp.X, f, w) + 0.1f * MathF.Sin(w * MathF.PI);
+            // Coming over from the other hand, it goes round in front of the legs.
+            float over = MathF.Abs(r - p.PickUp.Z);
+            f = M.Lerp(p.PickUp.X, f, w) + (0.1f + 0.55f * M.Clamp01(over - 0.3f)) * MathF.Sin(w * MathF.PI);
             y = M.Lerp(p.PickUp.Y, y, w);
             r = M.Lerp(p.PickUp.Z, r, w);
         }
@@ -728,7 +730,7 @@ namespace DH.Sim
             bool finish = p.Act == Act.Layup || p.Act == Act.Dunk;
             float most = p.Act == Act.Dunk ? 0.2f : finish ? 0.14f : 0.095f;
             loose = p.Grab > 0 || p.HandsUp || p.Act == Act.Jump && !p.Released ? 1 : MathF.Max(0, loose - dt * 4);
-            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || finish || p.Act == Act.Dribble || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
+            bool shot = started && (Body.Grip(p) != 0 || p.Act == Act.Free || finish || p.Act == Act.Dribble || p.Act == Act.Hang || p.Act == Act.Jump || loose > 0), spring = loose > 0 && Body.Grip(p) == 0;
             Quaternion q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Facing + p.Spin), back = Quaternion.Conjugate(q);
             for (int s = 0; s < 2; s++)
             {

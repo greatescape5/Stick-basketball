@@ -873,6 +873,13 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
         string what = dunks ? "dunks" : "dribble moves";
         Check($"{what}: the ball never goes into the body", room > -0.03f, $"closest {100 * room:0.0} cm ({tight})");
         Check($"{what}: the ball moves smoothly and stays in the hand", jump < 0.3f && reach < 0.33f, $"at most {100 * jump:0} cm a frame ({quick}), hand within {100 * reach:0} cm of its middle ({far})");
+        if (dunks)
+        {
+            float snap = 0; var lab = new MoveLab(MoveBook.Default, Build.Create(Archetype.Slasher)); lab.Open(MoveBook.Dribbles);
+            Vector3 Arm(int i, int h) { float[] f = lab.Film[i]; Vector3 At(int j) => new Vector3(f[6 + j * 3], f[7 + j * 3], f[8 + j * 3]); return At(J.HaL + h) - At(J.ShL + h); }
+            for (int i = lab.To + 1; i < lab.Film.Length; i++) for (int h = 0; h < 2; h++) snap = MathF.Max(snap, (Arm(i, h) - Arm(i - 1, h)).Length());
+            Check("arms come down from the rim smoothly", snap < 0.16f, $"at most {100 * snap:0} cm a frame");
+        }
         if (dunks) Check("every dunk ends at the rim, whatever the build and hand", rim < 0.35f, $"{100 * rim:0} cm from the middle");
     }
 
@@ -907,6 +914,25 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             if (p.Act == Act.Jump && jumped < 0) jumped = i; if (i > 35) low = MathF.Min(low, MathF.Max(doll.Pos[J.HaL].Y, doll.Pos[J.HaR].Y) - doll.Pos[J.Head].Y);
         }
         Check("a hand in the shooter's face stays up going into the jump", jumped > 0 && low > 0.05f, $"never lower than {100 * low:0} cm over the middle of the head");
+        int drops = 0, ups = 0;
+        for (int q = 0; q < 10; q++)
+        {
+            var k = new GameSim(Cfg(q)); var bodies = k.Players.Select(_ => new Ragdoll()).ToArray(); var from = new float[4]; var was = new float[4]; var raised = new bool[4]; var did = new Act[4];
+            float Top(int i) => MathF.Max(bodies[i].Pos[J.HaL].Y, bodies[i].Pos[J.HaR].Y) - bodies[i].Pos[J.Neck].Y;
+            while (k.Phase != Phase.Over && k.Time < 400)
+            {
+                for (int i = 0; i < 4; i++) was[i] = Top(i);
+                k.Tick();
+                for (int i = 0; i < 4; i++)
+                {
+                    var o = k.Players[i]; bodies[i].Step(o, k.Ball, k.Time, GameSim.Dt);
+                    if (o.Act == Act.Jump && did[i] != Act.Jump && o.Blocking && raised[i] && was[i] > 0.1f) { ups++; from[i] = was[i]; }
+                    if (o.Act != Act.Jump) from[i] = 0; else if (from[i] > 0 && o.T < 0.3f && Top(i) < from[i] - 0.15f) { drops++; from[i] = 0; }
+                    did[i] = o.Act; raised[i] = o.HandsUp;
+                }
+            }
+        }
+        Check("computer defenders keep the raised hand up too", ups > 60 && drops * 50 <= ups, $"it dropped in {drops} of {ups} jumps");
     }
 
     // Walking straight at somebody on the floor goes round them.

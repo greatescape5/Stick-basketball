@@ -17,6 +17,8 @@ namespace DH.Sim
             bool stickHit = i.Stick.Length() > 0.6f && w.Stick.Length() <= 0.6f;
             if (!i.Shoot) p.WaitShootUp = false;
             if (!i.Stance) p.WaitPostUp = false;
+            // A hand that is already up is the one they jump with.
+            int had = p.HandsUp ? p.Hands : 0;
             p.HandsUp = false;
             p.Stance = false;
             p.Post = p.BoxOut = false;
@@ -39,13 +41,13 @@ namespace DH.Sim
             if (Ball.State != BallState.Held)
             {
                 // The same button as a block. Secure stops it from throwing away the ball just caught.
-                if (Down(i.Lob, w.Lob)) { Jump(p, raise ? hands : 0); return; }
+                if (Down(i.Lob, w.Lob)) { Jump(p, had != 0 ? had : raise ? hands : 0); return; }
                 p.BoxOut = p.Stance = low && Ball.Shooter >= 0;
                 // Hands stay up in front of a pass or a shot, until it is there to be rebounded.
                 if (raise && Ball.State != BallState.Loose && !OffRim) { p.HandsUp = true; p.Hands = hands; }
                 return;
             }
-            if (Down(i.Lob, w.Lob)) { Jump(p, raise ? hands : 0); return; }
+            if (Down(i.Lob, w.Lob)) { Jump(p, had != 0 ? had : raise ? hands : 0); return; }
             p.Stance = low;
             p.HandsUp = raise;
             if (raise) p.Hands = hands;
