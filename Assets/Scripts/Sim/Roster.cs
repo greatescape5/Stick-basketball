@@ -34,6 +34,8 @@ namespace DH.Sim
         public int Skin = 5, Top, Shorts = 1, Shoes;
         /// <summary>Clothing styles, as places in Wardrobe.Tops, Bottoms and Socks.</summary>
         public int TopStyle, BottomStyle, SockStyle;
+        /// <summary>Which of the ten faces for this body. See Faces.</summary>
+        public int Face;
         public bool Headband, Lefty;
         public readonly int[] Points = new int[Attributes];
 
@@ -52,7 +54,7 @@ namespace DH.Sim
             PlayerSpec s = new PlayerSpec
             {
                 Name = b.Name, Archetype = a, Body = body, HeightCm = Cm(b.Height), WeightKg = (int)b.Weight, WingspanCm = Cm(b.Wingspan), Headband = b.Headband,
-                TopStyle = b.TopStyle, BottomStyle = b.BottomStyle, SockStyle = b.SockStyle,
+                TopStyle = b.TopStyle, BottomStyle = b.BottomStyle, SockStyle = b.SockStyle, Face = Faces.Usual(a, body == BodyType.Female),
                 Skin = Math.Max(0, Array.IndexOf(Skins, b.Skin))
             };
             s.AutoSpend();
@@ -65,6 +67,7 @@ namespace DH.Sim
         {
             PlayerSpec s = New(a, body);
             s.Name = Name; s.Skin = Skin; s.Top = Top; s.Shorts = Shorts; s.Shoes = Shoes; s.TopStyle = TopStyle; s.BottomStyle = BottomStyle; s.SockStyle = SockStyle; s.Headband = Headband; s.Lefty = Lefty; s.Progress = Progress;
+            if (body == Body) s.Face = Face;
             s.AutoSpend();
             s.Fix();
             return s;
@@ -149,6 +152,7 @@ namespace DH.Sim
             Skin = Clamp(Skin, 0, Skins.Length - 1);
             Top = Clamp(Top, 0, Cloth.Length - 1); Shorts = Clamp(Shorts, 0, Cloth.Length - 1); Shoes = Clamp(Shoes, 0, Cloth.Length - 1);
             TopStyle = Clamp(TopStyle, 0, Wardrobe.Tops.Length - 1); BottomStyle = Clamp(BottomStyle, 0, Wardrobe.Bottoms.Length - 1); SockStyle = Clamp(SockStyle, 0, Wardrobe.Socks.Length - 1);
+            Face = Clamp(Face, 0, Faces.Count - 1);
             Name = CleanName(Name);
             for (int i = 0; i < Attributes; i++) Points[i] = Clamp(Points[i], 0, Math.Max(0, Cap(i) - Start(i)));
             for (int i = Attributes - 1; Left < 0; i = i == 0 ? Attributes - 1 : i - 1) if (Points[i] > 0) Points[i]--;
@@ -172,7 +176,7 @@ namespace DH.Sim
             {
                 Name = Name, Archetype = Archetype, Height = HeightCm / 100f, Weight = WeightKg, Wingspan = WingspanCm / 100f, Shoulders = Shoulders,
                 Skin = Skins[Skin], Top = Cloth[Top], Shorts = Cloth[Shorts], Shoes = Cloth[Shoes],
-                TopStyle = TopStyle, BottomStyle = BottomStyle, SockStyle = SockStyle, Headband = Headband, Lefty = Lefty, Female = Body == BodyType.Female,
+                TopStyle = TopStyle, BottomStyle = BottomStyle, SockStyle = SockStyle, Face = Face, Headband = Headband, Lefty = Lefty, Female = Body == BodyType.Female,
                 R = new Ratings
                 {
                     Layup = r[0], Dunk = r[1], Mid = r[2], Three = r[3], Handles = r[4], Passing = r[5], Perimeter = r[6], Interior = r[7],
@@ -183,13 +187,13 @@ namespace DH.Sim
 
         // ---------------------------------------------------------------- saving
 
-        public string Encode() => string.Join(";", "3", Name, (int)Archetype, (int)Body, HeightCm, WeightKg, WingspanCm, Shoulders, Skin, Top, Shorts, Shoes, (Headband ? 1 : 0) + (Lefty ? 2 : 0), string.Join(",", Points), Progress.Encode(), TopStyle + "," + BottomStyle + "," + SockStyle);
+        public string Encode() => string.Join(";", "3", Name, (int)Archetype, (int)Body, HeightCm, WeightKg, WingspanCm, Shoulders, Skin, Top, Shorts, Shoes, (Headband ? 1 : 0) + (Lefty ? 2 : 0), string.Join(",", Points), Progress.Encode(), TopStyle + "," + BottomStyle + "," + SockStyle + "," + Face);
 
         /// <summary>Null when the text is not a saved player.</summary>
         public static PlayerSpec Decode(string s)
         {
             string[] f = (s ?? "").Trim().Split(';');
-            // Version 1 had no progress on the end, and version 2 had no clothing styles.
+            // Version 1 had no progress on the end, and version 2 had no clothing styles. The face came later still, on the end of the styles.
             if (!(f[0] == "1" && f.Length == 14) && !(f[0] == "2" && f.Length == 15) && !(f[0] == "3" && f.Length == 16)) return null;
             int[] n = new int[11];
             for (int i = 0; i < n.Length; i++)
@@ -203,10 +207,10 @@ namespace DH.Sim
             for (int i = 0; i < Attributes && i < pts.Length; i++) int.TryParse(pts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out p.Points[i]);
             if (f.Length >= 15) p.Progress = Progress.Decode(f[14]);
             Build usual = Build.Create((Archetype)Clamp(n[0], 0, 7));
-            int[] style = { usual.TopStyle, usual.BottomStyle, usual.SockStyle };
+            int[] style = { usual.TopStyle, usual.BottomStyle, usual.SockStyle, Faces.Usual(usual.Archetype, n[1] == 1) };
             string[] worn = f.Length == 16 ? f[15].Split(',') : new string[0];
-            for (int i = 0; i < 3 && i < worn.Length; i++) if (int.TryParse(worn[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int w)) style[i] = w;
-            p.TopStyle = style[0]; p.BottomStyle = style[1]; p.SockStyle = style[2];
+            for (int i = 0; i < style.Length && i < worn.Length; i++) if (int.TryParse(worn[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int w)) style[i] = w;
+            p.TopStyle = style[0]; p.BottomStyle = style[1]; p.SockStyle = style[2]; p.Face = style[3];
             p.Fix();
             return p;
         }

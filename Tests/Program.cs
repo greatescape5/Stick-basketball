@@ -466,6 +466,34 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     Check("a top level player can reach every cap", Enumerable.Range(0, 16).All(i => max.Rating(i) == max.Cap(i)), $"level {max.Progress.Level}, {max.Left} left over");
 }
 
+// --- faces
+{
+    string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../Assets/Resources/Faces"));
+    bool whole = true, near = true, calm = true; float most = 0;
+    foreach (bool female in new[] { false, true })
+    {
+        var h = new Heads(System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir, "Heads_" + (female ? "F" : "M") + ".bytes")));
+        for (int f = 0; f < Faces.Count; f++) whole &= System.IO.File.Exists(System.IO.Path.Combine(dir, Faces.File(f, female) + ".jpg")) && Faces.Skin(f, female) < PlayerSpec.Skins.Length;
+        for (int i = 0; i < h.Points; i++)
+        {
+            near &= Vector3.Distance(h.At(h.Find(h.At(i) + new Vector3(0.0001f, -0.0001f, 0.0001f))), h.At(i)) < 0.0005f;
+            for (int f = 0; f < Faces.Count; f++)
+            {
+                float m = h.Move(f, i).Length(); most = MathF.Max(most, m);
+                if (h.At(i).Y < h.Lowest + 0.005f) calm &= m < 0.001f;
+            }
+        }
+        near &= h.Find(new Vector3(0, 1, 0)) < 0;
+    }
+    Check("every face has its files, and bends the head a little but never the neck", whole && near && calm && most > 0.01f && most < 0.03f, $"{most * 100:0.0} cm at most");
+    bool bad = false; try { new Heads(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 }); } catch (System.IO.InvalidDataException) { bad = true; }
+    Check("a broken faces file is turned down", bad);
+    var s = PlayerSpec.New(Archetype.Slasher, BodyType.Female); s.Face = 9;
+    string old = s.Encode(); old = old.Substring(0, old.LastIndexOf(','));
+    Check("a face is saved, and a player from before faces gets their archetype's", PlayerSpec.Decode(s.Encode()).Face == 9 && s.ToBuild().Face == 9 && PlayerSpec.Decode(old).Face == Faces.Usual(Archetype.Slasher, true)
+        && s.Rebuild(Archetype.Lockdown, BodyType.Female).Face == 9 && PlayerSpec.Decode(s.Encode() + "9").Face == Faces.Count - 1);
+}
+
 // --- shootaround
 {
     var g = new GameSim(new GameConfig { Practice = true, Home = new[] { Build.Create(Archetype.Sharpshooter) }, Away = new Build[0] });

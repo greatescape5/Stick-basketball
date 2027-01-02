@@ -8,6 +8,8 @@ Shader "DH/Body"
         _Mask ("Tint mask", 2D) = "black" {}
         _Looks ("Shorts, hair and folds mask", 2D) = "white" {}
         _Cover ("Hidden under clothes", 2D) = "black" {}
+        _Face ("Face, as half the skin tone", 2D) = "gray" {}
+        _Edge ("Where the face shows", 2D) = "black" {}
         _Bare ("Show skin in place of the kit's top", Range(0,1)) = 0
         _Skin ("Skin", Color) = (0.6,0.4,0.3,1)
         _Top ("Top", Color) = (1,1,1,1)
@@ -20,7 +22,7 @@ Shader "DH/Body"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows vertex:vert addshadow
         #pragma target 3.0
-        sampler2D _MainTex, _Mask, _Looks, _Cover;
+        sampler2D _MainTex, _Mask, _Looks, _Cover, _Face, _Edge;
         half _Bare;
         fixed4 _Skin, _Top, _Shorts, _Hair;
         struct Input { float2 uv_MainTex; float3 worldPos; float3 worldNormal; };
@@ -34,7 +36,13 @@ Shader "DH/Body"
         {
             // What is safely under clothes is left out, so it cannot poke through them.
             clip(0.5 - tex2D(_Cover, i.uv_MainTex).r);
-            fixed3 b = tex2D(_MainTex, i.uv_MainTex).rgb, m = tex2D(_Mask, i.uv_MainTex).rgb, l = tex2D(_Looks, i.uv_MainTex).rgb;
+            half3 b = tex2D(_MainTex, i.uv_MainTex).rgb, m = tex2D(_Mask, i.uv_MainTex).rgb, l = tex2D(_Looks, i.uv_MainTex).rgb;
+            // The face has its own map, over the head's part of the body's. These four numbers are also in Tools/Faces/build_faces.py.
+            float2 at = (i.uv_MainTex - float2(0.640, 0.005)) / float2(0.356, 0.820);
+            float2 inside = step(0, at) * step(at, 1);
+            half face = tex2D(_Edge, at).r * inside.x * inside.y;
+            b = lerp(b, tex2D(_Face, at).rgb * 2, face);
+            m.g *= 1 - face;
             // The kit's grey is half as bright as the skin's base colour.
             half bare = m.r * (1 - l.r) * _Bare;
             b = lerp(b, min(b * 2, 0.95), bare);

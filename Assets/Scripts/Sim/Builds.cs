@@ -20,6 +20,8 @@ namespace DH.Sim
         public uint Skin, Top, Shorts, Shoes;
         /// <summary>Clothing styles, as places in Wardrobe.Tops, Bottoms and Socks.</summary>
         public int TopStyle, BottomStyle, SockStyle;
+        /// <summary>Which of the ten faces for this body. See Faces.</summary>
+        public int Face;
         public bool Headband, Female, Lefty;
 
         public static readonly string[] Labels =
@@ -67,7 +69,7 @@ namespace DH.Sim
             float steal, float block, float oreb, float dreb, float speed, float vert, float str, float stam) => new Build
             {
                 Archetype = a, Name = name, Height = h, Weight = w, Wingspan = ws, Skin = skin, Top = top, Shorts = shorts, Shoes = shoes, Headband = band,
-                TopStyle = outfit[(int)a][0], BottomStyle = outfit[(int)a][1], SockStyle = outfit[(int)a][2],
+                TopStyle = outfit[(int)a][0], BottomStyle = outfit[(int)a][1], SockStyle = outfit[(int)a][2], Face = Faces.Usual(a, false),
                 R = new Ratings
                 {
                     Layup = layup, Dunk = dunk, Mid = mid, Three = three, Handles = handles, Passing = passing, Perimeter = per, Interior = inter,

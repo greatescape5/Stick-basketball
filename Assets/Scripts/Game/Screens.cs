@@ -513,15 +513,19 @@ namespace DH.Game
         {
             int Row(string name, float y, uint[] colors, int chosen)
             {
-                ui.Text(new Rect(x, y, 540, 40), name, 26, Ui.Dim);
+                ui.Text(new Rect(x, y, 540, 34), name, 25, Ui.Dim);
                 for (int i = 0; i < colors.Length; i++)
-                    if (ui.Swatch(new Rect(x + i % 8 * 67, y + 42 + i / 8 * 62, 56, 52), Kit.Hex(colors[i]), i == chosen)) { chosen = i; unsaved = true; }
+                    if (ui.Swatch(new Rect(x + i % 8 * 67, y + 36 + i / 8 * 55, 56, 47), Kit.Hex(colors[i]), i == chosen)) { chosen = i; unsaved = true; }
                 return chosen;
             }
-            p.Skin = Row("Skin tone", 120, PlayerSpec.Skins, p.Skin);
-            p.Top = Row("Top colour", 288, PlayerSpec.Cloth, p.Top);
-            p.Shorts = Row("Bottoms colour", 456, PlayerSpec.Cloth, p.Shorts);
-            p.Shoes = Row("Shoes", 624, PlayerSpec.Cloth, p.Shoes);
+            bool female = p.Body == BodyType.Female;
+            int turn = ui.Stepper(new Rect(x, 118, 540, 56), "Face", (p.Face + 1) + " of " + Faces.Count, 0.3f, 26);
+            // A new face brings its own skin tone, which can still be changed after.
+            if (turn != 0) { p.Face = Wrap(p.Face, turn, Faces.Count); p.Skin = Faces.Skin(p.Face, female); unsaved = true; }
+            p.Skin = Row("Skin tone", 182, PlayerSpec.Skins, p.Skin);
+            p.Top = Row("Top colour", 332, PlayerSpec.Cloth, p.Top);
+            p.Shorts = Row("Bottoms colour", 482, PlayerSpec.Cloth, p.Shorts);
+            p.Shoes = Row("Shoes", 632, PlayerSpec.Cloth, p.Shoes);
             int Style(string name, float y, string[] names, int chosen)
             {
                 int step = ui.Stepper(new Rect(x, y, 540, 56), name, names[chosen], 0.3f, 26);
