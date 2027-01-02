@@ -517,7 +517,7 @@ namespace DH.Sim
             if (p.Post) yaw = M.Yaw(p.Pos);                          // back to the basket
             else if (p.Stance || p.HandsUp || !ball && p.Team != Possession && !p.Sprinting) yaw = M.Yaw(Ball.Pos - p.Pos);
             else if (want.Length() > 0.15f) yaw = M.Yaw(want);
-            else if (ball) yaw = M.Yaw(-p.Pos);
+            else if (ball) yaw = M.Yaw((p.Eyes ?? Vector3.Zero) - p.Pos);
             else yaw = M.Yaw(Ball.Pos - p.Pos);
             // Turning to run is slower with speed behind it. Going for a loose ball, they square up to it.
             if (!ball && p.Grab > 0.1f && M.FlatDist(p.GrabAt, p.Pos) > 0.25f) yaw = M.Yaw(p.GrabAt - p.Pos);

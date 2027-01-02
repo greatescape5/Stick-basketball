@@ -22,6 +22,8 @@ namespace DH.Sim
         public bool MakeItTakeIt;
         /// <summary>One player, one ball, no score to reach. Leave Away empty.</summary>
         public bool Practice;
+        /// <summary>In practice, nobody feeds the ball back: the player goes and gets it.</summary>
+        public bool OwnBall;
         /// <summary>Full court: timed quarters, 2s and 3s, shot clock, fouls. Otherwise half court to TargetScore.</summary>
         public bool Full;
         public float QuarterSeconds = 300;
@@ -165,7 +167,7 @@ namespace DH.Sim
             foreach (Player p in Players) Grab(p);
             StepBall();
             if (Phase == Phase.Live) { if (Config.Full) Clocks(); else Clearing(); }
-            if (Config.Practice) Feed();
+            if (Config.Practice && !Config.OwnBall) Feed();
             if (Phase == Phase.Dead && PhaseTime > 1.1f) Resume();
             if (Phase == Phase.Check) CheckUp();
         }

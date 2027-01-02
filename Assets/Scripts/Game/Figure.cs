@@ -27,6 +27,8 @@ namespace DH.Game
         readonly float k;
         float yaw, yawWas, grip;
         bool posed;
+        /// <summary>No team ring on the floor, for the menu.</summary>
+        public bool Plain;
 
         public Ragdoll Doll => doll;
         public Vector3 HeadAt => at[J.Head];
@@ -151,7 +153,7 @@ namespace DH.Game
             line.color = player.Hot && Mathf.Sin(Time.time * 14) > 0 ? new Color(1, 0.95f, 0.66f) : Team[player.Team];
             if (skin != null)
             {
-                team.gameObject.SetActive(!posed);
+                team.gameObject.SetActive(!posed && !Plain);
                 team.position = ring.position - Vector3.up * 0.003f;
                 skin.Draw(at, Mathf.LerpAngle(yawWas, yaw, t) * Mathf.Deg2Rad, ball, grip);
                 return;

@@ -55,6 +55,8 @@ Commit the `.meta` files Unity creates the first time it opens the project.
 | Experience, levels and badges | `Progress.cs` |
 | 5v5 clocks, fouls and free throws | `GameSim.Full.cs` |
 | Team chemistry | `Chemistry.cs` |
+| What locker players do behind the main menu | `Likes`, `Intro` and `Spot` in `Warmup.cs` |
+| Main menu camera shots | `Drone.cs`, and `Fly` in `Game/Backdrop.cs` |
 | Tutorial lessons | `Tutorial.cs` |
 | Where the court's trees, buildings and lights go | `CageCourt.cs` |
 | How the player models follow the game | `Rig.cs` |
