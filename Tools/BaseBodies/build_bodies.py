@@ -369,7 +369,7 @@ def paint(kind, name, mesh, co, arm, sleeve):
     H = cfg.BODIES[kind]["height"]
     h, across = z / H, x / H
     low = 0.744 if kind == "M" else 0.743  # the armholes end just under the armpits
-    trunk = ramp(0.5, pos[..., 3], 0.03) * (across < 0.16) * (h < 0.9)
+    trunk = ramp(np.where(h > 0.7, 0.3, 0.5), pos[..., 3], 0.03) * (across < np.where(h > 0.7, 0.125, 0.16)) * (h < 0.9)
     hem, waist = (0.428, 0.575) if kind == "M" else (0.437, 0.588)
     split = at("LeftArm").y
     ridge = np.percentile(h[filled & (np.abs(across - 0.05) < 0.004) & (np.abs(y - split) < 0.015 * s) & (h > 0.8) & (h < 0.875)], 90)  # top of the shoulder
@@ -518,11 +518,17 @@ def flat_front(co, seat, unit):
     k = np.clip(k * 1.6, 0, 1)
     k = k * k * (3 - 2 * k) * np.clip((1 - up) / 0.25, 0, 1) * np.clip((up + 0.25) / 0.25, 0, 1) * np.clip((co[seat, 1] + 0.02 * unit - y) / (0.03 * unit), 0, 1)
     co[:, 1] -= k * np.maximum(y - line, 0)
+    # Cloth also hangs a little lower between the legs, which closes the gap above the thighs.
+    k = np.clip(1.4 - np.abs(x) / (0.045 * unit), 0, 1) * np.clip(1.5 - np.abs(up) / 0.5, 0, 1)
+    co[:, 2] -= 0.035 * unit * k
+    below = (co[:, 2] - co[seat, 2]) / unit
+    k = np.exp(-((below + 0.035) / 0.045) ** 2) * np.clip((0.09 * unit - np.abs(x)) / (0.05 * unit), 0, 1)
+    co[:, 0] -= np.sign(x) * np.minimum(0.016 * unit * k, np.abs(x) * 0.85)
     return co
 
 
-def narrow_shoulders(co, w, bones, joints, inward):
-    """Bring the shoulder joints in by `inward` metres and lengthen the arms by as much, so the T-pose span stays the same.
+def narrow_shoulders(co, w, bones, joints, inward, drop=0):
+    """Bring the shoulder joints in by `inward` metres (and down by `drop`) and lengthen the arms by as much, so the T-pose span stays the same.
 
     Without this the arms hang well clear of the ribs. joints: bone -> the vertices that mark its head.
     """
@@ -531,7 +537,7 @@ def narrow_shoulders(co, w, bones, joints, inward):
     for side, s in (("Left", 1), ("Right", -1)):
         neck, top, elbow, wrist = (at(side + n) for n in ("Shoulder", "Arm", "ForeArm", "Hand"))
         up, low = np.linalg.norm(elbow - top), np.linalg.norm(wrist - elbow)
-        shift = [np.zeros(3), np.array([-s * inward, 0, 0])]
+        shift = [np.zeros(3), np.array([-s * inward, 0, -drop])]
         shift.append(shift[1] + (elbow - top) / up * inward * up / (up + low))
         shift.append(shift[2] + (wrist - elbow) / low * inward * low / (up + low))
         for i, (n, a, b) in enumerate((("Shoulder", neck, top), ("Arm", top, elbow), ("ForeArm", elbow, wrist))):
@@ -572,6 +578,22 @@ def outline(co, w, bones, rest, height, prof):
                 move += off * s[:, None]
                 if part == "leg":
                     move[:, 1] += off[:, 1] * (deep[1] - 1) * np.clip(2 - t - i, 0, 1)
+    if "trap" in prof:
+        # Muscle between the neck and the shoulders: a slope down to the shoulder instead of a dip, and a fuller upper back.
+        lift, back, neck = prof["trap"]
+        x, y = np.abs(co[:, 0]) / height, co[:, 1] / height
+        body = trunk + col("LeftShoulder") + col("RightShoulder") + col("Neck") + 0.6 * (col("LeftArm") + col("RightArm"))
+        cols = np.linspace(0.03, 0.11, 17)
+        ridge = [np.argmax(np.where((np.abs(x - c) < 0.004) & (z < 0.9) & (body > 0.5), z, 0)) for c in cols]
+        top, spine = np.interp(x, cols, z[ridge]), np.interp(x, cols, y[ridge])
+        want = np.interp(x, (0.03, 0.045, 0.06, 0.08, 0.1, 0.12), (0.882, 0.871, 0.861, 0.849, 0.839, 0.83)) + lift * np.clip((0.12 - x) / 0.05, 0, 1)
+        side = np.clip((x - 0.022) / 0.018, 0, 1) * np.clip((0.118 - x) / 0.025, 0, 1)
+        move[:, 2] += height * body * np.maximum(want - top, 0) * side * np.exp(-((top - z) / 0.03) ** 2 - ((y - spine - 0.008) / 0.04) ** 2)
+        hub = rest[P + "Neck"][0][1]
+        k = (neck - 1) * col("Neck") * np.clip((0.91 - z) / 0.03, 0, 1)
+        move[:, 0] += k * co[:, 0]
+        move[:, 1] += k * np.maximum(co[:, 1] - hub, 0)
+        move[:, 1] += height * body * back * np.clip((y - spine) / 0.02, 0, 1) * np.exp(-((x - 0.035) / 0.035) ** 2 - ((z - 0.845) / 0.035) ** 2)
     if "belly" in prof:
         at, tall, wide, out = prof["belly"]
         front = np.clip((mid - co[:, 1]) / (0.05 * height), 0, 1)
@@ -683,7 +705,7 @@ def build(kind, targets):
     for b in rig:  # finger tips are only marked by tails
         if "Hand" in b:
             marks[b + "."] = joint_verts(rig[b]["tail"])
-    full = narrow_shoulders(full, table, list(given), marks, spec["inward"] * spec["height"])
+    full = narrow_shoulders(full, table, list(given), marks, spec["inward"] * spec["height"], spec["drop"] * spec["height"])
     set_coords(mesh, full)
 
     # Skeleton: MPFB's Mixamo rig fitted to this body, minus the bones Mixamo does not have.
@@ -725,7 +747,11 @@ def build(kind, targets):
     # Takes the sharp creases out of the chest, which hard light picks up.
     ease = np.zeros(len(full))
     ease[:13380] = np.clip(1.35 - np.hypot(full[:13380, 0] / (0.1 * spec["height"]), (full[:13380, 2] / spec["height"] - 0.745) / 0.07), 0, 0.35) / 0.35 * (full[:13380, 1] < rest[P + "LeftArm"][0][1])
-    calm = lambda d: smooth(smooth(d, edges, ease, 12), edges, chest, 400)
+    slope = np.zeros(len(full))  # from the neck to the shoulders
+    at = np.abs(full[:13380]) / spec["height"]
+    slope[:13380] = np.clip((at[:, 0] - 0.015) / 0.015, 0, 1) * np.clip((0.105 - at[:, 0]) / 0.03, 0, 1) * np.clip((at[:, 2] - 0.815) / 0.02, 0, 1) * np.clip((0.91 - at[:, 2]) / 0.02, 0, 1)
+    slope *= "trap" in cfg.OUTLINES[kind]["Regular"]
+    calm = lambda d: smooth(smooth(smooth(d, edges, ease, 12), edges, chest, 400), edges, slope, 14)
     full = calm(full)
     set_coords(mesh, full)
 
