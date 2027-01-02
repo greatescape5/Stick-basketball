@@ -17,7 +17,7 @@ namespace DH.Sim
         public const float Leg = 6.5f;
         /// <summary>
         /// Where it flies and where it looks, over and over. It cuts the corners between these places, so it never quite gets to any of them.
-        /// Keep it out of the trees (past 10 m to the sides, 5 m behind the basket), over the players and the ball, and looking near the basket.
+        /// Keep it out of the trees (past 10 m to the sides, 2.5 m behind the basket, from where the backboard hides the rim), over the players and the ball, and looking near the basket.
         /// </summary>
         static readonly (Vector3 At, Vector3 To)[] Flight =
         {
@@ -27,10 +27,10 @@ namespace DH.Sim
             // Sinks along the sideline until it is not far above the rim.
             (new Vector3(10, 6, 7), new Vector3(0, 2, 2)),
             (new Vector3(8.6f, 4.8f, 2.4f), new Vector3(0, 2.2f, 1.4f)),
-            // Climbs over the back of the basket and looks down past the rim at everyone.
-            (new Vector3(6.5f, 8.4f, -3.2f), new Vector3(0, 1.6f, 2)),
-            (new Vector3(0, 9, -4.8f), new Vector3(0, 1, 3)),
-            (new Vector3(-6, 7.6f, -3.4f), new Vector3(0, 1.4f, 2.2f)),
+            // Climbs over the top of the backboard and looks straight down past the rim at everyone.
+            (new Vector3(6.2f, 7.8f, -1.6f), new Vector3(0, 2, 1.2f)),
+            (new Vector3(0, 10, -2.3f), new Vector3(0, 1.4f, 2)),
+            (new Vector3(-6.2f, 7.8f, -1.6f), new Vector3(0, 2, 1.2f)),
             // Drops down the other side and swings out wide.
             (new Vector3(-8.8f, 4.8f, 2.2f), new Vector3(0, 2.2f, 1.4f)),
             (new Vector3(-8.4f, 6.4f, 9.5f), new Vector3(0, 2, 2)),
