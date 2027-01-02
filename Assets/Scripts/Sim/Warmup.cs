@@ -28,7 +28,7 @@ namespace DH.Sim
         /// <summary>How long everyone stands in a row and dribbles for the camera before they start shooting.</summary>
         public const float Intro = 7.5f;
         /// <summary>Where the first player stands for it. The rest line up on both sides.</summary>
-        public static readonly Vector3 Mark = new Vector3(0, 0, 8.6f);
+        public static readonly Vector3 Mark = new Vector3(0, 0, 5.6f);
         const float Gap = 1.35f;
 
         sealed class Mind
