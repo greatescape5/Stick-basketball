@@ -110,7 +110,7 @@ namespace DH.Sim
             // A dunk asked for on the way in waits for the right distance, while the stick is held or for a moment after a tap.
             if (i.Sprint && i.Stick.Length() > 0.6f && (p.AskAt > 0 || stickHit && AtRim(p)) && !NeedsClear && Dunker(p))
             {
-                bool big = i.Stick.Y < -0.4f || MathF.Abs(i.Stick.X) > 0.6f && i.Stick.Y < 0.4f;
+                bool big = AsksBig(p, i.Stick);
                 if (!stickHit || Court.DistToRim(p.Pos) < 11 && (i.Stick.Y > 0.6f || big && Big(p) && OpenLane(p))) { if (stickHit) p.AskFrom = Time; p.Ask = i.Stick; p.AskAt = Time; }
             }
             if (p.AskAt > 0)
@@ -132,7 +132,7 @@ namespace DH.Sim
             if (!i.Sprint && i.Stick.Y < -0.6f && MathF.Abs(i.Stick.X) < 0.45f) { p.StickDownAt = Time; return; }
             float d = Court.DistToRim(p.Pos);
             bool finish = d < MathF.Max(3.6f, DunkRange(p));
-            if (i.Sprint && CanFly(p) && (i.Stick.Y < -0.4f || MathF.Abs(i.Stick.X) > 0.6f && i.Stick.Y < 0.4f) && !Uncleared(p)) { StartDunk(p, i.Stick); return; }
+            if (i.Sprint && CanFly(p) && AsksBig(p, i.Stick) && !Uncleared(p)) { StartDunk(p, i.Stick); return; }
             if (finish && i.Sprint)
             {
                 if (Uncleared(p)) return;
@@ -476,6 +476,12 @@ namespace DH.Sim
         /// <summary>Running at an open rim fast enough to take off from well out.</summary>
         internal bool CanFly(Player p) =>
             Big(p) && p.Stamina > 0.08f && p.Pos.Z > 0.5f && p.Speed > 4.2f && Court.DistToRim(p.Pos) < FlyRange(p) && Vector3.Dot(p.Vel, M.Norm(-M.Flat(p.Pos), Vector3.UnitZ)) > p.Speed * 0.85f && OpenLane(p);
+
+        /// <summary>How close to the rim, in meters, a sideways stick at a sprint means a dunk. Further out it is a crossover.</summary>
+        public const float SideDunkRange = 6f;
+
+        /// <summary>Stick down asks for a big dunk from any range, and sideways only from close in.</summary>
+        static bool AsksBig(Player p, Vector2 s) => s.Y < -0.4f || MathF.Abs(s.X) > 0.6f && s.Y < 0.4f && Court.DistToRim(p.Pos) < SideDunkRange;
 
         internal static float FlyRange(Player p) => M.Lerp(5.2f, 6.2f, (MathF.Min(p.Build.R.Dunk, p.Build.R.Vertical) - 78) / 18f);
         static bool Big(Player p) => p.Build.R.Vertical >= 80 && p.Build.R.Dunk >= 80 && p.StandReach + p.Leap + 0.12f > Court.RimY;

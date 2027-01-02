@@ -1004,6 +1004,16 @@ if (args.Length > 0 && args[0] == "tutorial") return failed;
             if (!any) idle2++;
         }
         Check("asking for a dunk with the way blocked still gets a move", idle2 == 0, $"nothing came out {idle2} times in 8");
+        // Sideways at a sprint is a crossover out on the floor and a dunk near the rim. Down keeps the long range.
+        string sides = "";
+        foreach (var (x, y, from, dunk) in new[] { (1f, 0f, 7.5f, false), (-1f, 0f, 7.5f, false), (1f, 0f, 6.3f, false), (1f, 0f, 5.6f, true), (-1f, 0f, 5.6f, true), (0f, -1f, 7.5f, true) })
+        {
+            var g = new GameSim(new GameConfig { Seed = 3, Practice = true, Home = new[] { Build.Create(Archetype.Slasher) }, Away = new Build[0] }); var p = g.Players[0]; g.Human[0] = default(PlayerInput); for (int i = 0; i < 30; i++) g.Tick();
+            p.Pos = new Vector3(0.3f, 0, 11.5f); p.Vel = default; bool on = false;
+            for (int i = 0; i < 300 && p.Act == Act.Free; i++) { on |= Court.DistToRim(p.Pos) < from; g.Human[0] = new PlayerInput { Move = new Vector2(0, -1), Sprint = true, Stick = on ? new Vector2(x, y) : default, StickWorld = on ? new Vector2(x, -y) : default }; g.Tick(); }
+            if (p.Act != (dunk ? Act.Dunk : Act.Dribble)) sides += $" {x},{y} at {from} m: {p.Act}";
+        }
+        Check("sideways at a sprint crosses over outside 6 m and dunks inside it", sides == "", sides);
         Check("a dunk asked for early goes up once it is in range, with the whole gather", early == "" && dip > 0.33f, $"{early} big dunks gather for {dip:0.00} s at least");
         Check("arms land on the rim and never go through it", iron > Court.RimTube + 0.01f, $"the middle of an arm no closer than {100 * iron:0.0} cm to the middle of the iron");
     }
