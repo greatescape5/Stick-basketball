@@ -187,7 +187,7 @@ def limit(w):
     return w / total
 
 
-def free_lats(w, co, tree, edges, bones, unit, joint_z):
+def free_lats(w, co, tree, edges, bones, unit, joint_x, joint_z):
     """MakeHuman ties the sides of the back to the upper arm, so raised arms drag them out into wings. Hand most of that to the chest."""
     w = w.copy()
     chest = bones.index(P + "Spine2")
@@ -212,6 +212,11 @@ def free_lats(w, co, tree, edges, bones, unit, joint_z):
         near[13380:] = 0
         near[near < 0.05] = 0
         w = smooth(w, edges, near, 14)
+        # The whole shoulder bends evenly, so raised arms do not crease the armpit or the back.
+        ball = np.array([joint_x * s, y, joint_z - 0.03 * unit])
+        near = np.clip(1.5 - np.linalg.norm(co - ball, axis=1) / (0.1 * unit), 0, 1)
+        near[13380:] = 0
+        w = smooth(w, edges, near, 25)
     return w
 
 
@@ -369,7 +374,7 @@ def paint(kind, name, mesh, co, arm, sleeve):
     H = cfg.BODIES[kind]["height"]
     h, across = z / H, x / H
     low = 0.744 if kind == "M" else 0.743  # the armholes end just under the armpits
-    trunk = ramp(np.where(h > 0.7, 0.3, 0.5), pos[..., 3], 0.03) * (across < np.where(h > 0.7, 0.125, 0.16)) * (h < 0.9)
+    trunk = ramp(np.where(h > 0.765, 2, np.where(h > 0.7, 0.3, 0.5)), pos[..., 3], 0.03) * (across < np.where(h > 0.7, 0.125, 0.16)) * (h < 0.9)
     hem, waist = (0.428, 0.575) if kind == "M" else (0.437, 0.588)
     split = at("LeftArm").y
     ridge = np.percentile(h[filled & (np.abs(across - 0.05) < 0.004) & (np.abs(y - split) < 0.015 * s) & (h > 0.8) & (h < 0.875)], 90)  # top of the shoulder
@@ -521,9 +526,15 @@ def flat_front(co, seat, unit):
     # Cloth also hangs a little lower between the legs, which closes the gap above the thighs.
     k = np.clip(1.4 - np.abs(x) / (0.045 * unit), 0, 1) * np.clip(1.5 - np.abs(up) / 0.5, 0, 1)
     co[:, 2] -= 0.035 * unit * k
+    return fill_gap(co, seat, unit)
+
+
+def fill_gap(co, seat, unit):
+    """Bring the tops of the thighs together, so no light shows between the legs under the shorts."""
+    co, x = co.copy(), co[:, 0]
     below = (co[:, 2] - co[seat, 2]) / unit
     k = np.exp(-((below + 0.035) / 0.045) ** 2) * np.clip((0.09 * unit - np.abs(x)) / (0.05 * unit), 0, 1)
-    co[:, 0] -= np.sign(x) * np.minimum(0.016 * unit * k, np.abs(x) * 0.85)
+    co[:, 0] = x - np.sign(x) * np.minimum(0.024 * unit * k, np.abs(x) * 0.97)
     return co
 
 
@@ -735,7 +746,7 @@ def build(kind, targets):
 
     keep = np.concatenate([np.arange(a, b + 1) for a, b in KEEP])
     skin = BVHTree.FromPolygons(full[:13380].tolist(), [tuple(p.vertices) for p in mesh.polygons if max(p.vertices) < 13380])
-    w = free_lats(weight_table(human, bones), full, skin, edges, bones, unit, rest[P + "LeftArm"][0][2])
+    w = free_lats(weight_table(human, bones), full, skin, edges, bones, unit, rest[P + "LeftArm"][0][0], rest[P + "LeftArm"][0][2])
     for r, bone in ((EYE_L, "LeftEye"), (EYE_R, "RightEye"), (TEETH_LOW, "Jaw"), (TONGUE, "Jaw"), (TEETH_UP, "Head")):
         w[r[0]:r[1] + 1] = 0
         w[r[0]:r[1] + 1, bones.index(P + bone)] = 1
@@ -785,7 +796,10 @@ def build(kind, targets):
             whole_d = smooth(whole_d, edges, near, 300)
             sag = whole_d[seat, 2]
             whole_d[:, 2] -= near * min(sag, 0)
-            d = calm(whole_d)[keep]
+            whole_d = calm(whole_d)
+            if label == "Build_Stocky":
+                whole_d[:13380] = fill_gap((full + whole_d)[:13380], seat, unit) - full[:13380]
+            d = whole_d[keep]
         d[np.abs(d) < 1e-6] = 0
         deltas[label] = d
 
