@@ -64,6 +64,14 @@ namespace DH.Sim
             t = l2 < 1e-6f ? 0 : Clamp01(Vector3.Dot(Flat(p - a), ab) / l2);
             return Flat(p - a - ab * t).Length();
         }
+
+        /// <summary>How close a point comes to a segment, height included.</summary>
+        public static float SegDist3(Vector3 p, Vector3 a, Vector3 b)
+        {
+            Vector3 ab = b - a;
+            float l2 = ab.LengthSquared();
+            return (p - a - ab * (l2 < 1e-6f ? 0 : Clamp01(Vector3.Dot(p - a, ab) / l2))).Length();
+        }
     }
 
     /// <summary>Small seeded generator, so a game can be replayed exactly from its seed and inputs.</summary>

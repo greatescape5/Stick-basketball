@@ -18,10 +18,18 @@ namespace DH.Sim
         public float Height, Weight, Wingspan, Shoulders = 50;
         public Ratings R;
         public uint Skin, Top, Shorts, Shoes;
-        public bool Headband;
+        /// <summary>Clothing styles, as places in Wardrobe.Tops, Bottoms and Socks.</summary>
+        public int TopStyle, BottomStyle, SockStyle;
+        /// <summary>Which of the ten faces for this body. See Faces.</summary>
+        public int Face;
+        public bool Headband, Female, Lefty;
 
         public static readonly string[] Labels =
             { "Playmaker", "Sharpshooter", "Slasher", "Hi-Flyer", "Lockdown", "Glass Cleaner", "Stretch Big", "Two-Way" };
+
+        /// <summary>What each archetype wears until someone picks: top, bottom, socks.</summary>
+        static readonly int[][] outfit =
+            { new[] { 5, 0, 1 }, new[] { 0, 0, 2 }, new[] { 3, 1, 1 }, new[] { 5, 0, 3 }, new[] { 1, 2, 1 }, new[] { 4, 1, 1 }, new[] { 7, 0, 2 }, new[] { 8, 1, 1 } };
 
         public string Label => Labels[(int)Archetype];
 
@@ -48,7 +56,7 @@ namespace DH.Sim
                     return Make(a, "Moose", 2.08f, 116, 2.19f, 0x3B2219, 0x5B4B8A, 0x17181B, 0x17181B, false,
                         66, 80, 42, 28, 38, 46, 48, 90, 40, 90, 93, 95, 58, 76, 93, 74);
                 case Archetype.StretchBig:
-                    return Make(a, "Lars", 2.10f, 110, 2.17f, 0xEDD0B6, 0xD9D2C0, 0x2A2D33, 0xFFFFFF, false,
+                    return Make(a, "Lars", 2.10f, 110, 2.17f, 0xEDD0B6, 0x2C4470, 0x2A2D33, 0xFFFFFF, false,
                         70, 62, 74, 75, 44, 58, 42, 66, 38, 64, 60, 72, 56, 60, 82, 72);
                 default:
                     return Make(a, "Jay", 1.98f, 98, 2.06f, 0xA0724D, 0x2B2D31, 0x8A8D93, 0xECECEC, true,
@@ -61,6 +69,7 @@ namespace DH.Sim
             float steal, float block, float oreb, float dreb, float speed, float vert, float str, float stam) => new Build
             {
                 Archetype = a, Name = name, Height = h, Weight = w, Wingspan = ws, Skin = skin, Top = top, Shorts = shorts, Shoes = shoes, Headband = band,
+                TopStyle = outfit[(int)a][0], BottomStyle = outfit[(int)a][1], SockStyle = outfit[(int)a][2], Face = Faces.Usual(a, false),
                 R = new Ratings
                 {
                     Layup = layup, Dunk = dunk, Mid = mid, Three = three, Handles = handles, Passing = passing, Perimeter = per, Interior = inter,

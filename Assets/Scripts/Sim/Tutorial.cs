@@ -26,8 +26,8 @@ namespace DH.Sim
             new Lesson { Title = "Jump shot", Need = 2, Text = "Hold {shoot} and let go in the green. Make two from away from the rim." },
             new Lesson { Title = "Layup or dunk", Need = 2, Text = "Drive at the rim and press {up} for a layup. Hold {sprint} as well to dunk, if your player can." },
             new Lesson { Title = "Pass", Need = 3, Text = "Press {pass} to pass. {bounce} is a bounce pass and {lob} is a lob." },
-            new Lesson { Title = "Defense", Need = 2, Text = "Stay in front, holding {low} to keep low. {shoot} steals and {lob} jumps to block. A miss counts too." },
-            new Lesson { Title = "Rebound", Need = 2, Text = "Press {jump} as the miss comes down. In games, hold {low} while a shot is up to box out." }
+            new Lesson { Title = "Defense", Need = 2, Text = "Stay in front, holding {low} to keep low or {up} to put your hands up. {shoot} steals and {lob} jumps to block. A miss counts too." },
+            new Lesson { Title = "Rebound", Need = 2, Text = "Press {lob} as the miss comes down. In games, hold {low} while a shot is up to box out." }
         };
 
         readonly Build you;

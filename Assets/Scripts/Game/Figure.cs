@@ -5,8 +5,7 @@ using UnityEngine;
 namespace DH.Game
 {
     /// <summary>
-    /// A greybox player drawn over the ragdoll's joints. Swap this class for a skinned character later:
-    /// the joints it reads match a humanoid skeleton.
+    /// A player drawn over the ragdoll's joints: the skinned body in Skin.cs, or simple shapes if its files are missing.
     /// </summary>
     sealed class Figure
     {
@@ -21,11 +20,15 @@ namespace DH.Game
         readonly System.Numerics.Vector3[] idle = new System.Numerics.Vector3[J.Count];
         readonly List<Limb> limbs = new List<Limb>();
         readonly List<Knob> knobs = new List<Knob>();
-        readonly Transform root, torso, head, hair, band, ring;
+        readonly Transform root, torso, head, hair, band, ring, team;
+        readonly Skin skin;
         readonly Transform[] feet = new Transform[2];
         readonly Material line;
         readonly float k;
-        float yaw, yawWas;
+        float yaw, yawWas, grip;
+        bool posed;
+        /// <summary>No team ring on the floor, for the menu.</summary>
+        public bool Plain;
 
         public Ragdoll Doll => doll;
         public Vector3 HeadAt => at[J.Head];
@@ -38,20 +41,28 @@ namespace DH.Game
             root.SetParent(parent, false);
             line = Kit.Flat(Team[p.Team]);
             Build b = p.Build;
+            Material me = Kit.Flat(new Color(0.85f, 0.95f, 0.24f, 0.9f));
+            me.SetFloat("_Cull", 0);
+            ring = Kit.Make("You", Kit.Lathe(new[] { new Vector2(0.5f, 0), new Vector2(0.42f, 0.0001f) }, 40, Vector3.one), me, root, default, false).transform;
+            line.SetFloat("_Cull", 0);
+            team = Kit.Make("Team", Kit.Lathe(new[] { new Vector2(0.39f, 0), new Vector2(0.345f, 0.0001f) }, 40, Vector3.one), line, root, default, false).transform;
+            skin = Skin.Make(p, root);
+            team.gameObject.SetActive(skin != null);
+            if (skin != null) return;
             k = Mathf.Pow(b.Weight / 92f, 0.6f);
-            Material skin = Kit.Lit(Kit.Hex(b.Skin), 0.15f), top = Kit.Lit(Kit.Hex(b.Top)), shorts = Kit.Lit(Kit.Hex(b.Shorts)), shoe = Kit.Lit(Kit.Hex(b.Shoes));
+            Material flesh = Kit.Lit(Kit.Hex(b.Skin), 0.15f), top = Kit.Lit(Kit.Hex(b.Top)), shorts = Kit.Lit(Kit.Hex(b.Shorts)), shoe = Kit.Lit(Kit.Hex(b.Shoes));
 
             for (int s = 0; s < 2; s++)
             {
-                Tube(J.ShL + s, J.ElL + s, 0.062f, 0.048f, skin); Tube(J.ElL + s, J.HaL + s, 0.048f, 0.034f, skin);
-                Tube(J.HipL + s, J.KnL + s, 0.118f, 0.105f, shorts); Tube(J.KnL + s, J.FtL + s, 0.062f, 0.042f, skin);
-                Ball(J.ShL + s, 0.07f, top); Ball(J.ElL + s, 0.049f, skin); Ball(J.HaL + s, 0.056f, skin); Ball(J.KnL + s, 0.066f, skin); Ball(J.HipL + s, 0.118f, shorts);
+                Tube(J.ShL + s, J.ElL + s, 0.062f, 0.048f, flesh); Tube(J.ElL + s, J.HaL + s, 0.048f, 0.034f, flesh);
+                Tube(J.HipL + s, J.KnL + s, 0.118f, 0.105f, shorts); Tube(J.KnL + s, J.FtL + s, 0.062f, 0.042f, flesh);
+                Ball(J.ShL + s, 0.07f, top); Ball(J.ElL + s, 0.049f, flesh); Ball(J.HaL + s, 0.056f, flesh); Ball(J.KnL + s, 0.066f, flesh); Ball(J.HipL + s, 0.118f, shorts);
                 Vector3 shape = new Vector3(0.058f, 0.062f, 0.155f);
                 feet[s] = Part("Shoe", Kit.Ball(1, shape), Kit.Ball(1, shape, 0.015f, true), shoe);
             }
-            Tube(J.Neck, J.Head, 0.062f, 0.058f, skin);
+            Tube(J.Neck, J.Head, 0.062f, 0.058f, flesh);
             Vector3 skull = new Vector3(0.094f, 0.125f, 0.108f);
-            head = Part("Head", Kit.Ball(1, skull), Kit.Ball(1, skull, 0.016f, true), skin);
+            head = Part("Head", Kit.Ball(1, skull), Kit.Ball(1, skull, 0.016f, true), flesh);
             hair = Part("Hair", Kit.Ball(1, new Vector3(0.098f, 0.1f, 0.112f)), null, Kit.Lit(Kit.Hex(0x17120F)));
             if (b.Headband)
                 band = Part("Headband", Kit.Lathe(new[] { new Vector2(0.101f, -0.018f), new Vector2(0.101f, 0.018f) }, 18, new Vector3(1, 1, 1.13f)), null, Kit.Lit(Team[p.Team]));
@@ -62,10 +73,6 @@ namespace DH.Game
                 new Vector2(1.08f, 0.8f), new Vector2(1, 0.92f), new Vector2(0.5f, 1.02f), new Vector2(0, 1.05f)
             };
             torso = Part("Shirt", Kit.Lathe(shirt, 18, Vector3.one), Kit.Lathe(shirt, 18, new Vector3(1.1f, 1.02f, 1.16f), 0, true), top);
-
-            Material me = Kit.Flat(new Color(0.85f, 0.95f, 0.24f, 0.9f));
-            ring = Kit.Make("You", Kit.Lathe(new[] { new Vector2(0.5f, 0), new Vector2(0.42f, 0.0001f) }, 40, Vector3.one), me, root, default, false).transform;
-            me.SetFloat("_Cull", 0);
         }
 
         Transform Part(string name, Mesh mesh, Mesh outline, Material mat)
@@ -87,6 +94,7 @@ namespace DH.Game
             bool first = now[J.Pelvis] == Vector3.zero;
             doll.Step(player, g.Ball, g.Time, GameSim.Dt, g.Turned);
             for (int i = 0; i < J.Count; i++) { was[i] = now[i]; now[i] = Kit.U(g.World(doll.Pos[i])); if (first) was[i] = now[i]; }
+            grip = Body.Hold(player);
             yawWas = yaw;
             yaw = g.WorldFacing(player) * Mathf.Rad2Deg;
             if (first) yawWas = yaw;
@@ -98,37 +106,58 @@ namespace DH.Game
             Body.Solve(player, new Ball { State = BallState.Loose }, time, idle);
             for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(idle[i]);
             yaw = yawWas = player.Facing * Mathf.Rad2Deg;
+            posed = true;
         }
 
         /// <summary>Stand between two recorded frames, for replays. k is where this player's numbers start.</summary>
         public void Show(float[] a, float[] b, int k, float t)
         {
             Vector3 V(float[] f, int i) => new Vector3(f[i], f[i + 1], f[i + 2]);
-            for (int i = 0; i < J.Count; i++) { was[i] = V(a, k + 2 + i * 3); now[i] = V(b, k + 2 + i * 3); }
+            for (int i = 0; i < J.Count; i++) { was[i] = V(a, k + 3 + i * 3); now[i] = V(b, k + 3 + i * 3); }
             yawWas = a[k] * Mathf.Rad2Deg;
             yaw = b[k] * Mathf.Rad2Deg;
-            Draw(t, false);
+            grip = a[k + 2];
+            Draw(t, false, Vector3.Lerp(new Vector3(a[0], a[1], a[2]), new Vector3(b[0], b[1], b[2]), t));
         }
 
         /// <summary>Back to where the game left this player.</summary>
         public void Restore(GameSim g)
         {
             for (int i = 0; i < J.Count; i++) was[i] = now[i] = Kit.U(g.World(doll.Pos[i]));
+            grip = Body.Hold(player);
             yaw = yawWas = g.WorldFacing(player) * Mathf.Rad2Deg;
         }
 
         /// <summary>Unity does not free meshes and materials made in code along with their object.</summary>
         public void Dispose()
         {
+            if (skin != null)
+            {
+                // The body's meshes are files, and only the copies of its materials belong to this player.
+                skin.Dispose();
+                foreach (Transform t in new[] { ring, team }) { Object.Destroy(t.GetComponent<MeshFilter>().sharedMesh); Object.Destroy(t.GetComponent<MeshRenderer>().sharedMaterial); }
+                Object.Destroy(root.gameObject);
+                return;
+            }
             foreach (MeshFilter f in root.GetComponentsInChildren<MeshFilter>(true)) Object.Destroy(f.sharedMesh);
             foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>(true)) Object.Destroy(r.sharedMaterial);
             Object.Destroy(root.gameObject);
         }
 
-        /// <summary>Call once per rendered frame. t runs 0 to 1 between the last two ticks.</summary>
-        public void Draw(float t, bool you)
+        /// <summary>Call once per rendered frame. t runs 0 to 1 between the last two ticks. ball is where the ball is drawn.</summary>
+        public void Draw(float t, bool you, Vector3 ball)
         {
             for (int i = 0; i < J.Count; i++) at[i] = Vector3.Lerp(was[i], now[i], t);
+            ring.gameObject.SetActive(you);
+            ring.position = new Vector3(at[J.Pelvis].x, 0.015f, at[J.Pelvis].z);
+            line.color = player.Hot && Mathf.Sin(Time.time * 14) > 0 ? new Color(1, 0.95f, 0.66f) : Team[player.Team];
+            if (skin != null)
+            {
+                team.gameObject.SetActive(!posed && !Plain);
+                team.position = ring.position - Vector3.up * 0.003f;
+                skin.Draw(at, Mathf.LerpAngle(yawWas, yaw, t) * Mathf.Deg2Rad, ball, grip);
+                return;
+            }
             foreach (Limb l in limbs)
             {
                 Vector3 d = at[l.B] - at[l.A];
@@ -158,9 +187,6 @@ namespace DH.Game
                 Quaternion r = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(Vector3.up, shin), 0.45f) * face;
                 feet[s].SetPositionAndRotation(at[J.FtL + s] + r * new Vector3(0, -0.012f, 0.07f), r);
             }
-            ring.gameObject.SetActive(you);
-            ring.position = new Vector3(at[J.Pelvis].x, 0.015f, at[J.Pelvis].z);
-            line.color = player.Hot && Mathf.Sin(Time.time * 14) > 0 ? new Color(1, 0.95f, 0.66f) : Team[player.Team];
         }
     }
 }

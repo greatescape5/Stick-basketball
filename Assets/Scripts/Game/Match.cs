@@ -10,7 +10,7 @@ namespace DH.Game
     /// </summary>
     public sealed partial class Match : MonoBehaviour
     {
-        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome, Replay }
+        enum Screen_ { Menu, Playing, Paused, Over, Settings, Locker, Welcome, Replay, Lab }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -28,8 +28,11 @@ namespace DH.Game
         Transform ball, players;
         Vector3 ballWas, ballNow, look = new Vector3(0, 1.2f, 4.5f);
         Screen_ screen = Screen_.Menu;
-        bool demo = true, behind;
-        float acc, shake, overAt = -1, callAt = -9, rumbleUntil;
+        bool demo = true;
+        /// <summary>0 faces the baseline, 1 follows the player and 2 watches from the corner, or the sideline in full-court games.</summary>
+        int view;
+        float swing;
+        float acc, shake, shakeAt, overAt = -1, callAt = -9, rumbleUntil;
         string call = "";
         int size = 2, minutes = 5, mate = (int)Archetype.StretchBig, mate2 = (int)Archetype.Lockdown, level = (int)Difficulty.Pro;
 
@@ -43,30 +46,31 @@ namespace DH.Game
                 cam = new GameObject("Camera").AddComponent<Camera>();
                 cam.gameObject.AddComponent<AudioListener>();
             }
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Kit.Hex(0x1B2A38);
+            cam.clearFlags = CameraClearFlags.Skybox;
             cam.nearClipPlane = 0.1f;
-            cam.farClipPlane = 160;
+            cam.farClipPlane = 220;
             cam.transform.position = new Vector3(12, 6, 13);
             court = new CageCourt(transform);
             sfx = new Sfx(gameObject);
-            Material leather = Kit.Lit(Color.white, 0.25f);
+            Material leather = Kit.Surf("Asphalt", Color.white, 0.25f, 0.5f);
             leather.mainTexture = Leather();
             ball = Kit.Make("Ball", Kit.Ball(Court.BallR, Vector3.one), leather, transform).transform;
             LoadSaved();
+            LoadMoves();
             NewGame(false);
             if (PlayerPrefs.GetInt("taught", 0) == 0) Show(Screen_.Welcome);
         }
 
         void NewGame(bool person, bool alone = false)
         {
-            demo = !person;
+            if (!person) { Backdrop(); return; }
+            demo = false;
             int seed = System.Environment.TickCount & 0xFFFFF;
             award = null;
             GameConfig c = new GameConfig
             {
                 Seed = seed, Practice = alone, Full = !alone && size == 5, QuarterSeconds = minutes * 60,
-                Difficulty = person ? (Difficulty)level : Difficulty.Pro
+                Difficulty = (Difficulty)level
             };
             List<Archetype> mates = new List<Archetype>();
             if (!alone) mates.Add((Archetype)mate);
@@ -75,15 +79,15 @@ namespace DH.Game
             if (alone) c.Away = new Build[0];
             tutorial = null;
             Load(new GameSim(c));
-            behind = false;
-            // The demo behind the menus restarts by itself, which must not close what is open.
-            if (person) Show(Screen_.Playing);
-            else if (screen != Screen_.Settings && screen != Screen_.Menu && screen != Screen_.Welcome) Show(Screen_.Menu);
+            view = 0;
+            Show(Screen_.Playing);
         }
 
         void Load(GameSim game)
         {
             g = game;
+            foreach (Player p in g.Players) p.Moves = moves;
+            if (!demo) warm = null;
             reel = new Reel();
             dolls.Clear();
             court.Full(g.Config.Full);
@@ -97,13 +101,15 @@ namespace DH.Game
             ballWas = ballNow = Kit.U(g.World(g.Ball.Pos));
             court.Score(0, 0);
             acc = 0; overAt = -1; callAt = -9;
+            swing = g.Turned ? 1 : 0;
         }
 
         // ------------------------------------------------------------ tutorial
 
         void StartTutorial()
         {
-            demo = behind = false;
+            demo = false;
+            view = 0;
             award = null;
             tutorial = new Tutorial(roster.Slots[roster.Main].ToBuild());
             Load(tutorial.Game);
@@ -134,7 +140,7 @@ namespace DH.Game
             if (screen == Screen_.Playing)
             {
                 if (Controls.PausePressed) Show(Screen_.Paused);
-                if (Controls.CameraPressed) behind = !behind;
+                if (Controls.CameraPressed) view = (view + 1) % 3;
             }
             else MenuUpdate();
 
@@ -146,18 +152,20 @@ namespace DH.Game
             if (Running && overAt >= 0 && Time.time - overAt > 2.6f)
             {
                 overAt = -1;
-                if (demo) NewGame(false); else EndGame();
+                EndGame();
             }
             if (rumbleUntil > 0 && Time.time > rumbleUntil) { rumbleUntil = 0; Controls.Rumble(0, 0); }
 
             if (screen == Screen_.Replay) PlayReplay(dt);
+            else if (screen == Screen_.Lab) PlayLab(dt);
             else
             {
                 float t = acc / GameSim.Dt;
-                for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, !demo && i == seat.Current);
-                Vector3 roll = ballNow - ballWas;
                 ball.position = Vector3.Lerp(ballWas, ballNow, t);
-                ball.Rotate(new Vector3(roll.z, 0, -roll.x) * 340 * dt * 60 / Mathf.PI, Space.World);
+                if (demo) DrawWarmup(t, dt);
+                else for (int i = 0; i < figures.Count; i++) figures[i].Draw(t, i == seat.Current, ball.position);
+                Vector3 spin = Kit.U(g.Turned ? Court.TurnDir(g.Ball.Spin) : g.Ball.Spin);
+                if (Running) ball.Rotate(spin, spin.magnitude * Mathf.Rad2Deg * dt, Space.World);
             }
             court.Draw(dt);
             Aim(dt);
@@ -167,22 +175,30 @@ namespace DH.Game
 
         void Tick(PlayerInput input)
         {
-            if (!demo) seat.Apply(g, input);
+            if (demo) { TickWarmup(); return; }
+            seat.Apply(g, input);
             if (tutorial != null) tutorial.Before();
             g.Tick();
             if (tutorial != null) tutorial.After();
             foreach (Figure f in figures) f.Step(g);
-            if (!demo) reel.Add(g, dolls);
+            reel.Add(g, dolls);
             ballWas = ballNow;
             ballNow = Kit.U(g.World(g.Ball.Pos));
             foreach (SimEvent e in g.Events)
             {
-                if (!demo) sfx.On(e);
+                sfx.On(e);
                 if (e.Type == Ev.Net) court.Swish(e.Power, g.Turned);
                 if (e.Type == Ev.Score) court.Score(g.Score[0], g.Score[1]);
                 if (e.Type == Ev.GameOver) overAt = Time.time;
-                if (demo) continue;
-                if (e.Type == Ev.Dunk) { shake = 1; Buzz(0.8f, 0.5f, 0.3f); }
+                if (e.Type == Ev.Dunk)
+                {
+                    // Harder for a faster run, a big dunk, and harder still over somebody.
+                    Sim.Player d = g.Players[e.Player];
+                    court.Yank(110 + 22 * d.Speed, g.Turned);
+                    shake = Mathf.Max(shake, Mathf.Clamp(0.45f + d.Speed * 0.09f + (d.Dunk >= DunkStyle.Windmill && d.Dunk != DunkStyle.OneHand ? 0.2f : 0), 0.6f, 1.1f));
+                    Buzz(0.5f + 0.4f * Mathf.Min(shake, 1), 0.5f, 0.3f);
+                }
+                if (e.Type == Ev.Poster) shake = 1.35f;
                 if (e.Type == Ev.Block || e.Type == Ev.Knockdown) { shake = Mathf.Max(shake, 0.4f); Buzz(0.4f, 0.4f, 0.15f); }
                 if (!string.IsNullOrEmpty(e.Text)) { call = e.Text; callAt = Time.time; }
             }
@@ -193,22 +209,26 @@ namespace DH.Game
 
         void Aim(float dt)
         {
+            bool building = screen == Screen_.Lab;
+            if (demo && screen != Screen_.Locker && !building) { Fly(dt); return; }
             Vector3 b = ball.position, at, to;
             bool locker = screen == Screen_.Locker;
-            bool replay = screen == Screen_.Replay;
+            bool replay = screen == Screen_.Replay || building;
             if (locker) LockerView(out at, out to);
+            else if (building) LabView(out at, out to);
             else if (replay) ReplayView(out at, out to);
-            else if (!behind && g.Config.Full)
+            else if (view == 2 && g.Config.Full)
             {
                 float z = Mathf.Clamp(b.z, 2.5f, Court.Length - 2.5f);
                 at = new Vector3(13.2f, 6.4f, z);
                 to = new Vector3(-0.6f + b.x * 0.25f, 1, z);
             }
-            else if (!behind)
+            else if (view == 2)
             {
                 at = new Vector3(9.4f + b.x * 0.12f, 4.7f, 10.4f + b.z * 0.16f);
                 to = new Vector3(b.x * 0.5f - 0.2f, 1.35f, 1.5f + b.z * 0.42f);
             }
+            else if (view == 0) Baseline(g.Holder == null ? b : figures[g.Holder.Id].HipsAt, dt, out at, out to);
             else
             {
                 // Behind the player, looking at the basket the offense is attacking.
@@ -223,13 +243,43 @@ namespace DH.Game
             {
                 Vector3 off = at - to;
                 at = to + new Vector3(off.x, off.y * high, off.z) * zoom;
+                // Zoomed out, it still stays in front of the trees.
+                if (view == 0) at.z = Mathf.Clamp(at.z, g.Config.Full ? -4.5f : 0, g.Config.Full ? Court.Length + 4.5f : 19.5f);
             }
-            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : behind ? 5 : 2.6f));
-            shake *= Mathf.Exp(-dt * 7);
+            float s = 1 - Mathf.Exp(-dt * (replay ? 12 : locker ? 7 : view == 1 ? 5 : view == 0 ? swing > 0 && swing < 1 ? 7 : 4.5f : 2.6f));
+            shake *= Mathf.Exp(-dt * 5);
+            shakeAt += dt;
             cam.transform.position = Vector3.Lerp(cam.transform.position, at, s);
             look = Vector3.Lerp(look, to, s);
-            cam.transform.LookAt(look + Vector3.up * (Mathf.Sin(Time.time * 58) * 0.06f * shake));
+            cam.transform.LookAt(look);
+            // A dunk jolts the picture down first, then rattles it. Turning only, so the camera never drifts off its mark.
+            if (shake > 0.01f && !replay && !locker) cam.transform.rotation *= Quaternion.Euler(1.5f * shake * Mathf.Cos(shakeAt * 44), 0.8f * shake * Mathf.Sin(shakeAt * 37), 1.1f * shake * Mathf.Sin(shakeAt * 51));
             cam.fieldOfView = 46;
+            if (view == 0 && !locker && !replay) court.Clear(cam.transform.position.x, cam.transform.position.z); else court.ShowAll();
+        }
+
+        /// <summary>
+        /// Behind whoever has the ball, or the loose ball, looking straight at the basket being attacked. When a full-court game changes ends,
+        /// the camera swings round the open side instead of cutting through the players.
+        /// </summary>
+        void Baseline(Vector3 b, float dt, out Vector3 at, out Vector3 to)
+        {
+            swing = Mathf.MoveTowards(swing, g.Turned ? 1 : 0, dt / 0.9f);
+            float round = Mathf.SmoothStep(0, 1, swing);
+            Vector3 far = Kit.U(Court.Turn(Kit.S(b)));
+            Vector3 to0 = BaselineAim(b, out Vector3 off0), to1 = BaselineAim(far, out Vector3 off1);
+            to = Vector3.Lerp(to0, Kit.U(Court.Turn(Kit.S(to1))), round);
+            at = to + Quaternion.Euler(0, 180 * round, 0) * Vector3.Lerp(off0, off1, round);
+        }
+
+        Vector3 BaselineAim(Vector3 b, out Vector3 off)
+        {
+            // Where there is no room left to back off, it rises and looks down instead.
+            bool full = g.Config.Full;
+            float edge = full ? Mathf.Clamp01((b.z - 21) / 3.5f) : Mathf.Clamp01((b.z - 9) / 4);
+            Vector3 to = new Vector3(b.x * 0.55f, 1.4f - 0.5f * edge, b.z < 9 ? b.z * 0.45f : b.z - 4.95f + (full ? 2.2f * edge : 0));
+            off = new Vector3(b.x * 0.35f, 5.2f + 0.6f * edge, Mathf.Clamp(b.z + 7.5f, 13.5f, full ? Court.Length + 4.5f : 19.5f)) - to;
+            return to;
         }
 
         // ------------------------------------------------------------ HUD
@@ -283,7 +333,7 @@ namespace DH.Game
             if (since < 1.3f) ui.Text(new Rect(0, 230, w, 130), call, 110, new Color(1, 1, 1, Mathf.Clamp01((1.3f - since) * 3)), TextAnchor.MiddleCenter);
             bool shotUp = g.Phase == Phase.Live && g.Ball.Shooter >= 0 && (g.Ball.State == BallState.Shot || g.Ball.State == BallState.Loose);
             if (shotUp && tutorial == null && !g.Config.Practice)
-                ui.Text(new Rect(0, 990, w - 40, 50), Controls.JumpLabel + ": rebound    Hold " + Controls.LowLabel + ": box out", 28, Color.white, TextAnchor.MiddleRight);
+                ui.Text(new Rect(0, 990, w - 40, 50), Controls.Label(Do.Lob) + ": rebound    Hold " + Controls.LowLabel + ": box out", 28, Color.white, TextAnchor.MiddleRight);
             if (me.Meter > 0) DrawMeter(me);
             DrawIcons(me);
             if (Controls.Held(Do.Box)) DrawTable(c - 620, 130);
@@ -333,14 +383,18 @@ namespace DH.Game
 
         static Texture2D Leather()
         {
-            Texture2D t = new Texture2D(128, 64, TextureFormat.RGBA32, true);
-            for (int y = 0; y < 64; y++)
-                for (int x = 0; x < 128; x++)
+            const int h = 256;
+            Texture2D t = new Texture2D(h * 2, h, TextureFormat.RGBA32, true);
+            Color[] px = new Color[h * h * 2];
+            Color seam = Kit.Hex(0x231A14), hide = Kit.Hex(0xC9652A);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < h * 2; x++)
                 {
-                    float u = (x % 64) / 64f - 0.5f, v = y / 64f - 0.5f;
-                    bool seam = y == 31 || y == 32 || x % 64 < 1 || x % 64 > 62 || Mathf.Abs(u * u / 0.0705f + v * v / 0.235f - 1) < 0.09f;
-                    t.SetPixel(x, y, seam ? Kit.Hex(0x231A14) : Kit.Hex(0xD9742C));
+                    float u = (x % h) / (float)h - 0.5f, v = (y + 0.5f) / h - 0.5f;
+                    float d = Mathf.Min(Mathf.Min(Mathf.Abs(v), 0.5f - Mathf.Abs(u)) * 2, Mathf.Abs(u * u / 0.0705f + v * v / 0.235f - 1) * 0.3f);
+                    px[y * h * 2 + x] = Color.Lerp(seam, hide * (0.9f + 0.2f * Mathf.PerlinNoise(x * 0.35f, y * 0.35f)), Mathf.SmoothStep(0, 1, (d - 0.014f) * 90));
                 }
+            t.SetPixels(px);
             t.Apply();
             return t;
         }

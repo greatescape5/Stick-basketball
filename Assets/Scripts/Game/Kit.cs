@@ -4,7 +4,7 @@ using SV3 = System.Numerics.Vector3;
 
 namespace DH.Game
 {
-    /// <summary>Code-made meshes and materials for the greybox, so the prototype needs no imported art.</summary>
+    /// <summary>Meshes and materials: code-made shapes, and the modelled and painted court art in Resources/Court.</summary>
     static class Kit
     {
         static Material lit;
@@ -37,6 +37,53 @@ namespace DH.Game
             if (c.a < 1 || tex != null && twoSided) { m.SetFloat("_ZWrite", 0); m.renderQueue = 3000; }
             if (twoSided) m.SetFloat("_Cull", 0);
             return m;
+        }
+
+        static Texture2D Art(string name) => Resources.Load<Texture2D>("Court/" + name);
+
+        /// <summary>A textured court material. The names are the pictures in Resources/Court.</summary>
+        public static Material Surf(string tex, Color c, float smooth = 0.1f, float bump = 1, float glow = 0)
+        {
+            Material m = new Material(Resources.Load<Shader>("DHSurface")) { color = c };
+            m.SetFloat("_Smooth", smooth);
+            m.SetFloat("_Glow", glow);
+            if (tex == null) return m;
+            m.mainTexture = Art(tex);
+            Texture2D n = Art(tex + "_N");
+            if (n != null) { m.SetTexture("_Bump", n); m.SetFloat("_BumpScale", bump); }
+            return m;
+        }
+
+        /// <summary>Ground that tiles over the world, with optional paint on top and joints every few metres.</summary>
+        public static Material Ground(string tex, Color c, float metres, float gain = 1, Texture paint = null, float joint = 0)
+        {
+            Material m = new Material(Resources.Load<Shader>("DHFloor")) { color = c };
+            if (paint != null) m.mainTexture = paint;
+            m.SetTexture("_Ground", Art(tex)); m.SetTexture("_Bump", Art(tex + "_N"));
+            m.SetFloat("_Tile", metres); m.SetFloat("_Gain", gain); m.SetFloat("_Joint", joint);
+            return m;
+        }
+
+        /// <summary>Leaves, grass and wire, which share a look: a picture with holes in it.</summary>
+        public static Material Cutout(string shader, string tex, Color c) => new Material(Resources.Load<Shader>(shader)) { color = c, mainTexture = Art(tex) };
+
+        /// <summary>A modelled prop from Resources/Court. paint gives the material for each material name in the model.</summary>
+        public static Transform Prop(string name, Transform parent, Vector3 at, System.Func<string, Material> paint, float turn = 0, float size = 1, bool shadow = true)
+        {
+            Transform t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.localPosition = at; t.localRotation = Quaternion.Euler(0, turn, 0); t.localScale = Vector3.one * size;
+            GameObject model = Resources.Load<GameObject>("Court/" + name);
+            if (model == null) { Debug.LogError("Missing court model " + name + ". Run git lfs pull."); return t; }
+            Object.Instantiate(model, t, false);
+            foreach (Renderer r in t.GetComponentsInChildren<Renderer>())
+            {
+                Material[] m = r.sharedMaterials;
+                for (int i = 0; i < m.Length; i++) m[i] = paint(m[i] == null ? "" : m[i].name);
+                r.sharedMaterials = m;
+                r.shadowCastingMode = shadow ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return t;
         }
 
         public static GameObject Make(string name, Mesh mesh, Material mat, Transform parent, Vector3 at = default, bool shadow = true)
@@ -148,6 +195,7 @@ namespace DH.Game
             Mesh m = new Mesh();
             m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(t, 0);
             m.RecalculateBounds();
+            m.RecalculateTangents();
             return m;
         }
     }
