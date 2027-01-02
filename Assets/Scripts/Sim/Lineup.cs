@@ -25,6 +25,8 @@ namespace DH.Sim
                     mine.Add(a); all.Add(a);
                     Build b = Build.Create((Archetype)a);
                     for (int n = (int)r.Range(0, Others.Length - 0.01f); !names.Add(b.Name); n++) b.Name = Others[n % Others.Length];
+                    // Nor do two players of the same archetype share a face.
+                    if (b.Name != Build.Create(b.Archetype).Name) b.Face = (b.Face + 4) % Faces.Count;
                     teams[t][i] = b;
                 }
             }

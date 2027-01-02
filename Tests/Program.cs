@@ -19,6 +19,54 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
     return new GameConfig { Seed = seed, Difficulty = d, Home = Enumerable.Range(0, size).Select(_ => Build.Create(A())).ToArray(), Away = Enumerable.Range(0, size).Select(_ => Build.Create(A())).ToArray() };
 }
 
+// --- clothes: every piece loads, fits every build of both bodies, and swings a little without ever running away
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "Assets"))) dir = System.IO.Path.GetDirectoryName(dir);
+    string bad = ""; int seen = 0; float shirt = 1.02f;
+    foreach (string name in Wardrobe.Tops.Concat(Wardrobe.Bottoms).Concat(Wardrobe.Socks))
+    {
+        byte[] file = System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir!, "Assets/Resources/Clothes", Wardrobe.File(name) + ".bytes"));
+        // A download without Git LFS has only pointers to the files, which is not what this is checking.
+        if (file[0] == 'v') { seen++; continue; }
+        var g = new Garment(file);
+        for (int k = 0; k < 8; k++)
+        {
+            g.Fit(k > 3, k % 4 == 1 ? 1 : 0, k % 4 == 2 ? 1 : 0, k % 4 == 3 ? 1 : 0, shirt, out var p, out var n, out var t);
+            bool ok = t.Length > 3000 && t.All(i => i < g.Count) && p.All(v => v.Length() < 2.2f) && n.All(v => MathF.Abs(v.Length() - 1) < 0.01f);
+            for (int i = 0; i < g.Count && ok; i++) { int w = 0; for (int c = 0; c < 4; c++) { w += g.WeightOf[k / 4][i * 4 + c]; ok &= g.BoneOf[k / 4][i * 4 + c] < g.Bones.Length; } ok &= w == 255; }
+            if (!ok) bad += name + " ";
+        }
+        seen++;
+    }
+    Check("every piece of clothing fits every build", bad == "" && seen == 21, bad == "" ? seen + " pieces" : bad);
+
+    // Bones of someone 1.98 m tall, only as exact as this needs.
+    var rest = new Vector3[B.Count];
+    for (int i = 0; i < B.Count; i++) rest[i] = new Vector3(i % 2 == 0 ? -0.1f : 0.1f, 1.05f, 0);
+    rest[B.ArmL] = new Vector3(-0.19f, 1.62f, 0); rest[B.ArmR] = new Vector3(0.19f, 1.62f, 0); rest[B.ForeL] = new Vector3(-0.4f, 1.42f, 0); rest[B.ForeR] = new Vector3(0.4f, 1.42f, 0);
+    rest[B.ShinL].Y = rest[B.ShinR].Y = 0.56f; rest[B.FootL].Y = rest[B.FootR].Y = 0.1f;
+    var rig = new Rig(rest, 1.98f, Build.Create(Archetype.Slasher)); var cloth = new Cloth(rest, 1);
+    void Put(Vector3 by) { for (int i = 0; i < B.Driven; i++) { rig.Pos[i] = rest[i] + by; rig.Turn[i] = Quaternion.Identity; } }
+    Vector3 at = Vector3.Zero; float dt = 1 / 60f, most = 0;
+    for (int i = 0; i < 120; i++) { Put(at); cloth.Move(rig, dt); }
+    float still = cloth.Swing.Max(s => s.Length());
+    for (int i = 0; i < 90; i++) { at.Z += 6.5f * dt; Put(at); cloth.Move(rig, dt); most = MathF.Max(most, cloth.Swing.Max(s => s.Length())); }
+    float trail = cloth.Swing[Cloth.Body].Z, before = cloth.Swing[Cloth.Body].Z;
+    cloth.Move(rig, 0); bool paused = cloth.Swing[Cloth.Body].Z == before;
+    for (int i = 0; i < 3; i++) { Put(at); cloth.Move(rig, dt); }
+    float stop = cloth.Swing[Cloth.Body].Z;
+    for (int i = 0; i < 90; i++) { Put(at); cloth.Move(rig, dt); }
+    float settled = cloth.Swing.Max(s => s.Length());
+    at += new Vector3(5, 0, 0); Put(at); cloth.Move(rig, dt);
+    bool cut = cloth.Swing.All(s => s == Vector3.Zero);
+    Check("cloth trails a run, carries on at a stop, then settles", still < 0.001f && trail < -0.004f && stop > 0.004f && settled < 0.002f && most <= Cloth.Most, $"{trail * 100:0.0} cm behind, {stop * 100:0.0} cm past, {most * 100:0.0} cm at most, {settled * 1000:0.0} mm after a while, {still * 1000:0.0} mm standing");
+    Check("cloth holds still in a pause and does not stretch across a cut", paused && cut);
+    // The same swing at any frame rate.
+    float After(int fps) { var c = new Cloth(rest, 1); Vector3 v = Vector3.Zero; Put(v); c.Move(rig, 1f / fps); for (int i = 0; i < fps / 2; i++) { v.Z += 5f / fps; Put(v); c.Move(rig, 1f / fps); } return c.Swing[Cloth.Body].Z; }
+    Check("cloth moves the same at 30 and 144 frames a second", MathF.Abs(After(30) - After(144)) < 0.002f, $"{After(30) * 100:0.00} and {After(144) * 100:0.00} cm");
+}
+
 // --- ball physics
 {
     int Drop(Vector3 aim)
@@ -544,11 +592,41 @@ Check("the shooting hand is saved", PlayerSpec.Decode(new PlayerSpec { Lefty = t
     Check("a silver badge lifts its rating", up.Tier(0) == 2 && s.ToBuild().R.Three == before + 4);
     Check("progress survives saving, and old saves still load", PlayerSpec.Decode(s.Encode()).Encode() == s.Encode()
         && PlayerSpec.Decode("1;Old;2;0;193;90;202;50;5;0;1;0;1;" + string.Join(",", s.Points))?.Name == "Old"
+        && PlayerSpec.Decode("2;Old;2;0;193;90;202;50;5;0;1;0;1;" + string.Join(",", s.Points) + ";" + s.Progress.Encode()) is { TopStyle: 3, BottomStyle: 1, SockStyle: 1 }
+        && PlayerSpec.Decode(new PlayerSpec { HeightCm = 190, WeightKg = 90, WingspanCm = 195, TopStyle = 6, BottomStyle = 7, SockStyle = 99 }.Encode()) is { TopStyle: 6, BottomStyle: 7, SockStyle: 3 }
         && Progress.Decode("-5/x,-1/9999999999").Xp == 0);
     var other = s.Rebuild(Archetype.StretchBig, BodyType.Male);
     Check("changing archetype keeps level and badges", other.Progress.Level == 3 && other.Progress.Counts[0] == 150 && other.Left == 0);
     var max = new PlayerSpec { Archetype = Archetype.TwoWay, HeightCm = 198, WeightKg = 98, WingspanCm = 206, Progress = new Progress { Xp = 9999999 } }; max.AutoSpend();
     Check("a top level player can reach every cap", Enumerable.Range(0, 16).All(i => max.Rating(i) == max.Cap(i)), $"level {max.Progress.Level}, {max.Left} left over");
+}
+
+// --- faces
+{
+    string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../Assets/Resources/Faces"));
+    bool whole = true, near = true, calm = true; float most = 0;
+    foreach (bool female in new[] { false, true })
+    {
+        var h = new Heads(System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir, "Heads_" + (female ? "F" : "M") + ".bytes")));
+        for (int f = 0; f < Faces.Count; f++) whole &= System.IO.File.Exists(System.IO.Path.Combine(dir, Faces.File(f, female) + ".jpg")) && Faces.Skin(f, female) < PlayerSpec.Skins.Length;
+        for (int i = 0; i < h.Points; i++)
+        {
+            near &= Vector3.Distance(h.At(h.Find(h.At(i) + new Vector3(0.0001f, -0.0001f, 0.0001f))), h.At(i)) < 0.0005f;
+            for (int f = 0; f < Faces.Count; f++)
+            {
+                float m = h.Move(f, i).Length(); most = MathF.Max(most, m);
+                if (h.At(i).Y < h.Lowest + 0.005f) calm &= m < 0.001f;
+            }
+        }
+        near &= h.Find(new Vector3(0, 1, 0)) < 0;
+    }
+    Check("every face has its files, and bends the head a little but never the neck", whole && near && calm && most > 0.01f && most < 0.03f, $"{most * 100:0.0} cm at most");
+    bool bad = false; try { new Heads(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 }); } catch (System.IO.InvalidDataException) { bad = true; }
+    Check("a broken faces file is turned down", bad);
+    var s = PlayerSpec.New(Archetype.Slasher, BodyType.Female); s.Face = 9;
+    string old = s.Encode(); old = old.Substring(0, old.LastIndexOf(','));
+    Check("a face is saved, and a player from before faces gets their archetype's", PlayerSpec.Decode(s.Encode()).Face == 9 && s.ToBuild().Face == 9 && PlayerSpec.Decode(old).Face == Faces.Usual(Archetype.Slasher, true)
+        && s.Rebuild(Archetype.Lockdown, BodyType.Female).Face == 9 && PlayerSpec.Decode(s.Encode() + "9").Face == Faces.Count - 1);
 }
 
 // --- shootaround

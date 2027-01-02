@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using DH.Sim;
 using UnityEngine;
 using SV3 = System.Numerics.Vector3;
@@ -15,9 +14,10 @@ namespace DH.Game
         readonly Transform[] bones = new Transform[B.Driven];
         readonly Quaternion[] rest = new Quaternion[B.Driven];
         readonly SV3[] joints = new SV3[J.Count];
-        readonly List<Material> made = new List<Material>();
+        readonly List<Object> made = new List<Object>();
         struct Finger { public Transform T; public Quaternion Rest; public Vector3 Axis; public int Hand; }
         readonly List<Finger> fingers = new List<Finger>();
+        Outfit outfit;
         Rig rig;
 
         /// <summary>Null when the model has not been downloaded or its skeleton is not what we expect.</summary>
@@ -33,7 +33,7 @@ namespace DH.Game
             return s;
         }
 
-        public void Dispose() { foreach (Material m in made) Object.Destroy(m); }
+        public void Dispose() { foreach (Object m in made) Object.Destroy(m); outfit?.Dispose(); }
 
         bool Fit(GameObject body, Player p)
         {
@@ -59,17 +59,19 @@ namespace DH.Game
                             fingers.Add(new Finger { T = t, Rest = t.localRotation, Axis = Quaternion.Inverse(t.parent.rotation) * Kit.U(rig.Knuckles(h)), Hand = h });
 
             string kind = b.Female ? "F" : "M";
-            int who = 0;
-            foreach (char c in b.Name) who = (who * 31 + c) & 0xFFFF;
             Material skin = Own(new Material(Resources.Load<Shader>("DHBody")));
             skin.mainTexture = Resources.Load<Texture2D>("DH_Body_" + kind + "_BaseColor");
             skin.SetTexture("_Mask", Resources.Load<Texture2D>("DH_Body_" + kind + "_TintMask"));
             skin.SetTexture("_Looks", Resources.Load<Texture2D>("DH_Body_" + kind + "_Looks"));
             skin.SetColor("_Skin", Kit.Hex(b.Skin)); skin.SetColor("_Top", Kit.Hex(b.Top)); skin.SetColor("_Shorts", Kit.Hex(b.Shorts));
-            Material eyes = Own(Kit.Lit(Color.white, 0.3f));
+            Heads heads = Load(kind);
+            Texture2D face = Resources.Load<Texture2D>("Faces/" + Faces.File(b.Face, b.Female)), edge = Resources.Load<Texture2D>("Faces/Edge_" + kind);
+            if (heads != null && face != null && edge != null) { skin.SetTexture("_Face", face); skin.SetTexture("_Edge", edge); } else heads = null;
+            // Real eyes are never as white as the texture.
+            Material eyes = Own(Kit.Lit(new Color(0.86f, 0.84f, 0.82f), 0.3f));
             eyes.mainTexture = Resources.Load<Texture2D>("DH_Body_EyesMouth_BaseColor");
 
-            Dictionary<string, float> shape = Shape(b, kind, who);
+            Dictionary<string, float> shape = Shape(b);
             foreach (SkinnedMeshRenderer r in body.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 Material[] m = r.sharedMaterials;
@@ -77,6 +79,7 @@ namespace DH.Game
                 r.sharedMaterials = m;
                 // The bones travel far from where the model stands, so the saved bounds are no use.
                 r.updateWhenOffscreen = true;
+                if (heads != null) Bend(r, heads, b.Face);
                 for (int i = 0; i < r.sharedMesh.blendShapeCount; i++)
                 {
                     string n = r.sharedMesh.GetBlendShapeName(i);
@@ -84,15 +87,17 @@ namespace DH.Game
                 }
             }
 
-            Wear(kind, b, p.Team);
+            Wear(kind, b, p.Team, heads);
+            float Weight(string n) => shape.TryGetValue(n, out float w) ? w / 100 : 0;
+            outfit = new Outfit(b, body.transform, by, skin, Weight("Build_Slim"), Weight("Build_Buff"), Weight("Build_Stocky"), new Cloth(at, rig.Scale));
             body.transform.localScale = Vector3.one * rig.Scale;
             return true;
         }
 
-        Material Own(Material m) { made.Add(m); return m; }
+        T Own<T>(T m) where T : Object { made.Add(m); return m; }
 
-        /// <summary>Shoes and a headband, standing in until there are real clothes. They follow one bone each.</summary>
-        void Wear(string kind, Build b, int team)
+        /// <summary>Shoes and a headband, standing in until there are real ones. They follow one bone each.</summary>
+        void Wear(string kind, Build b, int team, Heads heads)
         {
             GameObject model = Resources.Load<GameObject>("DH_Extras_" + kind);
             if (model == null) return;
@@ -106,13 +111,78 @@ namespace DH.Game
                 Material[] m = r.sharedMaterials;
                 for (int i = 0; i < m.Length; i++) m[i] = m[i] == null ? shoe : m[i].name.StartsWith("Sole") ? sole : m[i].name.StartsWith("Band") ? band : shoe;
                 r.sharedMaterials = m;
+                if (head && heads != null) Stretch(r.GetComponent<MeshFilter>(), heads, b.Face);
                 r.transform.SetParent(bones[head ? B.Head : r.name.StartsWith("ShoeL") ? B.FootL : B.FootR], true);
             }
             Object.Destroy(all);
         }
 
-        /// <summary>Weight for height picks the build, and the name picks one of the face presets, so a player always looks the same.</summary>
-        static Dictionary<string, float> Shape(Build b, string kind, int who)
+        static readonly Dictionary<string, Heads> headFiles = new Dictionary<string, Heads>();
+        /// <summary>For each of the model's meshes, which head point each of its points is, or -1. The same for everyone, so worked out once.</summary>
+        static readonly Dictionary<Mesh, int[]> places = new Dictionary<Mesh, int[]>();
+
+        static Heads Load(string kind)
+        {
+            if (headFiles.TryGetValue(kind, out Heads h)) return h;
+            TextAsset t = Resources.Load<TextAsset>("Faces/Heads_" + kind);
+            try { h = t == null ? null : new Heads(t.bytes); }
+            catch (System.Exception e) when (e is System.IO.IOException || e is System.IO.InvalidDataException) { h = null; }
+            if (h == null) Debug.LogError("Missing faces file Heads_" + kind + ". Run git lfs pull.");
+            return headFiles[kind] = h;
+        }
+
+        /// <summary>Gives this player their own copy of the body, with the head bent into their face. Call while the model stands at rest at the origin.</summary>
+        void Bend(SkinnedMeshRenderer r, Heads heads, int face)
+        {
+            Mesh plain = r.sharedMesh;
+            if (!plain.isReadable) { Debug.LogError("The player model cannot be read, so faces are off. Reimport " + plain.name + "."); return; }
+            int hang = System.Array.FindIndex(r.bones, t => t != null && t.name.EndsWith("Head"));
+            if (hang < 0) { Debug.LogError("No head bone on " + plain.name); return; }
+            // From the mesh's own space, whatever scale and axes it was saved with, to where it stands.
+            Matrix4x4 to = r.bones[hang].localToWorldMatrix * plain.bindposes[hang], back = to.inverse;
+            Vector3[] at = plain.vertices, normal = plain.normals;
+            if (!places.TryGetValue(plain, out int[] place))
+            {
+                place = places[plain] = new int[at.Length];
+                int head = 0, lost = 0;
+                for (int i = 0; i < at.Length; i++)
+                {
+                    SV3 p = Kit.S(to.MultiplyPoint3x4(at[i]));
+                    place[i] = p.Y < heads.Lowest - 0.001f ? -1 : heads.Find(p);
+                    if (p.Y > heads.Lowest + 0.001f) { head++; if (place[i] < 0) lost++; }
+                }
+                if (head == 0 || lost * 50 > head) Debug.LogError("Faces do not match " + plain.name + ": " + lost + " of " + head + " points not found. Run Tools/Faces/build_faces.py again.");
+            }
+            for (int i = 0; i < at.Length; i++)
+            {
+                if (place[i] < 0) continue;
+                at[i] += back.MultiplyVector(Kit.U(heads.Move(face, place[i])));
+                normal[i] = back.MultiplyVector(to.MultiplyVector(normal[i]).normalized + Kit.U(heads.Turn(face, place[i]))).normalized;
+            }
+            Mesh mine = Own(Object.Instantiate(plain));
+            mine.vertices = at; mine.normals = normal;
+            r.sharedMesh = mine;
+        }
+
+        /// <summary>Makes a headband follow the shape of the head under it.</summary>
+        void Stretch(MeshFilter f, Heads heads, int face)
+        {
+            if (f == null || !f.sharedMesh.isReadable) return;
+            Matrix4x4 to = f.transform.localToWorldMatrix, back = to.inverse;
+            Vector3[] at = f.sharedMesh.vertices;
+            Dictionary<Vector3, Vector3> done = new Dictionary<Vector3, Vector3>();
+            for (int i = 0; i < at.Length; i++)
+            {
+                if (!done.TryGetValue(at[i], out Vector3 p)) p = done[at[i]] = at[i] + back.MultiplyVector(Kit.U(heads.Around(face, Kit.S(to.MultiplyPoint3x4(at[i])))));
+                at[i] = p;
+            }
+            Mesh mine = Own(Object.Instantiate(f.sharedMesh));
+            mine.vertices = at;
+            f.sharedMesh = mine;
+        }
+
+        /// <summary>Weight for height picks the build.</summary>
+        static Dictionary<string, float> Shape(Build b)
         {
             Dictionary<string, float> o = new Dictionary<string, float>();
             float heavy = b.Weight / (b.Height * b.Height) - (b.Female ? 1.5f : 0);
@@ -122,30 +192,6 @@ namespace DH.Game
                 float stocky = Mathf.Clamp01((heavy - 28) / 5);
                 o["Build_Buff"] = Mathf.Clamp01((heavy - 24) / 3.5f) * (1 - stocky) * 100;
                 o["Build_Stocky"] = stocky * 100;
-            }
-            List<Dictionary<string, float>> faces = Faces(kind);
-            if (faces.Count > 0) foreach (KeyValuePair<string, float> f in faces[who % faces.Count]) o[f.Key] = f.Value;
-            return o;
-        }
-
-        static readonly Dictionary<string, List<Dictionary<string, float>>> faceCache = new Dictionary<string, List<Dictionary<string, float>>>();
-
-        /// <summary>Reads DH_FacePresets.json. Its layout is fixed, so looking for the three names it uses is enough.</summary>
-        static List<Dictionary<string, float>> Faces(string kind)
-        {
-            if (faceCache.TryGetValue(kind, out List<Dictionary<string, float>> o)) return o;
-            o = faceCache[kind] = new List<Dictionary<string, float>>();
-            TextAsset text = Resources.Load<TextAsset>("DH_FacePresets");
-            if (text == null) return o;
-            bool mine = false;
-            string key = "";
-            foreach (string l in text.text.Split('\n'))
-            {
-                string[] f = l.Split('"');
-                if (f.Length < 3) continue;
-                if (f[1] == "body") { mine = f[3] == kind; if (mine) o.Add(new Dictionary<string, float>()); }
-                else if (f[1] == "key") key = f[3];
-                else if (f[1] == "weight" && mine && float.TryParse(f[2].Trim(' ', ':', ',', '\r'), NumberStyles.Float, CultureInfo.InvariantCulture, out float w)) o[o.Count - 1][key] = w;
             }
             return o;
         }
@@ -161,6 +207,7 @@ namespace DH.Game
                 bones[i].SetPositionAndRotation(Kit.U(rig.Pos[i]), new Quaternion(q.X, q.Y, q.Z, q.W) * rest[i]);
             }
             foreach (Finger f in fingers) f.T.localRotation = Quaternion.AngleAxis(rig.Curl[f.Hand] * Mathf.Rad2Deg, f.Axis) * f.Rest;
+            outfit.Move(rig, Time.deltaTime);
         }
     }
 }
