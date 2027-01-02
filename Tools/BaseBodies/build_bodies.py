@@ -638,11 +638,13 @@ def build(kind, targets):
     m[:] = 0
     skin = full[:13380]
     low = skin[(np.abs(skin[:, 0]) < 0.004) & (skin[:, 2] > spec["height"] * 0.4)]
-    centres = [(full[spots[full[spots, 0] * side > 0]].mean(0), (0.05 if kind == "M" else 0.08) * unit) for side in (1, -1)]
+    centres = [(full[spots[full[spots, 0] * side > 0]].mean(0), (0.055 if kind == "M" else 0.088) * unit) for side in (1, -1)]
     centres.append((low[np.argmin(low[:, 2])] + (0, -0.03 * unit, 0.03 * unit), 0.06 * unit))
     for c, reach in centres:
         m[:13380] = np.maximum(m[:13380], np.clip(1 - np.linalg.norm(skin - c, axis=1) / reach, 0, 1) ** 0.7)
     full = smooth(full, edges, m, 400)
+    chest = np.where(full[:, 2] > spec["height"] * 0.62, m, 0)
+    full = smooth(full, edges, chest, 300)
     # A rounder skull for hats and hair to sit on.
     dome = np.zeros(len(full))
     dome[:13380] = np.clip((full[:13380, 2] - spec["height"] + 0.115) / 0.03, 0, 1)
@@ -715,7 +717,7 @@ def build(kind, targets):
 
     def key(label, d, fix, even=0):
         """even smooths out the lumps that come from adding many targets together."""
-        d = smooth(d * k, edges, m, 200)
+        d = smooth(smooth(d * k, edges, m, 200), edges, chest, 400)
         if even:
             d = smooth(d, edges, limbs, even)
         if fix:
