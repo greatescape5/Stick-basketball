@@ -254,6 +254,38 @@ static GameConfig Cfg(int seed, Difficulty d = Difficulty.Pro, int size = 2)
             }
         Check("hands stay out of the legs going up for a dunk", through == 0 && all > 300, $"closest {100 * deep:0.0} cm in {all} frames ({where})");
     }
+    // Arms stay arms: the upper arm never spins round as it straightens, and a forearm never goes through the chest.
+    {
+        float roll = 0, chest = 9; string spun = "", deep = "";
+        foreach (var type in new[] { Archetype.Slasher, Archetype.HiFlyer, Archetype.GlassCleaner })
+            foreach (bool lefty in new[] { false, true })
+            {
+                var b = Build.Create(type); b.Lefty = lefty; var r = new Rig(rest, 1.98f, b); var lab = new MoveLab(MoveBook.Default, b); var j = new Vector3[J.Count];
+                for (int m = 0; m < MoveBook.Size; m++)
+                {
+                    if (!MoveBook.IsDunk(m)) continue;
+                    lab.Open(m); var was = new Quaternion[2];
+                    for (int i = lab.From - 10; i < lab.To + 25; i++)
+                    {
+                        float[] f = lab.Film[i]; for (int k = 0; k < J.Count; k++) j[k] = new Vector3(f[6 + k * 3], f[7 + k * 3], f[8 + k * 3]);
+                        r.Solve(j, f[3], new Vector3(f[0], f[1], f[2]), f[5]);
+                        for (int h = 0; h < 2; h++)
+                        {
+                            Quaternion now = r.Turn[B.ArmL + h], q = Quaternion.Normalize(now * Quaternion.Conjugate(was[h])); Vector3 axis = Vector3.Normalize(r.Pos[B.ForeL + h] - r.Pos[B.ArmL + h]); was[h] = now;
+                            if (i < lab.From - 5) continue;
+                            float turn = 2 * MathF.Atan2(Vector3.Dot(new Vector3(q.X, q.Y, q.Z), axis), q.W); turn = MathF.Abs(MathF.IEEERemainder(turn, 2 * MathF.PI)) * 180 / MathF.PI;
+                            if (turn > roll) { roll = turn; spun = $"{lab.Clip.Name}, {type}"; }
+                            if (i < lab.From || i >= lab.To) continue;
+                            Ragdoll.Nearest(r.Pos[B.ForeL + h], r.Pos[B.HandL + h], r.Pos[B.Spine1], r.Pos[B.Neck], out float u, out float v);
+                            float gap = (Vector3.Lerp(r.Pos[B.ForeL + h], r.Pos[B.HandL + h], u) - Vector3.Lerp(r.Pos[B.Spine1], r.Pos[B.Neck], v)).Length() - 0.15f * r.Scale;
+                            if (gap < chest) { chest = gap; deep = $"{lab.Clip.Name} at {lab.When(i):0.00}, {type}"; }
+                        }
+                    }
+                }
+            }
+        Check("upper arms never spin round in a dunk", roll < 60, $"{roll:0} degrees a frame at most ({spun})");
+        Check("forearms stay out of the chest in a dunk", chest > -0.03f, $"closest {100 * chest:0.0} cm ({deep})");
+    }
     // Whenever it is asked for, a big dunk grows out of the stride: no leg kicks out as it starts.
     {
         float kick = 0; string where = ""; int dunks = 0;

@@ -181,7 +181,7 @@ namespace DH.Sim
                 f = c.Value(Ch.BallFwd, s) * H; r = c.Value(Ch.BallOut, s) * H * p.Hand; y = c.Value(Ch.BallUp, s) * H;
                 // However tall they are and whatever the poses say, it ends over the rim.
                 float[] last = c.Keys[c.Keys.Count - 1].V;
-                f += ((MathF.Cos(p.Spin) < 0 ? -0.5f : 0.5f) - last[Ch.BallFwd] * H) * w;
+                f += ((p.Dunk == DunkStyle.Reverse ? -0.5f : 0.5f) - last[Ch.BallFwd] * H) * w;
                 r -= last[Ch.BallOut] * H * p.Hand * w;
                 y += (Court.RimY + 0.1f - p.JumpH - last[Ch.BallUp] * H) * w;
                 Sweep(p, s / 0.26f, ref f, ref r, ref y);

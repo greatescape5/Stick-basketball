@@ -36,6 +36,9 @@ namespace DH.Sim
         public readonly float Scale;
 
         readonly Vector3[] rest;
+        // Which way each elbow pointed last time, and how far round it can go in one call, in radians.
+        readonly Vector3[] elbows = new Vector3[2];
+        const float Roll = 0.4f;
         readonly float arms, wide, tall;
 
         public Rig(Vector3[] rest, float restHeight, Build b)
@@ -171,8 +174,19 @@ namespace DH.Sim
             Vector3 d = wrist - Pos[arm];
             float l = d.Length(), stretch = M.Clamp(l / ((a + b) * 0.985f), 1, 1.06f);
             a *= stretch; b *= stretch;
-            Vector3 hint = el - (sh + j[J.HaL + s]) * 0.5f;
-            hint = M.Norm(hint, -up) + side * 0.25f - up * 0.15f;
+            // A nearly straight arm says little about which way its elbow points, so the less it bends, the less it counts.
+            Vector3 hint = el - (sh + j[J.HaL + s]) * 0.5f, line2 = M.Norm(wrist - Pos[arm], -up);
+            hint = hint / MathF.Max(hint.Length(), 0.12f) + side * 0.25f - up * 0.15f;
+            hint = M.Norm(hint - line2 * Vector3.Dot(hint, line2), side);
+            // And the elbow swings round to a new side over a few frames. Shoulders cannot spin.
+            Vector3 old = elbows[s] - line2 * Vector3.Dot(elbows[s], line2);
+            if (old.LengthSquared() > 0.01f)
+            {
+                old = Vector3.Normalize(old);
+                float turn = MathF.Atan2(Vector3.Dot(Vector3.Cross(old, hint), line2), Vector3.Dot(old, hint));
+                if (MathF.Abs(turn) > Roll) hint = Vector3.Transform(old, Quaternion.CreateFromAxisAngle(line2, MathF.Sign(turn) * Roll));
+            }
+            elbows[s] = hint;
             Vector3 elbow = Reach(Pos[arm], ref wrist, a, b, hint);
 
             Vector3 rb = rest[fore] - (rest[arm] + rest[hand]) * 0.5f, tb = elbow - (Pos[arm] + wrist) * 0.5f;
