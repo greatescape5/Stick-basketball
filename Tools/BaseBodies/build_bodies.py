@@ -507,6 +507,21 @@ def recentre(delta, joints, w, bones, rest):
     return out
 
 
+def flat_front(co, seat, unit):
+    """Bring the front of the shorts straight down, as cloth hangs, so there is no dark hollow under the hips."""
+    co, tall, wide = co.copy(), 0.13 * unit, 0.1 * unit
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    up = (z - co[seat, 2]) / tall
+    high = (np.abs(x) < 0.02 * unit) & (np.abs(up - 1) < 0.12) & (y < co[seat, 1])
+    front = y[high].min()
+    line = front + 0.006 * unit * np.clip(1 - up, 0, 1.3) ** 2
+    k = np.clip(1 - np.abs(x) / wide, 0, 1)
+    k = np.clip(k * 1.6, 0, 1)
+    k = k * k * (3 - 2 * k) * np.clip((1 - up) / 0.25, 0, 1) * np.clip((up + 0.25) / 0.25, 0, 1) * np.clip((co[seat, 1] + 0.02 * unit - y) / (0.03 * unit), 0, 1)
+    co[:, 1] -= k * np.maximum(y - line, 0)
+    return co
+
+
 def narrow_shoulders(co, w, bones, joints, inward):
     """Bring the shoulder joints in by `inward` metres and lengthen the arms by as much, so the T-pose span stays the same.
 
@@ -706,6 +721,13 @@ def build(kind, targets):
     plump = lambda co, b: outline(co, w, bones, rest, spec["height"], cfg.OUTLINES[kind][b])
     before = full[keep]
     full[keep] = plump(before, "Regular")
+    full[:13380] = flat_front(full[:13380], seat, unit)
+    full = smooth(full, edges, near * (full[:, 1] < full[seat, 1]), 6)
+    # Takes the sharp creases out of the chest, which hard light picks up.
+    ease = np.zeros(len(full))
+    ease[:13380] = np.clip(1.35 - np.hypot(full[:13380, 0] / (0.1 * spec["height"]), (full[:13380, 2] / spec["height"] - 0.745) / 0.07), 0, 0.35) / 0.35 * (full[:13380, 1] < rest[P + "LeftArm"][0][1])
+    calm = lambda d: smooth(smooth(d, edges, ease, 12), edges, chest, 400)
+    full = calm(full)
     set_coords(mesh, full)
 
     # Shape keys, as offsets from this body. Joints are read from MakeHuman's joint markers via the rig definition.
@@ -732,7 +754,7 @@ def build(kind, targets):
             whole_d = smooth(whole_d, edges, near, 300)
             sag = whole_d[seat, 2]
             whole_d[:, 2] -= near * min(sag, 0)
-            d = whole_d[keep]
+            d = calm(whole_d)[keep]
         d[np.abs(d) < 1e-6] = 0
         deltas[label] = d
 
