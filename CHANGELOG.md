@@ -9,6 +9,15 @@ Every change to the game, newest first. To change something, give Claude its num
 
 **Adding an entry:** put it at the top with the next number. Never renumber old ones. If a change replaces or undoes an earlier one, say so in both.
 
+## January 2, 2027: clothes and faces
+
+In [PR 8](https://github.com/greatescape5/stick-basketball/pull/8).
+
+| # | Change | What it does now | Where to change it | Code |
+| --- | --- | --- | --- | --- |
+| 94 | **Faces** | 20 faces from Tyler's pictures, 10 for men and 10 for women, picked in the Locker. Each one reshapes the head and brings its own skin, and the skin tone can still be changed. | [`Faces.cs`](Assets/Scripts/Sim/Faces.cs), [`build_faces.py`](Tools/Faces/build_faces.py) | [`acef8fd`](https://github.com/greatescape5/stick-basketball/commit/acef8fd) |
+| 93 | **Real clothes** | 9 tops, 8 bottoms and 4 socks that fit every build, sway a little with movement, and can be picked in the Locker. | [`Garment.cs`](Assets/Scripts/Sim/Garment.cs), [`Cloth.cs`](Assets/Scripts/Sim/Cloth.cs), [`Outfit.cs`](Assets/Scripts/Game/Outfit.cs), [`build_clothes.py`](Tools/Clothes/build_clothes.py) | [`09ce0f5`](https://github.com/greatescape5/stick-basketball/commit/09ce0f5), [`70eab47`](https://github.com/greatescape5/stick-basketball/commit/70eab47) |
+
 ## January 2, 2027: momentum and bigger dunks
 
 In [PR 8](https://github.com/greatescape5/stick-basketball/pull/8).
