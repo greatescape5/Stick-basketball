@@ -295,25 +295,25 @@
     "buttocks/buttocks-volume-incr": 0.038,
     "neck/neck-scale-horiz-decr": 0.059,
     "head/head-scale-horiz-incr": 0.038,
-    "lr:arms/upperarm-fat-incr": 0.422,
-    "lr:arms/upperarm-muscle-incr": 0.334,
-    "lr:arms/upperarm-shoulder-muscle-decr": 0.28,
-    "lr:arms/lowerarm-fat-incr": 0.461,
+    "lr:arms/upperarm-fat-incr": 0.1,
+    "lr:arms/upperarm-muscle-incr": 0.8,
+    "lr:arms/lowerarm-fat-incr": 0.1,
     "lr:arms/lowerarm-muscle-incr": 0.905,
     "lr:arms/lowerarm-scale-depth-decr": 0.278,
     "lr:arms/upperarm-scale-depth-incr": 0.048,
     "arms/measure-upperarm-circ-decr": 0.016,
     "lr:legs/upperleg-fat-decr": 0.076,
-    "lr:legs/upperleg-muscle-decr": 0.24,
-    "lr:legs/lowerleg-fat-decr": 0.644,
-    "lr:legs/lowerleg-muscle-incr": 1.0,
     "lr:legs/upperleg-scale-horiz-incr": 0.382,
     "lr:legs/lowerleg-scale-horiz-incr": 0.748,
     "legs/measure-knee-circ-incr": 0.656,
     "feet/measure-ankle-circ-incr": 1.0,
     "hands/measure-wrist-circ-incr": 1.0,
     "stomach/stomach-pregnant-incr": 0.01,
-    "lr:hands/hand-fingers-diameter-decr": 0.583
+    "lr:hands/hand-fingers-diameter-decr": 0.583,
+    "lr:arms/upperarm-shoulder-muscle-incr": 0.7,
+    "lr:legs/lowerleg-muscle-incr": 0.8,
+    "lr:legs/upperleg-muscle-incr": 0.6,
+    "head/head-square": 0.25
    },
    "outline": {
     "torso": [
@@ -388,13 +388,26 @@
      [1.9, 1.233],
      [2.0, 1.223]
     ],
-    "deep": [1.0, 1.08],
+    "deep": [1, 1.06],
     "trap": [
-     0.012,
+     0.014,
      0.016,
-     1.16
+     1.27
     ],
-    "shoulders": 0.011
+    "shoulders": 0.018,
+    "pecs": 0.011,
+    "round": [0, 2.3],
+    "body": [
+     [0.5, 0.108, 0.088, 0.029],
+     [0.54, 0.101, 0.088, 0.044],
+     [0.58, 0.093, 0.088, 0.033],
+     [0.62, 0.088, 0.089, 0.016],
+     [0.66, 0.093, 0.095, 0.019],
+     [0.7, 0.108, 0.106, 0.034],
+     [0.74, 0.121, 0.115, 0.047],
+     [0.78, 0.118, 0.112, 0.054],
+     [0.82, 0.11, 0.088, 0.056]
+    ]
    }
   },
   "Stocky": {
@@ -416,7 +429,7 @@
     "torso/torso-scale-vert-incr": 0.078,
     "neck/neck-scale-vert-decr": 0.56,
     "head/head-scale-vert-decr": 0.236,
-    "lr:hands/hand-scale-decr": 0.335,
+    "lr:hands/hand-scale-decr": 0.15,
     "lr:feet/foot-scale-incr": 0.498,
     "torso/measure-shoulder-dist-decr": 0.143,
     "torso/torso-vshape-incr": 1.5,
@@ -434,21 +447,23 @@
     "lr:arms/upperarm-muscle-decr": 0.114,
     "lr:arms/upperarm-shoulder-muscle-decr": 0.113,
     "lr:arms/lowerarm-fat-incr": 1.395,
-    "lr:arms/lowerarm-muscle-incr": 1.5,
+    "lr:arms/lowerarm-muscle-incr": 0.8,
     "lr:arms/lowerarm-scale-depth-decr": 0.869,
     "lr:arms/upperarm-scale-depth-incr": 0.173,
     "arms/measure-upperarm-circ-incr": 0.584,
     "lr:legs/upperleg-fat-incr": 1.102,
     "lr:legs/upperleg-muscle-decr": 0.044,
-    "lr:legs/lowerleg-fat-incr": 0.264,
-    "lr:legs/lowerleg-muscle-incr": 1.193,
+    "lr:legs/lowerleg-fat-incr": 0.7,
+    "lr:legs/lowerleg-muscle-incr": 0.8,
     "lr:legs/upperleg-scale-horiz-incr": 0.705,
     "lr:legs/lowerleg-scale-horiz-incr": 0.479,
     "legs/measure-knee-circ-decr": 0.05,
     "feet/measure-ankle-circ-incr": 0.971,
-    "hands/measure-wrist-circ-incr": 0.308,
-    "stomach/stomach-pregnant-decr": 0.011,
-    "lr:hands/hand-fingers-diameter-decr": 0.758
+    "hands/measure-wrist-circ-incr": 1.0,
+    "lr:hands/hand-fingers-diameter-decr": 0.758,
+    "head/head-fat-incr": 0.6,
+    "neck/neck-double-incr": 0.1,
+    "head/head-square": 0.25
    },
    "outline": {
     "torso": [
@@ -493,12 +508,12 @@
      [1.2, 1.135],
      [1.3, 1.081],
      [1.4, 1.045],
-     [1.5, 1.03],
-     [1.6, 1.014],
-     [1.7, 0.979],
-     [1.8, 0.964],
-     [1.9, 1.006],
-     [2.0, 1.0]
+     [1.5, 1.055],
+     [1.6, 1.063],
+     [1.7, 1.049],
+     [1.8, 1.057],
+     [1.9, 1.127],
+     [2.0, 1.12]
     ],
     "leg": [
      [0.0, 1.13],
@@ -523,19 +538,27 @@
      [1.9, 1.142],
      [2.0, 1.141]
     ],
-    "belly": [
-     0.615,
-     0.08,
-     0.095,
-     0.04
-    ],
-    "deep": [1.15, 1.25],
+    "deep": [1, 1.15],
     "trap": [
-     0.01,
-     0.01,
-     1.08
+     0.014,
+     0.016,
+     1.22
     ],
-    "shoulders": 0.009
+    "shoulders": 0.02,
+    "pecs": 0.006,
+    "round": [0.7, 2.4],
+    "body": [
+     [0.5, 0.13, 0.106, 0.052],
+     [0.54, 0.125, 0.124, 0.066],
+     [0.57, 0.126, 0.143, 0.062],
+     [0.6, 0.127, 0.156, 0.054],
+     [0.63, 0.128, 0.159, 0.048],
+     [0.68, 0.126, 0.152, 0.049],
+     [0.72, 0.128, 0.147, 0.054],
+     [0.76, 0.127, 0.138, 0.058],
+     [0.8, 0.118, 0.118, 0.056],
+     [0.82, 0.114, 0.103, 0.054]
+    ]
    }
   }
  },
@@ -825,16 +848,14 @@
     "buttocks/buttocks-volume-incr": 0.138,
     "neck/neck-scale-horiz-decr": 0.056,
     "head/head-scale-horiz-incr": 0.263,
-    "lr:arms/upperarm-fat-incr": 0.012,
-    "lr:arms/upperarm-muscle-incr": 0.328,
-    "lr:arms/upperarm-shoulder-muscle-incr": 0.062,
-    "lr:arms/lowerarm-fat-incr": 0.429,
+    "lr:arms/upperarm-fat-incr": 0.1,
+    "lr:arms/upperarm-muscle-incr": 0.7,
+    "lr:arms/lowerarm-fat-incr": 0.1,
     "lr:arms/lowerarm-muscle-incr": 0.562,
     "lr:arms/lowerarm-scale-depth-incr": 0.177,
     "lr:arms/upperarm-scale-depth-incr": 0.013,
     "arms/measure-upperarm-circ-incr": 0.505,
-    "lr:legs/upperleg-fat-incr": 0.715,
-    "lr:legs/upperleg-muscle-incr": 0.406,
+    "lr:legs/upperleg-muscle-incr": 0.6,
     "lr:legs/lowerleg-fat-incr": 0.152,
     "lr:legs/lowerleg-muscle-incr": 1.0,
     "lr:legs/upperleg-scale-horiz-incr": 0.058,
@@ -843,7 +864,8 @@
     "feet/measure-ankle-circ-incr": 0.893,
     "hands/measure-wrist-circ-incr": 1.0,
     "stomach/stomach-pregnant-decr": 0.019,
-    "lr:hands/hand-fingers-diameter-decr": 1.0
+    "lr:hands/hand-fingers-diameter-decr": 1.0,
+    "lr:arms/upperarm-shoulder-muscle-incr": 0.7
    },
    "outline": {
     "torso": [
@@ -918,7 +940,20 @@
      [1.9, 1.112],
      [2.0, 1.15]
     ],
-    "deep": [1.0, 1.08]
+    "deep": [1, 1.04],
+    "shoulders": 0.008,
+    "round": [0, 2.3],
+    "body": [
+     [0.5, 0.116, 0.084, 0.042],
+     [0.54, 0.107, 0.084, 0.047],
+     [0.58, 0.092, 0.085, 0.034],
+     [0.62, 0.081, 0.086, 0.009],
+     [0.66, 0.083, 0.095, 0.009],
+     [0.7, 0.097, 0.106, 0.021],
+     [0.74, 0.109, 0.109, 0.035],
+     [0.78, 0.113, 0.1, 0.041],
+     [0.82, 0.106, 0.078, 0.036]
+    ]
    }
   },
   "Stocky": {
@@ -958,21 +993,23 @@
     "lr:arms/upperarm-muscle-decr": 0.23,
     "lr:arms/upperarm-shoulder-muscle-decr": 0.028,
     "lr:arms/lowerarm-fat-incr": 0.859,
-    "lr:arms/lowerarm-muscle-incr": 1.316,
+    "lr:arms/lowerarm-muscle-incr": 0.8,
     "lr:arms/lowerarm-scale-depth-decr": 0.331,
     "lr:arms/upperarm-scale-depth-incr": 0.101,
     "arms/measure-upperarm-circ-incr": 0.517,
     "lr:legs/upperleg-fat-incr": 1.179,
     "lr:legs/upperleg-muscle-incr": 0.475,
-    "lr:legs/lowerleg-fat-incr": 0.094,
-    "lr:legs/lowerleg-muscle-incr": 1.311,
+    "lr:legs/lowerleg-fat-incr": 0.7,
+    "lr:legs/lowerleg-muscle-incr": 0.8,
     "lr:legs/upperleg-scale-horiz-incr": 0.281,
     "lr:legs/lowerleg-scale-horiz-incr": 0.765,
     "legs/measure-knee-circ-decr": 0.242,
     "feet/measure-ankle-circ-incr": 0.552,
-    "hands/measure-wrist-circ-incr": 0.385,
-    "stomach/stomach-pregnant-decr": 0.027,
-    "lr:hands/hand-fingers-diameter-decr": 0.994
+    "hands/measure-wrist-circ-incr": 1.0,
+    "lr:hands/hand-fingers-diameter-decr": 0.994,
+    "head/head-fat-incr": 0.6,
+    "neck/neck-double-incr": 0.1,
+    "lr:hands/hand-scale-decr": 0.15
    },
    "outline": {
     "torso": [
@@ -1017,12 +1054,12 @@
      [1.2, 1.067],
      [1.3, 0.998],
      [1.4, 0.952],
-     [1.5, 0.924],
-     [1.6, 0.89],
-     [1.7, 0.874],
-     [1.8, 0.927],
-     [1.9, 1.0],
-     [2.0, 1.0]
+     [1.5, 0.942],
+     [1.6, 0.926],
+     [1.7, 0.926],
+     [1.8, 1.001],
+     [1.9, 1.1],
+     [2.0, 1.1]
     ],
     "leg": [
      [0.0, 1.057],
@@ -1047,13 +1084,21 @@
      [1.9, 1.15],
      [2.0, 1.266]
     ],
-    "belly": [
-     0.615,
-     0.08,
-     0.095,
-     0.04
-    ],
-    "deep": [1.15, 1.25]
+    "deep": [1, 1.12],
+    "shoulders": 0.01,
+    "round": [0.7, 2.4],
+    "body": [
+     [0.5, 0.136, 0.108, 0.054],
+     [0.54, 0.13, 0.123, 0.062],
+     [0.57, 0.125, 0.136, 0.058],
+     [0.6, 0.121, 0.149, 0.048],
+     [0.63, 0.116, 0.151, 0.038],
+     [0.68, 0.11, 0.143, 0.032],
+     [0.72, 0.113, 0.14, 0.034],
+     [0.76, 0.116, 0.126, 0.042],
+     [0.8, 0.113, 0.1, 0.043],
+     [0.82, 0.109, 0.08, 0.04]
+    ]
    }
   }
  }

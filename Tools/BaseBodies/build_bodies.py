@@ -567,7 +567,7 @@ def outline(co, w, bones, rest, height, prof):
     """Scale cross-sections about the bones to match the reference outlines. The bones stay where they are.
 
     prof: "torso" [height, scale], "arm" and "leg" [0 root, 1 elbow or knee, 2 wrist or ankle, scale], and for heavy
-    builds an optional "belly" [height, tall, wide, out] and "deep" [torso, thigh], extra front-to-back scale the front view cannot show.
+    builds an optional "deep" [torso, thigh], extra front-to-back scale the front view cannot show, and "body" (see set_body).
     """
     move = np.zeros_like(co)
     col = lambda n: w[:, bones.index(P + n)]
@@ -611,11 +611,73 @@ def outline(co, w, bones, rest, height, prof):
             t = ((co - a) @ (b - a)) / ((b - a) @ (b - a))
             fade = np.clip((0.75 - t) / 0.55, 0, 1)
             move[:, 0] += out * prof["shoulders"] * height * (col(side + "Arm") + 0.4 * col(side + "Shoulder")) * fade * fade * (3 - 2 * fade)
-    if "belly" in prof:
-        at, tall, wide, out = prof["belly"]
-        front = np.clip((mid - co[:, 1]) / (0.05 * height), 0, 1)
-        move[:, 1] -= trunk * front * out * height * np.exp(-((z - at) / np.where(z < at, tall * 0.5, tall)) ** 2 - (co[:, 0] / height / wide) ** 2)
-    return co + move
+    co = co + move
+    if "body" in prof:
+        co = set_body(co, trunk + col("LeftUpLeg") + col("RightUpLeg") + 0.5 * (col("LeftShoulder") + col("RightShoulder")), rest, height, prof)
+    return co
+
+
+def even_chest(co, trunk, facing, height, pecs):
+    """Lay a smooth surface over the chest of a wide build, then raise the chest muscles by "pecs" (a share of height).
+
+    The mesh is very dense around the nipples, so smoothing along its edges leaves points there. This fits a plane
+    around each spot instead, which does not depend on where the vertices are.
+    """
+    x, y, z = (co / height).T
+    u = np.abs(x)
+    front = (trunk > 0.5) & facing & (u < 0.15) & (z > 0.66) & (z < 0.86)
+    who = np.nonzero(front & (u < 0.11) & (z > 0.69) & (z < 0.81))[0]
+    from_ = np.nonzero(front)[0]
+    new = y.copy()
+    for v in who:
+        dx, dz = x[from_] - x[v], z[from_] - z[v]
+        g = np.sqrt(np.exp(-(dx * dx + dz * dz) / 0.018 ** 2))
+        a = np.stack([g, g * dx, g * dz], 1)
+        new[v] = np.linalg.lstsq(a, g * y[from_], rcond=None)[0][0]
+    step = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    m = step((0.1 - u) / 0.03) * step((z - 0.69) / 0.025) * step((0.81 - z) / 0.03) * np.isin(np.arange(len(co)), who)
+    y = y + (new - y) * m
+    y -= pecs * (front & (z > 0.69)) * step((u - 0.001) / 0.022) * step((0.108 - u) / 0.035) * step((z - 0.708 - u * 0.1) / 0.028) * step((0.84 - z) / 0.07)
+    out = co.copy()
+    out[:, 1] = y * height
+    return out
+
+
+def set_body(co, trunk, rest, height, prof):
+    """Give the torso of a wide build set measurements, because scaling alone cannot make a V shape or a round belly.
+
+    "body" lists [height, half width, front, back], the last two from the spine. "round" is how far to pull the
+    cross-section to an even oval, and how square that oval is.
+    """
+    x, z, mid = co[:, 0] / height, co[:, 2] / height, rest[P + "Spine"][0][1] / height
+    hub = mid - 0.04  # the middle of the torso, front to back
+    y = co[:, 1] / height - hub
+    at, wide, front, back = np.transpose(prof["body"])
+    have = []
+    for h in at:
+        near = (trunk > 0.5) & (np.abs(z - h) < 0.011)
+        line = near & (np.abs(x) < 0.08)
+        have.append((np.abs(x[near]).max(), -y[line].min() + 0.04, y[line].max() - 0.04))
+    have = np.transpose(have)
+    fine = np.linspace(at[0] - 0.05, at[-1] + 0.05, 200)
+    blur = np.exp(-((fine[:, None] - fine) / 0.018) ** 2)
+    blur /= blur.sum(1, keepdims=True)
+    size = lambda v: np.interp(z, fine, blur @ np.interp(fine, at, v))  # rounded, so no corner shows in profile
+    fade = lambda lo, hi: np.clip((z - lo) / (hi - lo), 0, 1)
+    low = fade(0.46, 0.52)
+    sx = 1 + (size(wide / have[0]) - 1) * low * (1 - fade(0.76, 0.83))
+    sy = 1 + (np.where(y < 0, size((front - 0.04) / (have[1] - 0.04)), size((back + 0.04) / (have[2] + 0.04))) - 1) * low * (1 - fade(0.8, 0.87))
+    nx, ny = x * sx, y * sy
+    pull, square = prof["round"]
+    a, b = np.abs(nx) / size(wide), np.abs(ny) / np.where(ny < 0, size(front) - 0.04, size(back) + 0.04)
+    r = np.maximum((a ** square + b ** square) ** (1 / square), 0.3)
+    k = 1 + pull * np.where(ny < 0, 1, 0.35) * fade(0.54, 0.59) * (1 - fade(0.68, 0.75)) * (1 / r - 1)
+    nx, ny = nx * k, ny * k
+    t = np.clip(trunk, 0, 1)
+    out = co.copy()
+    out[:, 0] += t * (nx - x) * height
+    out[:, 1] += t * (ny - y) * height
+    return out
 
 
 def lod(src, level, ratio, deltas, w_names):
@@ -799,6 +861,11 @@ def build(kind, targets):
             whole_d = calm(whole_d)
             if label == "Build_Stocky":
                 whole_d[:13380] = fill_gap((full + whole_d)[:13380], seat, unit) - full[:13380]
+            if "body" in cfg.OUTLINES[kind][label[6:]]:
+                shape = (full + whole_d)[keep]
+                facing = full[keep][:, 1] < rest[P + "Spine"][0][1] - 0.025 * spec["height"]
+                trunk = sum(w[:, bones.index(P + b)] for b in ("Hips", "Spine", "Spine1", "Spine2", "LeftShoulder", "RightShoulder"))
+                whole_d[keep] = even_chest(shape, trunk, facing, spec["height"], cfg.OUTLINES[kind][label[6:]].get("pecs", 0)) - full[keep]
             d = whole_d[keep]
         d[np.abs(d) < 1e-6] = 0
         deltas[label] = d
@@ -808,7 +875,7 @@ def build(kind, targets):
         key("Body_" + label, (targets.macro({**spec["macro"], **t["macro"]}) - plain if "macro" in t else 0) + targets.mix({n: v for n, v in t.items() if n != "macro"}), True)
     whole = plain + targets.mix(spec["targets"])
     for label, b in cfg.BUILDS[kind].items():
-        key("Build_" + label, targets.macro(b["macro"]) + targets.mix({**b["targets"], **cfg.FACE_SHAPE[kind]}) - whole, True, 20)
+        key("Build_" + label, targets.macro(b["macro"]) + targets.mix({**b["targets"], **cfg.FACE_SHAPE[kind]}) - whole, True, 3 if label == "Buff" else 20)
     for label, (up, down) in cfg.FACE_KEYS.items():
         key(f"Face_{label}_Up", targets.mix(up), False)
         key(f"Face_{label}_Down", targets.mix(down), False)
@@ -850,6 +917,8 @@ def build(kind, targets):
         for key_ in list(o.keys()):
             del o[key_]
     lods = [human, lod(human, 1, 0.5, deltas, bones), lod(human, 2, 0.25, deltas, bones)]
+    for o in lods:
+        armpit_normals(o, arm, bones, spec["height"])
 
     globals().update(EYE_L=KEEP[2], EYE_R=KEEP[3], TEETH_LOW=KEEP[4], TEETH_UP=KEEP[5])
     poses(arm)
@@ -865,6 +934,46 @@ def build(kind, targets):
     export(name, arm, lods)
     print("REPORT", name, json.dumps(report))
     return report
+
+
+def armpit_normals(o, arm, bones, height):
+    """Shade the armpits for a raised arm. They are hidden when the arms hang.
+
+    Unity turns the normals of this pose with the bones, which leaves dark creases once an arm goes overhead. So take
+    the normals the skin has with the arms up, smooth them, and turn them back to this pose.
+    """
+    me, n = o.data, len(o.data.vertices)
+    co, w = coords(me), weight_table(o, bones)
+    head = {b: np.array(arm.data.bones[P + b].head_local) for b in ("LeftShoulder", "LeftArm", "LeftForeArm", "RightShoulder", "RightArm", "RightForeArm")}
+    turn, shift = np.tile(np.eye(3), (len(bones), 1, 1)), np.zeros((len(bones), 3))
+    for side, out in (("Left", 1), ("Right", -1)):
+        up = np.array(Matrix.Rotation(math.radians(-22 * out), 3, "Y"))
+        hub, root = head[side + "Shoulder"], head[side + "Arm"]
+        now = Vector(head[side + "ForeArm"] - root).normalized()
+        high = np.array(now.rotation_difference(Vector((0.3 * out, -0.25, 1)).normalized()).to_matrix())
+        for i, b in enumerate(bones):
+            if b == P + side + "Shoulder":
+                turn[i], shift[i] = up, hub - up @ hub
+            elif b.startswith(P + side) and any(t in b for t in ("Arm", "ForeArm", "Hand")):
+                turn[i], shift[i] = high, hub + up @ (root - hub) - high @ root
+    m = np.einsum("vb,bij->vij", w, turn)
+    posed = me.copy()
+    set_coords(posed, np.einsum("vij,vj->vi", m, co) + w @ shift)
+    want = np.array([v.normal for v in posed.vertices])
+    bpy.data.meshes.remove(posed)
+    near = np.zeros(n)
+    for side in ("Left", "Right"):
+        pit = head[side + "Arm"] * (1.0, 1.0, 1.0) + np.array([0.012 * (1 if side == "Left" else -1), 0.01, -0.05]) * height
+        t = np.clip((0.085 - np.linalg.norm(co - pit, axis=1) / height) / 0.04, 0, 1)
+        near = np.maximum(near, t * t * (3 - 2 * t))
+    edges = neighbours(me)
+    want = smooth(want, edges, near, 12)
+    back = np.linalg.solve(np.einsum("vji,vjk->vik", m, m) + 0.03 * np.eye(3), np.einsum("vji,vj->vi", m, want)[..., None])[..., 0]
+    back /= np.linalg.norm(back, axis=1, keepdims=True) + 1e-9
+    have = np.array([v.normal for v in me.vertices])
+    mix = have + (back - have) * near[:, None]
+    mix /= np.linalg.norm(mix, axis=1, keepdims=True) + 1e-9
+    me.normals_split_custom_set_from_vertices(mix.tolist())
 
 
 def export(name, arm, lods):
