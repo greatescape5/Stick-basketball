@@ -856,9 +856,9 @@ namespace DH.Sim
 
         // In a dribble move, how far each foot is held from where the pose wants it, and whether it is on the floor.
         readonly Vector3[] slip = new Vector3[2], step = new Vector3[2];
-        readonly bool[] down = new bool[2];
+        readonly bool[] down = new bool[2], swing = new bool[2];
 
-        /// <summary>A planted foot stays where it landed while the body goes past it, until the move picks it up.</summary>
+        /// <summary>A planted foot stays where it landed while the body goes past it. Left too far behind, it steps through instead of dragging.</summary>
         void Steady(Player p)
         {
             for (int s = 0; s < 2; s++)
@@ -868,7 +868,18 @@ namespace DH.Sim
                 {
                     slip[s] *= 0.8f;
                     if (slip[s].LengthSquared() < 1e-5f) slip[s] = default;
+                    // On the way back into the stride it is off the floor.
+                    else if (p.OnFeet && !p.Airborne) at.Y = MathF.Max(at.Y, p.Pos.Y + 0.07f + MathF.Min(0.12f, slip[s].Length() * 0.5f));
+                    down[s] = swing[s] = false;
+                }
+                else if (swing[s])
+                {
+                    // Comes down a little ahead of where the pose has it, so the body has something to go past.
+                    Vector3 lead = M.Flat(p.Vel) * 0.045f, left = slip[s] - lead;
+                    slip[s] = lead + left * 0.77f;
+                    at.Y = MathF.Max(at.Y, p.Pos.Y + 0.07f + MathF.Min(0.14f, left.Length() * 0.5f));
                     down[s] = false;
+                    if (left.Length() < 0.06f) swing[s] = false;
                 }
                 else
                 {
@@ -877,11 +888,11 @@ namespace DH.Sim
                     else if (!now) slip[s] *= 0.8f;
                     down[s] = now;
                     float l = slip[s].Length(), most = 0.3f * p.Build.Height;
-                    if (l > most) slip[s] *= most / l;
+                    if (l > most) { slip[s] *= most / l; swing[s] = true; }
                     // One foot never goes across in front of the other.
                     Vector3 side = M.Right(p.Facing + p.Spin) * (s == 0 ? -1 : 1);
                     float over = 0.045f * p.Build.Height - Vector3.Dot(at + slip[s] - p.Pos, side);
-                    if (over > 0) slip[s] += side * over;
+                    if (over > 0) { if (now && over > 0.03f) swing[s] = true; else slip[s] += side * over; }
                 }
                 if (slip[s] != default)
                 {
