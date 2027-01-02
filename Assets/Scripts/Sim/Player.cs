@@ -4,8 +4,8 @@ using System.Numerics;
 namespace DH.Sim
 {
     public enum Act { Free, Gather, PumpFake, Layup, Dunk, Hang, Dribble, Pass, Steal, Jump, Charge, Stagger, Down, GetUp, Cheer }
-    public enum DribbleMove { Crossover, BehindBack, Spin, StepBack, Hesi }
-    public enum DunkStyle { TwoHand, Tomahawk, Reverse, Windmill, Spin360, BetweenLegs }
+    public enum DribbleMove { Crossover, BehindBack, Spin, StepBack, Hesi, InOut }
+    public enum DunkStyle { TwoHand, Tomahawk, Reverse, Windmill, Spin360, BetweenLegs, OneHand }
 
     /// <summary>One tick of controller state. The same struct is meant to be what clients send to the server later.</summary>
     public struct PlayerInput
@@ -46,6 +46,12 @@ namespace DH.Sim
         public int Hand = 1;                 // 1 right, -1 left
         public DribbleMove Move;
         public int MoveSide;
+        /// <summary>The hand the ball was in as a dribble move started, and whether it stays there.</summary>
+        public int FromHand = 1;
+        internal bool Keeps, Went;
+        internal Vector3 Go;                 // where the feet drive the body once the fake is over
+        /// <summary>The key poses this player's dribble moves and dunks are made of.</summary>
+        public MoveBook Moves = MoveBook.Default;
         public int DribblesSinceCatch;
 
         /// <summary>Where to look when standing still with the ball. The basket, unless this is set.</summary>
@@ -94,6 +100,10 @@ namespace DH.Sim
         public Vector3 Aim;
         /// <summary>This jump is at a shooter and not for a rebound.</summary>
         public bool Blocking;
+
+        /// <summary>The nearest player on the floor, from head to feet, so legs go round and not through. Only when Beside is set.</summary>
+        internal bool Beside;
+        internal Vector3 FloorHead, FloorFeet;
 
         /// <summary>A fall: true onto hands and knees, false back onto the seat, and Flat when hit hard enough to land on the back.</summary>
         public bool FallFront, Flat;

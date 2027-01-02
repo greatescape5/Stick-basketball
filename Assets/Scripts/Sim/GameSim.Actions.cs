@@ -159,6 +159,8 @@ namespace DH.Sim
             p.Load = LoadTime(p);
             p.ArmsUp = 0;
             p.Blocking = !Rebounding && Ball.State != BallState.Loose;
+            // Hands that were already up at the shooter stay there through the dip.
+            if (p.Blocking && hands != 0) p.ArmsUp = 1;
             p.Hands = !p.Blocking ? 2 : hands != 0 ? hands : Vector3.Dot(Ball.Pos - p.Pos, p.RightDir) >= 0 ? 1 : -1;
             if (p.Blocking && !p.HandsUp) p.Aim = Ball.Pos + new Vector3(0, 0.5f, 0);
             // The foot that is further through its stride takes the last step.
@@ -244,19 +246,47 @@ namespace DH.Sim
         {
             p.Set(Act.Dribble, 0.4f);
             p.MoveSide = side >= 0 ? 1 : -1;
+            p.FromHand = p.Hand;
+            // The ball only changes hands when the move goes away from the one it is in.
+            p.Keeps = p.MoveSide == p.FromHand;
             Vector3 f = p.Forward, r = p.RightDir * p.MoveSide;
             // Tired legs make for slow moves that fool nobody.
             float fresh = Fresh(p), q = M.Lerp(0.8f, 1.12f, p.Build.R.Handles / 99f) * M.Lerp(0.55f, 1, fresh);
-            if (fwd < -0.35f && MathF.Abs(side) > 0.35f) { p.Move = DribbleMove.Spin; p.Vel = (f * 2.6f + r * 3.6f) * q; p.Dur = 0.46f; }
-            else if (fwd < -0.6f) { p.Move = DribbleMove.StepBack; p.Vel = -f * 5.2f * q; }
-            else if (fwd > 0.7f) { p.Move = DribbleMove.Hesi; p.Vel *= 0.35f; p.Dur = 0.3f; }
-            else { p.Move = sprint ? DribbleMove.BehindBack : DribbleMove.Crossover; p.Vel = (r * 4.6f + f * (sprint ? 2.8f : 1.2f)) * q; }
-            if (p.Move != DribbleMove.Hesi && p.Move != DribbleMove.StepBack) p.Hand = p.MoveSide;
+            if (fwd < -0.35f && MathF.Abs(side) > 0.35f) { p.Move = DribbleMove.Spin; p.Go = (f * 2.6f + r * 3.6f) * q; }
+            else if (fwd < -0.6f) { p.Move = DribbleMove.StepBack; p.Keeps = true; p.Go = -f * 5.2f * q; }
+            else if (fwd > 0.7f) { p.Move = DribbleMove.Hesi; p.Keeps = true; p.Go = p.Vel * 0.35f; }
+            else { p.Move = p.Keeps ? DribbleMove.InOut : sprint ? DribbleMove.BehindBack : DribbleMove.Crossover; p.Go = (r * 4.9f + f * (sprint ? 2.9f : 1.3f)) * q; }
+            if (!p.Keeps) p.Hand = p.MoveSide;
             p.Spin = 0;
-            p.Dur *= M.Lerp(1.3f, 1, fresh);
+            Clip c = p.Moves.Of(p.Move);
+            p.Dur = c.Time * M.Lerp(1.3f, 1, fresh);
+            p.Went = false;
+            // Sells the drive the other way first.
+            if (c.Burst > 0) p.Vel = p.Vel * 0.55f - r * 1.1f * q; else Burst(p);
             p.Chain = Time - p.MovedAt < 1.3f ? Math.Min(p.Chain + 1, 3) : 0;
             p.MovedAt = Time;
             p.Stamina = MathF.Max(0, p.Stamina - MoveCost(p));
+        }
+
+        /// <summary>Does this move now, whatever the situation. For the animation builder, in MoveBook order.</summary>
+        internal void Perform(Player p, int move)
+        {
+            if (MoveBook.IsDunk(move)) { BeginDunk(p, (DunkStyle)(move - MoveBook.Dribbles), M.Clamp(0.36f + Court.DistToRim(p.Pos) * 0.115f, 0.45f, 0.95f) + (Fancy((DunkStyle)(move - MoveBook.Dribbles)) ? 0.12f : 0)); p.Oop = false; return; }
+            DribbleMove m = (DribbleMove)move;
+            float away = -p.Hand;
+            if (m == DribbleMove.Spin) Dribble(p, -0.7f, away * 0.7f, false);
+            else if (m == DribbleMove.StepBack) Dribble(p, -1, 0, false);
+            else if (m == DribbleMove.Hesi) Dribble(p, 1, 0, false);
+            else Dribble(p, 0, m == DribbleMove.InOut ? p.Hand : away, m == DribbleMove.BehindBack);
+        }
+
+        static bool Fancy(DunkStyle s) => s >= DunkStyle.Windmill && s != DunkStyle.OneHand;
+
+        /// <summary>The fake is over and the body goes.</summary>
+        void Burst(Player p)
+        {
+            p.Went = true;
+            p.Vel = p.Go;
             Ankles(p);
         }
 
@@ -266,7 +296,7 @@ namespace DH.Sim
         /// <summary>Share of the energy bar each dribble move takes, for an average player. Good handles and stamina make it cheaper, and stringing moves together dearer.</summary>
         static float MoveCost(Player p)
         {
-            float cost = p.Move == DribbleMove.Hesi ? 0.06f : p.Move == DribbleMove.Crossover ? 0.09f : p.Move == DribbleMove.BehindBack ? 0.11f : p.Move == DribbleMove.StepBack ? 0.13f : 0.15f;
+            float cost = p.Move == DribbleMove.Hesi ? 0.06f : p.Move == DribbleMove.Crossover || p.Move == DribbleMove.InOut ? 0.09f : p.Move == DribbleMove.BehindBack ? 0.11f : p.Move == DribbleMove.StepBack ? 0.13f : 0.15f;
             return cost * M.Lerp(1.5f, 0.75f, (p.Build.R.Handles + p.Build.R.Stamina) / 198f) * (1 + 0.25f * p.Chain);
         }
 
@@ -414,7 +444,8 @@ namespace DH.Sim
         {
             Ratings r = p.Build.R;
             bool open = OpenLane(p);
-            DunkStyle s = MathF.Abs(stick.X) > 0.6f ? DunkStyle.Tomahawk : DunkStyle.TwoHand;
+            // On the run it goes up in one hand, off one foot. From close in or standing, two.
+            DunkStyle s = MathF.Abs(stick.X) > 0.6f ? DunkStyle.Tomahawk : p.Speed > 4.2f && Court.DistToRim(p.Pos) > 2 ? DunkStyle.OneHand : DunkStyle.TwoHand;
             if (stick.Y < -0.6f)
             {
                 if (open && p.Speed > 3f && r.Dunk >= 90 && r.Vertical >= 90) s = Rng.Chance(0.5f) ? DunkStyle.BetweenLegs : DunkStyle.Spin360;
@@ -422,7 +453,7 @@ namespace DH.Sim
                 else if (MathF.Abs(p.Pos.X) > p.Pos.Z) s = DunkStyle.Reverse;
             }
             float d = Court.DistToRim(p.Pos);
-            BeginDunk(p, s, M.Clamp(0.36f + d * 0.115f, 0.45f, 0.95f) + (s >= DunkStyle.Windmill ? 0.12f : 0));
+            BeginDunk(p, s, M.Clamp(0.36f + d * 0.115f, 0.45f, 0.95f) + (Fancy(s) ? 0.12f : 0));
             p.Oop = false;
         }
 
@@ -499,9 +530,11 @@ namespace DH.Sim
                     if (p.T > 0.12f && (!(p.In.Stick.Length() > 0.6f) || p.T > 1.1f)) { p.JumpH = p.Load = 0; p.Set(Act.Jump, 9); p.Released = true; p.Vel = Vector3.Zero; }
                     break;
                 case Act.Dribble:
-                    if (p.Move == DribbleMove.Spin) p.Spin = p.MoveSide * 2 * MathF.PI * M.Smooth(p.T / p.Dur);
+                    // Back to the defender, pivoting away from the side they are going to.
+                    if (p.Move == DribbleMove.Spin) p.Spin = -p.MoveSide * 2 * MathF.PI * M.Smooth(p.T / p.Dur);
                     Slow(p, 4);
-                    if (p.T > p.Dur) { p.Spin = 0; p.MoveCooldown = 0.1f; p.Set(Act.Free, 0); }
+                    if (!p.Went && p.T >= p.Dur * p.Moves.Of(p.Move).Burst) Burst(p);
+                    if (p.T > p.Dur) { p.Spin = 0; p.MoveCooldown = 0.05f; p.Set(Act.Free, 0); }
                     break;
                 case Act.Pass:
                     Slow(p, 6);
@@ -551,6 +584,22 @@ namespace DH.Sim
             float ready = Phase == Phase.Live ? Config.OwnBall ? 0.3f : Config.Practice ? 0.8f : 1 : Phase == Phase.Check ? 0.5f : 0, near = 0;
             if (mine) foreach (Player o in Opponents(p)) if (o.OnFeet) near = MathF.Max(near, 1 - M.Smooth((M.FlatDist(o.Pos, p.Pos) - 1.3f) / 0.9f));
             p.Ready += M.Clamp(ready - p.Ready, -1.5f * Dt, 1.5f * Dt);
+            p.Beside = false;
+            if (p.Act != Act.Down && p.Act != Act.GetUp && p.Pos.Y < 0.6f)
+                foreach (Player o in Players)
+                    if (Body.Fallen(o) > 0.3f && M.FlatDist(o.Pos, p.Pos) < 1.7f && (!p.Beside || M.FlatDist(o.Pos, p.Pos) < M.FlatDist((p.FloorHead + p.FloorFeet) * 0.5f, p.Pos)))
+                    {
+                        p.Beside = true;
+                        Body.Lying(o, out p.FloorHead, out p.FloorFeet);
+                    }
+            // Whoever is down keeps their arms clear of the feet next to them.
+            if (p.Act == Act.Down || p.Act == Act.GetUp)
+                foreach (Player o in Players)
+                    if (o != p && o.Act != Act.Down && o.Pos.Y < 0.6f && M.FlatDist(o.Pos, p.Pos) < 1.7f && (!p.Beside || M.FlatDist(o.Pos, p.Pos) < M.FlatDist(p.FloorHead, p.Pos)))
+                    {
+                        p.Beside = true;
+                        p.FloorHead = p.FloorFeet = M.Flat(o.Pos);
+                    }
             p.Pressure += M.Clamp(near - p.Pressure, -3 * Dt, 4 * Dt);
             if (!p.HandsUp && !(p.Act == Act.Jump && p.Blocking)) { p.Aim = p.Pos + p.Forward + new Vector3(0, p.Build.Height * 1.2f, 0); return; }
             // A little above a ball that is still on its way up.
@@ -771,6 +820,8 @@ namespace DH.Sim
             Ball.Launch(BallState.Loose, new Vector3(0, Court.RimY - 0.1f, 0), new Vector3(0, -4.5f, 0));
             Emit(Ev.Net, p.Id, 2);
             p.Released = true;
+            // A reverse ends facing away from the basket.
+            p.Facing += p.Spin;
             p.Spin = 0;
             p.Set(Act.Hang, 0);
             Basket(p, Inside, true);
@@ -793,7 +844,7 @@ namespace DH.Sim
                 // No use reaching for a rebound that has dropped past them.
                 gone |= Rebounding && (Ball.Pos.Y < p.Pos.Y + p.Build.Height * 0.85f || M.FlatDist(Ball.Pos, p.Pos) > 2.2f);
                 bool up = t > -0.05f && t < v / M.G + 0.04f && !gone;
-                p.ArmsUp = M.Clamp01(p.ArmsUp + Dt / (up ? 0.17f : -0.22f));
+                if (t >= 0 || p.ArmsUp < 1 || !p.Blocking || gone) p.ArmsUp = M.Clamp01(p.ArmsUp + Dt / (up ? 0.17f : -0.22f));
                 if (t < 0) return;
                 p.Pos.Y = v * t - 0.5f * M.G * t * t;
             }
@@ -885,7 +936,7 @@ namespace DH.Sim
         void Around(Player down, Player o)
         {
             if (Scripted(o) || o.Pos.Y > 0.5f) return;
-            const float room = 0.44f;
+            const float room = 0.7f;
             Body.Lying(down, out Vector3 head, out Vector3 feet);
             Vector3 from;
             if (o.Act == Act.Down || o.Act == Act.GetUp)

@@ -30,6 +30,8 @@ namespace DH.Sim
         /// <summary>There is no bench, so nobody is sent off: every foul past this adds a free throw.</summary>
         public int FoulLimit = 6;
         public Difficulty Difficulty = Difficulty.Pro;
+        /// <summary>The key poses of every dribble move and dunk. Online, both sides need the same ones.</summary>
+        public MoveBook Moves = MoveBook.Default;
         public Build[] Home = { Build.Create(Archetype.Slasher), Build.Create(Archetype.StretchBig) };
         public Build[] Away = { Build.Create(Archetype.Playmaker), Build.Create(Archetype.GlassCleaner) };
     }
@@ -80,7 +82,7 @@ namespace DH.Sim
             Players = new Player[all];
             Human = new PlayerInput?[all];
             for (int i = 0; i < all; i++)
-                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Build = i < n ? config.Home[i] : config.Away[i - n] };
+                Players[i] = new Player { Id = i, Team = i / n, Slot = i % n, Guards = i % n, Moves = config.Moves ?? MoveBook.Default, Build = i < n ? config.Home[i] : config.Away[i - n] };
             cpu = new Cpu(this);
             for (int t = 0; t < 2; t++) chem[t] = Chem.Of(Array.ConvertAll(t == 0 ? config.Home : config.Away, b => b.Archetype));
             if (config.Full) Ball.MaxZ = Court.Length - Court.FenceBackZ;
@@ -598,13 +600,27 @@ namespace DH.Sim
             Emit(Ev.Block, o.Id, 1, chase ? "CHASE-DOWN BLOCK" : "BLOCKED");
         }
 
+        // How far the ball still is from where a dribble move wants it, and what its carrier was doing last tick.
+        Vector3 trail, trailV;
+        int carry = -1, carrier = -1;
+        readonly Vector3[] pose = new Vector3[J.Count];
+
         void CarryBall(Player h)
         {
             Vector3 was = Ball.Pos;
             bool dribbling = Body.IsDribbling(h, Phase == Phase.Live) && h.Grab <= 0;
-            if (dribbling)
+            if (dribbling && h.Act == Act.Dribble)
             {
-                float rate = h.Act == Act.Dribble ? 2.6f : M.Lerp(1.55f, 2.3f, h.Speed / 6f);
+                // The key poses say when it hits the floor.
+                Clip c = h.Moves.Of(h.Move);
+                h.DribblePhase = 0.25f;
+                if (c.Bounces((h.T - Dt) / h.Dur, h.T / h.Dur)) { h.DribblesSinceCatch++; Emit(Ev.Bounce, h.Id, 3); }
+            }
+            else if (dribbling)
+            {
+                // Out of a move, the ball carries on up from wherever the other hand picked it up.
+                if (carry >= 0 && carry % 100 == (int)Act.Dribble && carrier == h.Id) h.DribblePhase = Body.Rising(h, was.Y);
+                float rate = M.Lerp(1.55f, 2.3f, h.Speed / 6f);
                 float p0 = h.DribblePhase;
                 h.DribblePhase += rate * Dt;
                 if (p0 % 1f < 0.5f && h.DribblePhase % 1f >= 0.5f) { h.DribblesSinceCatch++; Emit(Ev.Bounce, h.Id, 3); }
@@ -612,6 +628,30 @@ namespace DH.Sim
             else h.DribblePhase = 0;
             Vector3 target = Body.BallPoint(h, dribbling);
             if (h.Grab > 0) target = Vector3.Lerp(target, h.Pos + h.Forward * h.CatchOff.X + h.RightDir * h.CatchOff.Z + new Vector3(0, h.CatchOff.Y, 0), M.Smooth(h.Grab));
+            // Going into a dribble move and out of it, the ball flows from where it was. The gap dies away like a weight on a spring.
+            bool move = h.Act == Act.Dribble;
+            float yaw = h.Facing + h.Spin;
+            if (carrier != h.Id) trail = trailV = default;
+            else if (dribbling && carry != (int)h.Act + 100 * (int)h.Move && (move || carry % 100 == (int)Act.Dribble))
+            {
+                Vector3 gap = was + M.Flat(h.Vel) * Dt - target;
+                trail = new Vector3(Vector3.Dot(gap, M.Right(yaw)), gap.Y, Vector3.Dot(gap, M.Dir(yaw)));
+                trailV = default;
+            }
+            if (!dribbling) trail = trailV = default;
+            carry = dribbling ? (int)h.Act + 100 * (int)h.Move : -1;
+            carrier = h.Id;
+            if (trail != default)
+            {
+                const float w = 24;
+                float e = MathF.Exp(-w * Dt);
+                Vector3 v = (trailV + trail * w) * Dt;
+                trail = (trail + v) * e;
+                trailV = (trailV - v * w) * e;
+                target += M.Right(yaw) * trail.X + M.Dir(yaw) * trail.Z;
+                target.Y = MathF.Max(Court.BallR, target.Y + trail.Y);
+            }
+            if (h.Act != Act.Gather && h.Act != Act.PumpFake) target = Body.Around(h, Ball, Time, target, pose);
             // Hands pull the ball in, so catches do not teleport it.
             Vector3 d = target - was;
             float max = 14f * Dt + h.Speed * Dt;

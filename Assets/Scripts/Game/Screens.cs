@@ -33,7 +33,7 @@ namespace DH.Game
         string typing;
 
         static string RosterFile => Path.Combine(Application.persistentDataPath, "roster.txt");
-        bool Running => screen == Screen_.Playing || demo && screen != Screen_.Locker;
+        bool Running => screen == Screen_.Playing || demo && screen != Screen_.Locker && screen != Screen_.Lab;
 
         void LoadSaved()
         {
@@ -94,6 +94,7 @@ namespace DH.Game
                 else if (screen == Screen_.Locker) CloseLocker();
                 else if (screen == Screen_.Paused) Show(Screen_.Playing);
                 else if (screen == Screen_.Replay) CloseReplay();
+                else if (screen == Screen_.Lab) CloseLab();
                 else if (screen == Screen_.Over) NewGame(false);
                 else if (screen == Screen_.Welcome) EndTutorial(false);
                 return;
@@ -110,6 +111,7 @@ namespace DH.Game
             else if (screen == Screen_.Over) DrawOver(w);
             else if (screen == Screen_.Welcome) DrawWelcome(w);
             else if (screen == Screen_.Replay) DrawReplay(w);
+            else if (screen == Screen_.Lab) DrawLab(w);
             else if (screen == Screen_.Settings) DrawSettings(w);
             else if (screen == Screen_.Locker) DrawLocker(w);
             else
@@ -148,8 +150,9 @@ namespace DH.Game
             ui.Text(new Rect(136, top + 497 + 60, 530, 24), "Chemistry: " + (chem == "" ? "none" : chem), 21, Ui.Dim);
             if (ui.Button(new Rect(120, y + 527, 560, 74), "PLAY", true, 40)) { NewGame(true); return; }
             if (ui.Button(new Rect(120, y + 612, 560, 56), "Shootaround")) { NewGame(true, true); return; }
-            if (ui.Button(new Rect(120, y + 678, 274, 56), "Locker")) { OpenLocker(); return; }
-            if (ui.Button(new Rect(406, y + 678, 274, 56), "Settings")) { OpenSettings(); return; }
+            if (ui.Button(new Rect(120, y + 678, 172, 56), "Locker", false, 27)) { OpenLocker(); return; }
+            if (ui.Button(new Rect(304, y + 678, 192, 56), "Animations", false, 27)) { OpenLab(); return; }
+            if (ui.Button(new Rect(508, y + 678, 172, 56), "Settings", false, 27)) { OpenSettings(); return; }
             if (ui.Button(new Rect(120, y + 744, 274, 44), help ? "Hide controls" : "Controls", help, 24)) help = !help;
             if (ui.Button(new Rect(406, y + 744, 274, 44), "Quit", false, 24)) Application.Quit();
             if (help) DrawControls(750, 230); else DrawStar();
