@@ -100,7 +100,7 @@ namespace DH.Sim
 
             for (int i = 0; i < Count; i++)
             {
-                float y = At(k, 0, i).Y, under = M.Clamp01((y - topHem + 0.045f) / 0.05f);
+                float y = At(k, 0, i).Y, under = M.Clamp01((y - topHem + 0.115f) / 0.12f);
                 pos[i] += new Vector3(tuck[k][i * 3], tuck[k][i * 3 + 1], tuck[k][i * 3 + 2]) * (Unit * under);
             }
             int kept = 0;
