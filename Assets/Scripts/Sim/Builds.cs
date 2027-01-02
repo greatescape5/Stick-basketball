@@ -18,10 +18,16 @@ namespace DH.Sim
         public float Height, Weight, Wingspan, Shoulders = 50;
         public Ratings R;
         public uint Skin, Top, Shorts, Shoes;
+        /// <summary>Clothing styles, as places in Wardrobe.Tops, Bottoms and Socks.</summary>
+        public int TopStyle, BottomStyle, SockStyle;
         public bool Headband, Female, Lefty;
 
         public static readonly string[] Labels =
             { "Playmaker", "Sharpshooter", "Slasher", "Hi-Flyer", "Lockdown", "Glass Cleaner", "Stretch Big", "Two-Way" };
+
+        /// <summary>What each archetype wears until someone picks: top, bottom, socks.</summary>
+        static readonly int[][] outfit =
+            { new[] { 5, 0, 1 }, new[] { 0, 0, 2 }, new[] { 3, 1, 1 }, new[] { 5, 0, 3 }, new[] { 1, 2, 1 }, new[] { 4, 1, 1 }, new[] { 7, 0, 2 }, new[] { 8, 1, 1 } };
 
         public string Label => Labels[(int)Archetype];
 
@@ -61,6 +67,7 @@ namespace DH.Sim
             float steal, float block, float oreb, float dreb, float speed, float vert, float str, float stam) => new Build
             {
                 Archetype = a, Name = name, Height = h, Weight = w, Wingspan = ws, Skin = skin, Top = top, Shorts = shorts, Shoes = shoes, Headband = band,
+                TopStyle = outfit[(int)a][0], BottomStyle = outfit[(int)a][1], SockStyle = outfit[(int)a][2],
                 R = new Ratings
                 {
                     Layup = layup, Dunk = dunk, Mid = mid, Three = three, Handles = handles, Passing = passing, Perimeter = per, Interior = inter,

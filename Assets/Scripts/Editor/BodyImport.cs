@@ -3,15 +3,15 @@ using UnityEditor;
 namespace DH.EditorTools
 {
     /// <summary>
-    /// Import settings for the base bodies and the court, so nobody has to set them by hand. Model settings are only written the
+    /// Import settings for the base bodies, the clothes and the court, so nobody has to set them by hand. Model settings are only written the
     /// first time, so later changes in the Inspector are kept.
     /// </summary>
     sealed class BodyImport : AssetPostprocessor
     {
-        const string Bodies = "Assets/Art/Characters/Base/", CourtArt = "Assets/Resources/Court/";
+        const string Bodies = "Assets/Art/Characters/Base/", CourtArt = "Assets/Resources/Court/", Clothes = "Assets/Resources/Clothes/";
 
         /// <summary>Raise this to make Unity import everything again with new settings.</summary>
-        public override uint GetVersion() => 3;
+        public override uint GetVersion() => 4;
 
         void OnPreprocessModel()
         {
@@ -31,9 +31,9 @@ namespace DH.EditorTools
 
         void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith(Bodies) && !assetPath.StartsWith(CourtArt)) return;
+            if (!assetPath.StartsWith(Bodies) && !assetPath.StartsWith(CourtArt) && !assetPath.StartsWith(Clothes)) return;
             // These hold directions and amounts, not colours.
-            if (assetPath.EndsWith("_TintMask.png") || assetPath.EndsWith("_Looks.png") || assetPath.EndsWith("_N.png")) ((TextureImporter)assetImporter).sRGBTexture = false;
+            if (assetPath.EndsWith("_TintMask.png") || assetPath.EndsWith("_Looks.png") || assetPath.EndsWith("_N.png") || assetPath.EndsWith("_Map.png")) ((TextureImporter)assetImporter).sRGBTexture = false;
         }
     }
 }

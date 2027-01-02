@@ -18,6 +18,7 @@ namespace DH.Game
         readonly List<Material> made = new List<Material>();
         struct Finger { public Transform T; public Quaternion Rest; public Vector3 Axis; public int Hand; }
         readonly List<Finger> fingers = new List<Finger>();
+        Outfit outfit;
         Rig rig;
 
         /// <summary>Null when the model has not been downloaded or its skeleton is not what we expect.</summary>
@@ -33,7 +34,7 @@ namespace DH.Game
             return s;
         }
 
-        public void Dispose() { foreach (Material m in made) Object.Destroy(m); }
+        public void Dispose() { foreach (Material m in made) Object.Destroy(m); outfit?.Dispose(); }
 
         bool Fit(GameObject body, Player p)
         {
@@ -85,13 +86,15 @@ namespace DH.Game
             }
 
             Wear(kind, b, p.Team);
+            float Weight(string n) => shape.TryGetValue(n, out float w) ? w / 100 : 0;
+            outfit = new Outfit(b, body.transform, by, skin, Weight("Build_Slim"), Weight("Build_Buff"), Weight("Build_Stocky"), new Cloth(at, rig.Scale));
             body.transform.localScale = Vector3.one * rig.Scale;
             return true;
         }
 
         Material Own(Material m) { made.Add(m); return m; }
 
-        /// <summary>Shoes and a headband, standing in until there are real clothes. They follow one bone each.</summary>
+        /// <summary>Shoes and a headband, standing in until there are real ones. They follow one bone each.</summary>
         void Wear(string kind, Build b, int team)
         {
             GameObject model = Resources.Load<GameObject>("DH_Extras_" + kind);
@@ -161,6 +164,7 @@ namespace DH.Game
                 bones[i].SetPositionAndRotation(Kit.U(rig.Pos[i]), new Quaternion(q.X, q.Y, q.Z, q.W) * rest[i]);
             }
             foreach (Finger f in fingers) f.T.localRotation = Quaternion.AngleAxis(rig.Curl[f.Hand] * Mathf.Rad2Deg, f.Axis) * f.Rest;
+            outfit.Move(rig, Time.deltaTime);
         }
     }
 }

@@ -388,7 +388,7 @@ namespace DH.Game
         {
             Vector2 m = ui.Pointer;
             float w = ui.Width;
-            bool panel = m.y < 90 || new Rect(30, 110, 420, 500).Contains(m) || new Rect(w - 610, 110, 580, tab == 1 ? 950 : 760).Contains(m) || new Rect(w / 2 - 330, 980, 620, 60).Contains(m);
+            bool panel = m.y < 90 || new Rect(30, 110, 420, 500).Contains(m) || new Rect(w - 610, 110, 580, tab == 1 || tab == 2 ? 950 : 760).Contains(m) || new Rect(w / 2 - 330, 980, 620, 60).Contains(m);
             float spin = Controls.Look(panel).x;
             if (spin != 0) { turn += spin * 1.7f; turning = false; }
             float zoomBy = Controls.Zoom(Time.deltaTime);
@@ -425,7 +425,7 @@ namespace DH.Game
                 ui.Text(new Rect(500, 110, w - 1160, 60), "Now make your player, then press Done", 30, Ui.Accent, TextAnchor.MiddleCenter);
             }
             float x = w - 610;
-            ui.Fill(new Rect(x, 110, 580, tab == 1 ? 950 : 760), Ui.Panel);
+            ui.Fill(new Rect(x, 110, 580, tab == 1 || tab == 2 ? 950 : 760), Ui.Panel);
             PlayerSpec p = roster.Slots[slot];
             if (tab == 0) DrawRoster(p, x + 20); else if (tab == 1) DrawBuild(p, x + 20); else if (tab == 2) DrawLook(p, x + 20); else DrawProgress(p.Progress, x + 20);
 
@@ -519,11 +519,20 @@ namespace DH.Game
                 return chosen;
             }
             p.Skin = Row("Skin tone", 120, PlayerSpec.Skins, p.Skin);
-            p.Top = Row("Top", 288, PlayerSpec.Cloth, p.Top);
-            p.Shorts = Row("Shorts", 456, PlayerSpec.Cloth, p.Shorts);
+            p.Top = Row("Top colour", 288, PlayerSpec.Cloth, p.Top);
+            p.Shorts = Row("Bottoms colour", 456, PlayerSpec.Cloth, p.Shorts);
             p.Shoes = Row("Shoes", 624, PlayerSpec.Cloth, p.Shoes);
-            if (ui.Button(new Rect(x, 796, 265, 60), p.Lefty ? "Shoots left" : "Shoots right", false, 26)) { p.Lefty = !p.Lefty; unsaved = true; }
-            if (ui.Button(new Rect(x + 275, 796, 265, 60), p.Headband ? "Headband on" : "Headband off", false, 26)) { p.Headband = !p.Headband; unsaved = true; }
+            int Style(string name, float y, string[] names, int chosen)
+            {
+                int step = ui.Stepper(new Rect(x, y, 540, 56), name, names[chosen], 0.3f, 26);
+                if (step != 0) unsaved = true;
+                return Wrap(chosen, step, names.Length);
+            }
+            p.TopStyle = Style("Top", 786, Wardrobe.Tops, p.TopStyle);
+            p.BottomStyle = Style("Bottoms", 848, Wardrobe.Bottoms, p.BottomStyle);
+            p.SockStyle = Style("Socks", 910, Wardrobe.Socks, p.SockStyle);
+            if (ui.Button(new Rect(x, 980, 265, 60), p.Lefty ? "Shoots left" : "Shoots right", false, 26)) { p.Lefty = !p.Lefty; unsaved = true; }
+            if (ui.Button(new Rect(x + 275, 980, 265, 60), p.Headband ? "Headband on" : "Headband off", false, 26)) { p.Headband = !p.Headband; unsaved = true; }
         }
     }
 }
