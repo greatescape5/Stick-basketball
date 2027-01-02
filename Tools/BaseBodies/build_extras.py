@@ -57,6 +57,7 @@ def mask(me, name, waist, eye):
     out[..., 2] = 1
     open_ = cavities(me)
     open_[(co[:, 2] < waist) & (co[:, 2] > crown * 0.4) & (np.abs(co[:, 0]) < crown * 0.12)] = 1   # cloth spans the gap between the legs
+    open_[(co[:, 2] < crown * 0.84) & (co[:, 2] > crown * 0.6) & (np.abs(co[:, 0]) < crown * 0.2)] = 1   # armpits open up when an arm is raised
     me.calc_loop_triangles()
     for t in me.loop_triangles:
         if t.material_index != 0:
